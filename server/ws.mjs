@@ -65,6 +65,10 @@ export function decodeFrames(buf) {
       len = Number(big);
     }
 
+    if ((opcode & 0x08) !== 0 && (len > 125 || !fin)) {
+      throw new Error('invalid control frame');
+    }
+
     let mask = null;
     if (masked) {
       if (buf.length - p < 4) break;
@@ -86,6 +90,7 @@ export function decodeFrames(buf) {
 export function attachSocket(socket, { onMessage, onClose, maxPayload = 1024 * 1024 } = {}) {
   let buf = Buffer.alloc(0);
   let frags = [];
+  let fragBytes = 0;
   // Two flags, because closing and notifying are different events: `closed`
   // stops us writing, and is set by us closing; `done` means onClose has run.
   // Sharing one flag meant a graceful close silenced the owner's bookkeeping.
@@ -122,14 +127,20 @@ export function attachSocket(socket, { onMessage, onClose, maxPayload = 1024 * 1
       if (f.opcode === OP.CLOSE) { conn.close(1000, 'bye'); return; }
 
       if (f.opcode === OP.CONT) {
+        if (frags.length === 0) { conn.close(1002, 'unexpected continuation'); return; }
+        fragBytes += f.payload.length;
+        if (fragBytes > maxPayload) { frags = []; fragBytes = 0; conn.close(1009, 'too large'); return; }
         frags.push(f.payload);
       } else {
+        if (f.payload.length > maxPayload) { frags = []; fragBytes = 0; conn.close(1009, 'too large'); return; }
         frags = [f.payload];
+        fragBytes = f.payload.length;
       }
       if (!f.fin) continue;
 
       const whole = Buffer.concat(frags);
       frags = [];
+      fragBytes = 0;
       try { (conn.onMessage || onMessage || (() => {}))(whole.toString('utf8'), conn); }
       catch (e) { /* a bad message must not kill the socket */ }
     }

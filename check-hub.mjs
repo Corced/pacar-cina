@@ -59,6 +59,7 @@ const hub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
     GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
     GLM_PEOPLE: 'alice=partner:alice-secret,bob=admin:bob-secret',
     GLM_CAPTCHA_VERIFY_URL: 'http://127.0.0.1:' + VERIFY_PORT + '/captcha/v3/verify',
+    GLM_CHAT_AUTH: 'open',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });

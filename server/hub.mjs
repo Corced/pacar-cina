@@ -301,6 +301,9 @@ const HUB_CHAT_ID = /^chat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
  * param — the exact case worth bounding. */
 const DONATE_CONCURRENCY = Math.max(1, Number(process.env.GLM_DONATE_CONCURRENCY || 4) || 4);
 const DONATE_RETRY_AFTER_S = 2;
+const LOGIN_LIMIT = Math.max(1, Number(process.env.GLM_LOGIN_LIMIT || 15) || 15);
+const LOGIN_WINDOW_MS = Math.max(1000, Number(process.env.GLM_LOGIN_WINDOW_MS || 60000) || 60000);
+const CHAT_AUTH = String(process.env.GLM_CHAT_AUTH || 'required').toLowerCase();
 
 /* Request signing for the z.ai wire format, as ported in both Go reference
  * projects (see repos.html): an HMAC-SHA256 over a sorted
@@ -515,6 +518,7 @@ const state = {
   expiredSessions: 0,           // sign-ins that aged out, counted not dropped
   jobs: new Map(),              // jobId -> {id, partnerId, sentAt, timer}
   usage: new Map(),             // chatKey -> {active, until}: the per-caller limit
+  loginAttempts: new Map(),     // addr -> {count, resetAt}: failed /session throttle
 };
 
 /* ── sessions ────────────────────────────────────────────────────────────── */
@@ -1524,6 +1528,9 @@ const sweeper = setInterval(() => {
   for (const [key, u] of state.usage) {
     if (u.active === 0 && u.until <= now) state.usage.delete(key);
   }
+  for (const [addr, entry] of state.loginAttempts) {
+    if (entry.resetAt <= now) state.loginAttempts.delete(addr);
+  }
   refillPool();
 }, SWEEP_MS);
 
@@ -1565,11 +1572,17 @@ function dispatchJob() {
 
 function finishJob(id, partner, outcome, detail) {
   const job = state.jobs.get(id);
-  if (job) { clearTimeout(job.timer); state.jobs.delete(id); }
+  if (!job || (partner && job.partnerId !== partner.id)) {
+    log('ignored unsolicited job completion ' + String(id || '') + ' from ' + (partner ? partner.id : '?'));
+    return;
+  }
+  clearTimeout(job.timer);
+  state.jobs.delete(id);
   state.inflight = Math.max(0, state.inflight - 1);
   if (partner) partner.state = 'idle';
 
-  if (outcome === 'ok') {
+  const param = outcome === 'ok' ? String(detail || '').trim() : '';
+  if (outcome === 'ok' && param) {
     state.served++;
     if (partner) partner.mints++;
     // The param itself is kept: the chat path spends it as
@@ -1581,8 +1594,8 @@ function finishJob(id, partner, outcome, detail) {
       expiresAt: Date.now() + TOKEN_TTL_MS,
       partnerId: partner ? partner.id : null,
       person: partner ? partner.person : null,
-      param: String(detail || ''),
-      size: String(detail).length,
+      param,
+      size: param.length,
       source: 'mint',
     });
     // ponytail: one full document rewrite per mint. Fine at a browser-tab mint
@@ -1594,7 +1607,8 @@ function finishJob(id, partner, outcome, detail) {
     refillPool();
   } else {
     state.failed++;
-    log('mint failed from ' + (partner ? partner.id : '?') + ': ' + detail);
+    const reason = outcome === 'ok' ? 'empty captcha param' : detail;
+    log('mint failed from ' + (partner ? partner.id : '?') + ': ' + reason);
   }
 }
 
@@ -2208,6 +2222,16 @@ const server = createServer(async (req, res) => {
   }
 
   if (p === '/session' && req.method === 'POST') {
+    const clientAddr = addrOf(req);
+    const blockedEntry = state.loginAttempts.get(clientAddr);
+    if (blockedEntry && blockedEntry.resetAt > Date.now() && blockedEntry.count >= LOGIN_LIMIT) {
+      const secs = Math.max(1, Math.ceil((blockedEntry.resetAt - Date.now()) / 1000));
+      res.setHeader('retry-after', String(secs));
+      return json(res, 429, {
+        error: 'too many failed sign-in attempts; try again in ' + secs + 's',
+        retry_after_seconds: secs,
+      });
+    }
     const body = await readBody(req);
     // A body that does not parse is not a keyless sign-in. Refuse it, or a
     // client sending garbage would be handed the open role with a 200.
@@ -2225,6 +2249,11 @@ const server = createServer(async (req, res) => {
     }
     const role = asked || (found ? found.role : key ? '' : 'user');
     if (!role) {
+      const prev = state.loginAttempts.get(clientAddr);
+      const now = Date.now();
+      state.loginAttempts.set(clientAddr, prev && prev.resetAt > now
+        ? { count: prev.count + 1, resetAt: prev.resetAt }
+        : { count: 1, resetAt: now + LOGIN_WINDOW_MS });
       log('refused session: the key matched no role');
       return json(res, 401, {
         error: 'that key is not one this hub knows, so no role was granted',
@@ -2258,6 +2287,11 @@ const server = createServer(async (req, res) => {
       const seed = state.people.get(SUPERADMIN_NAME);
       if (seed) seed.uses++;
     } else if (!checkKey(role, body && body.key)) {
+      const prev = state.loginAttempts.get(clientAddr);
+      const now = Date.now();
+      state.loginAttempts.set(clientAddr, prev && prev.resetAt > now
+        ? { count: prev.count + 1, resetAt: prev.resetAt }
+        : { count: 1, resetAt: now + LOGIN_WINDOW_MS });
       log('refused ' + role + ' session: ' + (needsKey(role) ? 'wrong or missing key' : 'not allowed'));
       return json(res, 401, {
         error: needsKey(role)
@@ -2279,6 +2313,7 @@ const server = createServer(async (req, res) => {
       });
     }
 
+    state.loginAttempts.delete(clientAddr);
     const cookie = issueSession(role, identity);
     // httpOnly: the page does not need to read it, and scripts shouldn't.
     // SameSite=Lax: fine for a same-origin socket handshake.
@@ -2808,6 +2843,24 @@ const server = createServer(async (req, res) => {
   }
 
   if (p === '/v1/chat/completions' && req.method === 'POST') {
+    let effectiveSession = session;
+    if (!effectiveSession) {
+      const auth = String(req.headers.authorization || '');
+      if (/^bearer\s+/i.test(auth)) {
+        const bearer = auth.replace(/^bearer\s+/i, '').trim();
+        const found = resolveKey(bearer);
+        if (found) effectiveSession = { role: found.role, name: found.name || null };
+      }
+    }
+    if (CHAT_AUTH !== 'open' && !effectiveSession) {
+      return json(res, 401, {
+        error: {
+          message: 'authentication required: sign in or pass Authorization: Bearer <hub-key> '
+            + '(or set GLM_CHAT_AUTH=open)',
+          type: 'authentication_error',
+        },
+      });
+    }
     const body = await readBody(req);
     if (!body) return json(res, 400, { error: { message: 'bad json', type: 'invalid_request_error' } });
     const resolved = resolveModel(body.model);
@@ -2853,8 +2906,8 @@ const server = createServer(async (req, res) => {
 
     // Limit before spending: a refused request must not burn a pool entry, and
     // the slot is taken before the upstream call rather than after it.
-    const who = chatKeyOf(req, session);
-    const slot = takeChatSlot(chatSlotKeys(req, session));
+    const who = chatKeyOf(req, effectiveSession);
+    const slot = takeChatSlot(chatSlotKeys(req, effectiveSession));
     if (!slot.ok) {
       state.chat.throttled++;
       const secs = String(Math.max(1, slot.retryAfter));
@@ -3238,6 +3291,9 @@ server.listen(PORT, HOST, () => {
   log('  donation limit: ' + DONATE_CONCURRENCY + ' Aliyun exchange(s) in flight per caller');
   if (String(process.env.GLM_WS_AUTH || 'required').toLowerCase() === 'open') {
     log('  WARNING: GLM_WS_AUTH=open — anonymous sockets may receive mint work');
+  }
+  if (CHAT_AUTH === 'open') {
+    log('  WARNING: GLM_CHAT_AUTH=open — anonymous callers may call /v1/chat/completions');
   }
 });
 

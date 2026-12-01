@@ -216,6 +216,7 @@ async function startHub(origin, key) {
         // directory the operator keeps.
         GLM_STATE_FILE: '',
         GLM_SUPERADMIN: 'doctor:glm-doctor-throwaway-key',
+        GLM_CHAT_AUTH: 'open',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

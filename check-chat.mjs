@@ -170,6 +170,7 @@ const hub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
     GLM_UPSTREAM_KEY: 'test-upstream-key',
     GLM_UPSTREAM_TIMEOUT: '4000',
     GLM_CHAT_COOLDOWN_MS: '1200',     // the default 5s would make this check slow
+    GLM_CHAT_AUTH: 'open',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });
@@ -640,6 +641,7 @@ try {
       GLM_UPSTREAM_KEY: '',            // the pool is the only credential here
       GLM_UPSTREAM_TIMEOUT: '4000',
       GLM_CHAT_COOLDOWN_MS: '0',
+      GLM_CHAT_AUTH: 'open',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -871,6 +873,7 @@ try {
     GLM_UPSTREAM_KEY: 'test-upstream-key',
     GLM_UPSTREAM_TIMEOUT: '4000',
     GLM_CHAT_COOLDOWN_MS: '0',
+    GLM_CHAT_AUTH: 'open',
     GLM_EGRESS_ROUTES: routes,
     GLM_EGRESS_DEAD_MS: '60000',
   });
