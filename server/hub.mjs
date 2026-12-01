@@ -304,6 +304,8 @@ const DONATE_RETRY_AFTER_S = 2;
 const LOGIN_LIMIT = Math.max(1, Number(process.env.GLM_LOGIN_LIMIT || 15) || 15);
 const LOGIN_WINDOW_MS = Math.max(1000, Number(process.env.GLM_LOGIN_WINDOW_MS || 60000) || 60000);
 const CHAT_AUTH = String(process.env.GLM_CHAT_AUTH || 'required').toLowerCase();
+const PARTNER_GONE_TTL_MS = Math.max(1000, Number(process.env.GLM_PARTNER_GONE_TTL_MS || 5 * 60 * 1000) || 5 * 60 * 1000);
+const SAVE_DEBOUNCE_MS = Math.max(0, Number(process.env.GLM_SAVE_DEBOUNCE_MS || 150) || 0);
 
 /* Request signing for the z.ai wire format, as ported in both Go reference
  * projects (see repos.html): an HMAC-SHA256 over a sorted
@@ -839,7 +841,10 @@ function loadState() {
  * the set a revoke can delete. A pool entry's `param` is a single-use Aliyun
  * answer, not a key; it is written because a pool that cannot survive a restart
  * is the gap this file exists to close. */
+let saveTimer = null;
+
 function saveState() {
+  if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
   if (!STATE_FILE) return;
   let seed = null;
   const people = [];
@@ -873,6 +878,18 @@ function saveState() {
   } catch (e) {
     log('could not write the state file (' + (e && e.message) + '); the directory and pool are memory-only');
   }
+}
+
+function scheduleSaveState() {
+  if (!STATE_FILE) return;
+  if (SAVE_DEBOUNCE_MS === 0) { saveState(); return; }
+  if (saveTimer) return;
+  saveTimer = setTimeout(() => { saveState(); }, SAVE_DEBOUNCE_MS);
+  if (saveTimer.unref) saveTimer.unref();
+}
+
+function flushState() {
+  if (saveTimer) saveState();
 }
 
 function revokePerson(name) {
@@ -1486,7 +1503,7 @@ function sweepPool(now) {
     state.expired += moved;
     // Only when something actually left: the sweeper runs on a timer, and a
     // write on every tick would be write amplification for no new state.
-    saveState();
+    scheduleSaveState();
     log(moved + ' pool entr' + (moved === 1 ? 'y' : 'ies') + ' expired (' + state.expired + ' total)');
   }
   return moved;
@@ -1499,7 +1516,7 @@ function consumeToken() {
   const entry = state.tokens.shift();
   if (!entry) return null;
   state.consumed++;
-  saveState();    // the spend is durable: a restart must not re-spend it
+  scheduleSaveState();    // debounced so rapid chat calls don't block the loop
   return entry;
 }
 
@@ -1530,6 +1547,11 @@ const sweeper = setInterval(() => {
   }
   for (const [addr, entry] of state.loginAttempts) {
     if (entry.resetAt <= now) state.loginAttempts.delete(addr);
+  }
+  for (const [id, p] of state.partners) {
+    if (p.state === 'gone' && p.goneAt && (now - p.goneAt) >= PARTNER_GONE_TTL_MS) {
+      state.partners.delete(id);
+    }
   }
   refillPool();
 }, SWEEP_MS);
@@ -1598,10 +1620,8 @@ function finishJob(id, partner, outcome, detail) {
       size: param.length,
       source: 'mint',
     });
-    // ponytail: one full document rewrite per mint. Fine at a browser-tab mint
-    // rate; debounce (or append-only) if the pool ever fills from an automated
-    // swarm and the write cost shows up.
-    saveState();
+    // Debounce pool writes so a burst of mints doesn't rewrite the file on every frame.
+    scheduleSaveState();
     // Over-collected entries age out through expiry, not by being dropped here.
     log('mint ok from ' + (partner ? partner.id : '?') + ' (' + state.tokens.length + ' available)');
     refillPool();
@@ -1676,6 +1696,7 @@ function onMinterSocket(conn, req, session) {
 
   conn.onClose = () => {
     partner.state = 'gone';
+    partner.goneAt = Date.now();
     partner.socket = null;
     // Fail any job that was in that browser's hands, rather than waiting it out.
     for (const [id, job] of state.jobs) {
@@ -2174,6 +2195,7 @@ const server = createServer(async (req, res) => {
         error: 'this panel is for the admin role; you are ' + session.role,
       });
     }
+    flushState();
     return json(res, 200, Object.assign(statusPayload(req), { viewer: session.role }));
   }
 
@@ -3107,7 +3129,7 @@ const server = createServer(async (req, res) => {
         state.chat.poolSpent = Math.max(0, state.chat.poolSpent - 1);
         // The consume wrote the spend to the file; this puts it back, or a
         // restart right now would lose an entry the upstream never accepted.
-        saveState();
+        scheduleSaveState();
         log('chat -> ' + entry.id + ' HTTP ' + up.status + '; pool entry returned unspent');
       } else if (spent) {
         log('chat -> ' + entry.id + ' spent a pool entry (' + state.tokens.length + ' left)');
@@ -3147,7 +3169,7 @@ const server = createServer(async (req, res) => {
         state.tokens.unshift(spent);
         state.consumed = Math.max(0, state.consumed - 1);
         state.chat.poolSpent = Math.max(0, state.chat.poolSpent - 1);
-        saveState();      // the entry never left; the file must say so too
+        scheduleSaveState();      // the entry never left; the file must say so too
       }
       state.chat.failed++;
       state.chat.lastStatus = 'error';
@@ -3301,6 +3323,7 @@ server.listen(PORT, HOST, () => {
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {
     log('shutting down (' + state.partners.size + ' partner(s) connected)');
+    flushState();
     for (const p of state.partners.values()) if (p.socket) p.socket.close(1001, 'server stopping');
     server.close(() => process.exit(0));
     setTimeout(() => process.exit(0), 1500).unref();
