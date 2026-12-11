@@ -1,0 +1,29 @@
+name: Feature Request
+description: Propose a new feature or improvement
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: What problem does this solve or what workflow is currently missing?
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe how you would like this to work (routes, env vars, UI, or protocol changes).
+    validations:
+      required: true
+  - type: dropdown
+    id: zero_deps
+    attributes:
+      label: Zero-Dependency Architecture
+      description: Does this proposal preserve the project's zero-runtime-dependency constraint?
+      options:
+        - Yes — uses Node.js built-ins and plain browser JS only
+        - No — requires an external package (please justify in Proposed Solution)
+    validations:
+      required: true

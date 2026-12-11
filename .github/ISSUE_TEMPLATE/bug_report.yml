@@ -1,0 +1,58 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in the hub or minter client
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check `docs/archive/HANDOFF.md` and `node doctor.mjs` before opening an issue, and **redact any secrets, keys, tokens, or proxy credentials** before submitting.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      description: Clear description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to Reproduce
+      description: Commands, routes, or browser steps to reproduce the issue.
+      placeholder: |
+        1. Start hub with `npm run hub`
+        2. Send request to ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: What you expected to happen and what actually happened.
+    validations:
+      required: true
+  - type: input
+    id: node_version
+    attributes:
+      label: Node.js Version
+      description: Output of `node -v` (Node 20.6+ recommended).
+      placeholder: v22.11.0
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: OS / Docker Environment
+      description: Host OS, reverse proxy (if any), or Docker setup.
+      placeholder: Ubuntu 24.04 / Docker / Windows 11
+    validations:
+      required: true
+  - type: textarea
+    id: doctor_output
+    attributes:
+      label: Output of `node doctor.mjs`
+      description: Paste the output of `node doctor.mjs` (redact any sensitive env values, keys, or hostnames).
+      render: shell
+    validations:
+      required: false

@@ -49,3 +49,11 @@ app/
 ```
 
 No runtime dependencies. No build step between source and browser. No separate frontend process.
+
+## Maintaining this repo
+
+- **Keep it dependency-free:** Do not introduce runtime `npm` packages or a frontend bundler. Client scripts in `public/` use plain JS with `// @ts-check` JSDoc types.
+- **Run the full suite before committing:** `npm run check` verifies HTML structure, internal/doc links, JSDoc types, hub/chat/people behaviour, and doc-to-code alignment (`check-docs.mjs` also enforces that this `README.md` stays under 6000 bytes).
+- **Keep config and docs in sync:** Any new or renamed `GLM_*` environment variable must be reflected in `.env.example` and documented, or `check-docs.mjs` will fail.
+- **Closing open gaps:** When closing a gap in [HANDOFF.md](docs/archive/HANDOFF.md), record the date, exact command, and observed output, and lower the numbered-gap floor in `check-docs.mjs` and `doctor.mjs` in the same edit.
+- **Local-only and generated files:** Never commit `.env`, `.env.*`, `dist/`, `.slim/`, `.repos/`, `node_modules/`, `*.log`, `*.tmp`, or `.playwright-mcp/` (see [.gitignore](.gitignore)). Rebuild `dist/` with `npm run build` and re-fetch reference archives with `node fetch-repos.mjs`.
