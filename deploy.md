@@ -1,0 +1,135 @@
+# Deploy — glm2api control plane
+
+Active build target: Node.js at `app/`.
+Documented alternative target: Python 3.12 + FastAPI + uvicorn, per the handoff §4.
+
+---
+
+## 1. Environment definitions
+
+### 1.1 Active build
+
+Name: active build
+Purpose: the existing Node.js project at `app/`, extended with the handoff module intent.
+Access: one always-on process, one replica, one volume when `GLM_STATE_FILE` is used.
+Configuration differences from the Python target: uses `server/hub.mjs`, `public/`, `GLM_STATE_FILE` for people and unexpired minted params, and the existing captured defaults. No `DATABASE_URL` adapter unless explicitly in scope.
+
+### 1.2 Python target
+
+Name: Python target
+Purpose: the documented alternative build from the handoff §4.
+Access: one FastAPI process on port 7860, typically in a container.
+Configuration differences from the active build: uses Python 3.12 + FastAPI + uvicorn, a Python file tree, and `DATABASE_URL` primary with a `/data` SQLite fallback as specified in the handoff §6. This target is recorded as the documented alternative, not the active build.
+
+---
+
+## 2. Pre-deployment checklist
+
+### 2.1 Active build
+
+1. Read `docs/guides/INSTRUCTION.md`.
+2. Read `docs/reference/README_REFERENCE.md` for every route, setting, and model id.
+3. Read `docs/guides/DEPLOYMENT.md` for the host-by-host shape.
+4. Read `docs/guides/DEPLOYMENT_HUGGINGFACE.md` if deploying to Hugging Face Spaces.
+5. Get a real upstream origin and key for chat if you want chat forwarding to work.
+6. Get a real Aliyun scene and prefix if you want real mints.
+7. Pin `GLM_KEYS`, `SESSION_SECRET`, and `GLM_STATE_FILE` for any deployment that should survive restarts.
+8. Put TLS in front if anyone signs in from another machine.
+9. Run `npm run check` from the active build.
+10. Run `node check-serve.mjs <url>` from a local checkout if the site is live.
+
+### 2.2 Python target
+
+1. Confirm the Python target is the actual build before deploying it.
+2. Confirm the exact file tree and persistence adapter for the Python target; the handoff §14 and §6 give the intended shape, but that is specified for that target only.
+3. Set `UPSTREAM_BASE_URL` to an authorized endpoint, not the upstream's consumer web product.
+4. Set the admin password, session secret, and upstream credential as secrets, not placeholders in the runtime environment.
+5. Confirm the Space or host listens on port 7860 and binds `0.0.0.0`.
+
+---
+
+## 3. Deployment steps
+
+### 3.1 Active build — Hugging Face Space
+
+1. Create a Space on Hugging Face with the Docker SDK, port 7860.
+2. Set visibility deliberately; private keeps access tokens out of search.
+3. Enable persistent storage and mount it at `/data`.
+4. Set `PORT=7860`, `HOST=0.0.0.0`, `NODE_ENV=production`.
+5. Set `GLM_KEYS`, `SESSION_SECRET`, `GLM_STATE_FILE=/data/state.json`, and `GLM_PUBLIC_URL` to the Space URL.
+6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` only if you have a real upstream credential.
+7. Set Aliyun scene/prefix values only if you have a real Aliyun scene.
+8. Push the repository to the Space and watch the Build tab.
+9. Open the Space URL and verify `/` redirects to the login page and `/v1/models` answers.
+10. Sign in and verify the pages load with a session.
+
+### 3.2 Active build — generic host
+
+1. Run one process with `HOST=0.0.0.0` when something in front proxies to it.
+2. Set `GLM_KEYS` and `SESSION_SECRET` so keys and sessions survive restarts.
+3. Set `GLM_STATE_FILE` on a persistent path.
+4. Set `GLM_PUBLIC_URL` and `GLM_TRUST_PROXY=1` only behind a proxy you control.
+5. Put TLS in front.
+6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` only when you have a real upstream credential.
+7. Verify with `npm run check` and `node check-serve.mjs <url>`.
+
+### 3.3 Python target — when it exists
+
+1. Build the Python image or artifact for the Python target.
+2. Set `UPSTREAM_BASE_URL` to an authorized endpoint.
+3. Set the admin password, session secret, and upstream credential as secrets.
+4. Attach persistent storage if the Python target uses the `DATABASE_URL` or `/data` story specified for it.
+5. Deploy to the host and verify the dashboard and `/v1/models` answer.
+6. Verify one authenticated chat completion if an upstream credential is configured.
+
+---
+
+## 4. Rollback protocol
+
+### 4.1 Trigger
+
+Any of:
+- the deployment fails to start or serve the dashboard
+- `/v1/models` does not answer
+- sign-in does not work
+- the pool or session behavior regresses in a way `npm run check` would have caught locally
+
+### 4.2 Active build rollback
+
+1. Stop the current process or container.
+2. Revert to the last known-good commit.
+3. Restart with the last known-good environment.
+4. Run `npm run check` locally before redeploying.
+
+### 4.3 Python target rollback
+
+1. Stop the Python process or container.
+2. Revert to the last known-good Python artifact or image.
+3. Restart with the last known-good environment.
+4. Confirm the dashboard and `/v1/models` answer before exposing traffic.
+
+---
+
+## 5. Health check
+
+### 5.1 Active build
+
+- `GET /v1/models` must answer with the catalog; this route is open.
+- `GET /` must redirect to the login page when signed out.
+- A signed-in session must reach its role page.
+- The mint socket must open only with a session unless `GLM_WS_AUTH=open`.
+- With an upstream configured, a chat call must forward and spend a pool entry; without one, it must answer 501 honestly.
+- The dashboard panels must not claim a mint or a verified upstream answer when none has happened.
+
+### 5.2 Python target
+
+- `/v1/models` must answer with the catalog.
+- The dashboard must render the 8-tab structure.
+- An authenticated chat call must forward to the configured upstream when one is authorized.
+- The upstream boundary must be visible in the deploy and design docs, not implied by a placeholder.
+
+---
+
+## 6. Target confusion rule
+
+Do not mix the two targets in one runbook. The active build uses the existing Node.js shape. The Python target uses the handoff's FastAPI shape. If a step does not say which target it belongs to, it is ambiguous and must be clarified before it is executed.

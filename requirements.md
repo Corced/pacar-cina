@@ -1,0 +1,122 @@
+# Requirements — glm2api control plane
+
+Active build target: Node.js project at `app/`.
+Documented alternative target: Python 3.12 + FastAPI + uvicorn, per the handoff §4.
+
+This file uses `must` / `must not` only. Options use `can`. Prohibitions use `must not` or `do not`. No `should`.
+
+---
+
+## 1. Functional requirements
+
+### 1.1 Core target
+
+REQ-01: The active build must keep the existing Node.js process at `server/hub.mjs` as the backend.
+REQ-02: The active build must serve the existing `public/` directory as the published site.
+REQ-03: The active build must keep zero runtime `npm` dependencies.
+REQ-04: The active build must keep `npm run check` as the verification gate and must not introduce a new runtime dependency to satisfy it.
+
+### 1.2 Identity and sessions
+
+REQ-05: A role that carries privilege — `partner`, `admin`, `superadmin` — must need its key to sign in.
+REQ-06: The `user` role can be open on purpose, but only if the project still intends an open lending role; otherwise the open door must stay closed.
+REQ-07: A session must be an HMAC-signed cookie, `HttpOnly`, with server-side age enforcement.
+REQ-08: Revocation must kill the key, live sessions, and open sockets at once.
+REQ-09: The people directory must be stored as names, salts, and hashes, never as supplied keys.
+REQ-10: A key pinned in the environment must win over the state file and must not be revocable or rotatable through the API.
+
+### 1.3 Pool and minting
+
+REQ-11: The pool must hold single-use captcha params, not upstream credentials, in memory by default.
+REQ-12: With `GLM_STATE_FILE` set, the people directory and unexpired minted params must survive a restart.
+REQ-13: Mint dispatch must pick the least-recently-asked idle partner and must stop at the pool target.
+REQ-14: A graceful socket close must take the partner offline and free any held job at once.
+
+### 1.4 Chat forwarding
+
+REQ-15: `/v1/chat/completions` must resolve the model id and refuse with 501 when no upstream is configured.
+REQ-16: When an upstream is configured, the source in the model id must pick the path, so `cn/...` keeps its own endpoint.
+REQ-17: A chat call must spend one pool entry and must refund it on 401/403/429.
+REQ-18: One caller must be limited to `GLM_CHAT_CONCURRENCY` in-flight requests per address and per identity.
+REQ-19: A conversation must be attributable to the caller that minted it, and another caller must get 404 for it.
+REQ-20: One turn at a time per conversation must be enforced; a second in-flight turn must get 409.
+
+### 1.5 Model ids
+
+REQ-21: A model id must parse as `<source>/<base>[-suffix]`.
+REQ-22: The source must be one the hub speaks; an unknown base must start with `glm` unless pinned in `GLM_MODEL_EXTRA`.
+REQ-23: The catalog must be a published list, not an allow-list; ids outside it must be served and labelled `known: false`.
+REQ-24: Suffixes must rewrite the model id and set the declared feature flags in the request body.
+
+### 1.6 Donations
+
+REQ-25: A token/session donation must keep only a fingerprint, a person, and a status, never the value.
+REQ-26: A captcha-shaped donation must be verified against Aliyun on arrival.
+REQ-27: One caller must be limited to `GLM_DONATE_CONCURRENCY` verifying exchanges at once; past that, 429 + retry-after, and nothing recorded.
+REQ-28: A refused donation must never reach Aliyun and must never be recorded.
+
+### 1.7 Captcha module
+
+REQ-29: The captcha module must implement a source priority chain with a live/idle/halted state per source.
+REQ-30: A source must be "live" only if it is not halted and has a valid configuration; "live" must not mean "not halted" alone.
+REQ-31: The captcha module must distinguish token validity from "a token exists."
+REQ-32: The captcha module must support both auto mode and manual mode, with the current mode visible.
+REQ-33: The captcha module must not trust a param because a browser said so; only the Aliyun exchange decides valid/invalid.
+
+### 1.8 Egress module
+
+REQ-34: The egress module must support multiple pools and round-robin routing with per-route cooldown.
+REQ-35: Health must be derived from error rate, not from reachability alone.
+REQ-36: A candidate whose error rate exceeds the threshold must be removed from rotation.
+REQ-37: Cooldown timers must be enforced unless explicitly disabled.
+REQ-38: The egress status must have a single source of truth; the dashboard and the settings surface must not show different answers for the same pool.
+
+### 1.9 Dashboard
+
+REQ-39: The dashboard must be reorganized into 8 tabs in 3 groups: daily-use, configuration, reference.
+REQ-40: The dashboard must replace the existing `public/` pages.
+REQ-41: Each tab must be a real destination; no navbar item may point to a page that does not exist.
+
+### 1.10 Upstream boundary
+
+REQ-42: The adapter must only use upstream access the operator is authorized to add to the pool.
+REQ-43: The adapter must not impersonate the upstream's consumer web product.
+REQ-44: The upstream boundary must be stated in requirements and design, not implied by the existing hub's current auth model.
+
+### 1.11 Persistence
+
+REQ-45: The active build must persist the people directory and unexpired minted params via `GLM_STATE_FILE`.
+REQ-46: The active build must not introduce a `DATABASE_URL` adapter unless that is explicitly in scope.
+REQ-47: The Python target can use `DATABASE_URL` primary with a `/data` SQLite fallback, as specified in the handoff §6.
+
+---
+
+## 2. Non-functional requirements
+
+NFR-01: The active build must run on Node 18+ for the hub; the checks prefer Node 22.
+NFR-02: The active build must stay deployable on Hugging Face Spaces with the Docker SDK on port 7860.
+NFR-03: The active build must keep one process, one replica, one volume when `GLM_STATE_FILE` is used.
+NFR-04: The active build must serve TLS in front when anyone signs in from another machine.
+NFR-05: The Python target must run on Python 3.12 with FastAPI and uvicorn on port 7860.
+NFR-06: The Python target must bind `0.0.0.0` and can run as a non-root user such as UID 1000 in a container.
+NFR-07: Neither target may invent fake numbers, fake testimonials, fake security claims, or fake upstream answers.
+
+---
+
+## 3. Out of scope
+
+OOS-01: A public, unauthenticated minter is out of scope unless the operator explicitly retains it behind admin auth.
+OOS-02: A second replica, load balancer, serverless, or overlapping rolling deploy is out of scope for the active build.
+OOS-03: A `DATABASE_URL` adapter is out of scope for the active build unless explicitly in scope.
+OOS-04: A full upstream impersonation of the consumer web product is out of scope.
+OOS-05: A UI polish pass that does not change the 8-tab structure is out of scope unless separately requested.
+
+---
+
+## 4. Open requirements
+
+OPEN-01: The exact file layout for the captcha module, egress module, and 8-tab dashboard in the active build — new files or folded into existing `server/` and `public/` files — is not yet decided.
+OPEN-02: The exact upstream pool model shape — session tokens from a developer console, email+password per source, or both; which sources; which are default vs overridable — is not yet decided.
+OPEN-03: Whether the 8-tab dashboard reuses the existing hub's static-serving and `<!--nav-->` mechanism or introduces a different mounting model is not yet decided.
+OPEN-04: Whether the upstream pool model includes captcha re-login and minted-token pooling, or only the upstream credential pool already present in the existing hub, is not yet decided.
+OPEN-05: For the Python target, the exact file tree and whether `DATABASE_URL` + `/data` fallback is in scope as the specified Python story or only recorded as the handoff's option is not yet decided.

@@ -1,0 +1,183 @@
+# Design — glm2api control plane
+
+Active build target: Node.js project at `app/`.
+Documented alternative target: Python 3.12 + FastAPI + uvicorn, per the handoff §4.
+
+---
+
+## 1. Architecture overview
+
+The system is a single-tenant control plane. One process serves the dashboard, the role gates, the WebSocket mint socket, and the OpenAI-compatible chat surface. The process keeps sessions, partner sockets, jobs, chat history, and contributed upstream tokens in memory. With `GLM_STATE_FILE`, the people directory and unexpired minted captcha params also survive a restart.
+
+The active build keeps this shape from the existing repo:
+- one Node process, zero runtime dependencies
+- `server/hub.mjs` as the HTTP + WebSocket server
+- `server/ws.mjs` as the hand-written WebSocket implementation
+- `server/socks5.mjs` as the hand-written SOCKS5 client
+- `public/` as the published site
+- `GLM_STATE_FILE` as the disk persistence path for people and unexpired minted params
+
+The handoff adds module intent that the active build must carry as new behavior or as a stated next step:
+- a captcha module with source architecture, lifecycle, and a priority chain
+- an egress module with multiple pools, cooldown, and health derived from error rate
+- an 8-tab dashboard replacing the existing `public/` pages
+- telemetry integrity fixes: per-model error attribution, tool-call counters, zero-token flagging, and health-from-error-rate
+- an upstream pool model layered on top of the existing hub
+
+The Python target is a separate planned build with the same module intent, expressed in FastAPI, uvicorn, and a different file tree.
+
+---
+
+## 2. Component list
+
+### 2.1 Hub
+
+Name: `server/hub.mjs`
+Purpose: one process that serves the site, authenticates roles, dispatches mint jobs, keeps the pool, verifies donations, and forwards chat.
+Inputs: HTTP requests, WebSocket upgrades, environment variables, `GLM_STATE_FILE`.
+Outputs: HTTP responses, WebSocket messages, signed session cookies, `/status` JSON, `/config` JSON.
+Dependencies: `server/ws.mjs`, `server/socks5.mjs`, `public/`, environment.
+State: partners, tokens, donated, people, sessions, jobs, upstream keys, counters.
+
+### 2.2 WebSocket server
+
+Name: `server/ws.mjs`
+Purpose: hand-written RFC 6455 WebSocket server so the project keeps zero dependencies.
+Inputs: upgrade requests, frames.
+Outputs: accepted sockets, text frames, ping/pong, close.
+Dependencies: none beyond Node.
+State: one socket object per connected minter tab.
+
+### 2.3 SOCKS5 client
+
+Name: `server/socks5.mjs`
+Purpose: hand-written SOCKS5 client for routing chat forwards and upstream-key probes.
+Inputs: `GLM_EGRESS_ROUTES`, one route per call.
+Outputs: tunneled outbound calls or direct fallback, labelled on the reply.
+Dependencies: none beyond Node.
+State: per-route dead timer.
+
+### 2.4 Dashboard
+
+Name: `public/`
+Purpose: the partner and operator surface, reorganized into 8 tabs in 3 groups.
+Inputs: hub routes, `/config`, `/status`, `/status/self`, `/v1/models`, `/v1/chat/completions`.
+Outputs: pages, role-specific navigation, forms, panels.
+Dependencies: hub, `glm-client.js` for the minter flow, `roles.js` for shared login/helpers.
+State: browser-local only; the hub holds the real state.
+
+### 2.5 Captcha module
+
+Name: [MISSING — AUTHOR INPUT NEEDED] exact file location in the active build.
+Purpose: source architecture, lifecycle, priority chain, auto/manual mode, and the validity-vs-existence distinction described in the handoff §10.
+Inputs: Aliyun widget config, source states, donation values, verification exchange.
+Outputs: minted params into the pool, verified/invalid/unverified statuses, source status.
+Dependencies: hub pool, Aliyun verify endpoint, browser widget in the active flow.
+State: per-source state, verification counters, priority order.
+
+### 2.6 Egress module
+
+Name: [MISSING — AUTHOR INPUT NEEDED] exact file location in the active build.
+Purpose: multiple pools, round-robin routing, cooldown, and health derived from error rate.
+Inputs: pool config, candidate error/success counts, cooldown timers.
+Outputs: chosen route or direct fallback, labelled egress mode, removed candidates.
+Dependencies: hub chat forward path, `server/socks5.mjs` for routed calls.
+State: per-pool and per-candidate counts, cooldown timers, health status.
+
+### 2.7 Persistence
+
+Name: `GLM_STATE_FILE` in the active build.
+Purpose: keep the people directory and unexpired minted captcha params across restarts.
+Inputs: changes to people, minted params, revoke/rotate events.
+Outputs: JSON file written on every change, reloaded on start.
+Dependencies: `server/hub.mjs` state write path.
+State: names, salts, scrypt hashes, minted params inside their TTL, seeded superadmin.
+
+---
+
+## 3. ASCII architecture diagram
+
+```
+browser (partner / operator)        active build (Node)            internet
+├ index.html + minter.js ──WS──────▶ server/hub.mjs ──▶ Aliyun verify
+│   glm-client.js                   server/ws.mjs
+│   roles.js                        server/socks5.mjs ──▶ z.ai / chatglm.cn
+├ login/user/partner/admin/chat ──HTTP──────▶  /session /status
+│   admin.js                        pool: minted params + donations
+│   chat.js                         people: scrypt hashes + salts
+│   user.js                         sessions, jobs, chat ledger
+│                                   upstream keys: memory only
+│                                   GLM_STATE_FILE: people + unexpired params
+│
+Python target (documented alternative):
+├ dashboard (8 tabs) ──▶ FastAPI + uvicorn
+│   captcha module
+│   egress module
+│   DATABASE_URL primary, /data SQLite fallback
+│   same module intent as the active build
+```
+
+---
+
+## 4. Data storage
+
+### 4.1 Active build
+
+- Memory: sessions, partner sockets, jobs, chat ledger, contributed upstream tokens, counters.
+- Disk, when `GLM_STATE_FILE` is set: people directory, seeded superadmin, unexpired minted captcha params.
+- The disk file is written on every change and reloaded on start. It holds names, salts, and hashes, never supplied keys. Minted params are stored only while they are inside their TTL.
+- A restart still signs everyone out and empties sessions, jobs, donations, and the chat ledger.
+
+### 4.2 Python target
+
+- [MISSING — AUTHOR INPUT NEEDED] exact persistence adapter for the Python target. The handoff §6 specifies `DATABASE_URL` primary with a `/data` SQLite fallback; the active build does not use that story.
+
+---
+
+## 5. External dependencies
+
+- Node.js for the active build. No runtime `npm` packages.
+- `AliyunCaptcha.js` from the documented CDN for the browser widget, overridable via `GLM_CAPTCHA_SDK_URL`.
+- Aliyun verify endpoint for donation and captcha verification.
+- Upstream chat origin configured by `GLM_UPSTREAM`, with `z.ai/` and `cn/` model sources.
+- IP lookup service, default `api.ipify.org`, overridable via `GLM_IP_LOOKUP_URL`.
+- For the Python target: Python 3.12, FastAPI, uvicorn. Exact versions are not pinned here until the Python target is actually started.
+
+---
+
+## 6. Design decisions
+
+DECISION-01: Keep the existing Node.js process as the active build, not the handoff's Python stack.
+Reason: this conversation chose Option A and the existing repo already proves the core behaviors.
+Alternative considered: adopt the handoff's Python target as the active build.
+Tradeoff: the active build keeps the existing check suite and provenance; the Python target is deferred to a documented second target.
+
+DECISION-02: Keep `GLM_STATE_FILE` as the active build's persistence story.
+Reason: that is what the repo already has and what the existing suites already prove.
+Alternative considered: add a `DATABASE_URL` adapter now.
+Tradeoff: adding an external DB adapter is a new module, not a reuse of the existing state story; it is left as a missing decision for the active build and recorded as the specified Python story.
+
+DECISION-03: Carry the upstream pool model as new behavior on top of the existing hub, not as if the existing hub already has it.
+Reason: the existing hub has role keys and contributed bearer tokens, not a captcha re-login / email-password pool.
+Alternative considered: describe the existing hub as already fulfilling the handoff's upstream pool model.
+Tradeoff: that would be inaccurate; the doc set states the existing model and the handoff model separately.
+
+DECISION-04: Replace `public/` with the 8-tab dashboard.
+Reason: this conversation asked for the 8-tab reorganization from the handoff.
+Alternative considered: keep the existing pages alongside the new ones.
+Tradeoff: that would leave two surfaces and the handoff explicitly criticized the flat-tab clutter; replacement is the requested shape.
+
+DECISION-05: Record the Python/FastAPI stack as a documented alternative target, not as the active build.
+Reason: both targets are documented, but only one is the active build.
+Alternative considered: merge both stacks into one project.
+Tradeoff: one project cannot be both Node.js and Python/FastAPI without choosing a primary; this doc set names Node.js as primary and Python as the specified alternative.
+
+DECISION-06: State the upstream boundary explicitly in requirements and design.
+Reason: the handoff §5 and point 4 here are not the same statement; the doc set must carry both without silently dropping either.
+Alternative considered: leave the boundary implied by the existing hub's auth model.
+Tradeoff: that would hide the conflict between "authorized pool" and "do not impersonate the consumer web product."
+
+DECISION-07: Mark several module-layout and upstream-shape questions as missing rather than invent them.
+Reason: the handoff gives intent, not the exact active-build wiring.
+Alternative considered: invent a concrete layout and upstream model.
+Tradeoff: that would make the doc set assert decisions the author has not made.
