@@ -19,6 +19,7 @@ If there is an existing changelog to carry, paste it above this section before c
 - Captcha module and egress module added to scope, per the handoff §10 and §11.
 - 8-tab dashboard shape added to scope, replacing the existing `public/` pages.
 - Telemetry integrity fixes added to scope, per the handoff §13.
+- Human-captcha sign-in gate (`TASK-02b`): `GLM_LOGIN_CAPTCHA=1` requires a solved Aliyun widget on `POST /session` for `admin`, `partner`, and `user` alike, and on a re-auth after an interrupted session. `POST /captcha/login/verify` trades a solved param for a single-use, 3-minute, address-bound ticket; only an Aliyun `code 100` mints one. Off by default, so a bare `{key}` sign-in is unchanged. `GET /config` publishes `captcha.loginRequired` and `check-config.mjs` proves both modes against a stand-in Aliyun.
 - Upstream boundary requirement added: the adapter must only use upstream access the operator is authorized to add to the pool, and 
 - Python 3.12 + FastAPI + uvicorn recorded as a documented alternative target, per the handoff §4.
 

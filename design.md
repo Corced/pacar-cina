@@ -75,6 +75,21 @@ Outputs: minted params into the pool, verified/invalid/unverified statuses, sour
 Dependencies: hub pool, Aliyun verify endpoint, browser widget in the active flow.
 State: per-source state, verification counters, priority order.
 
+#### 2.5.1 Sign-in captcha gate
+
+Purpose: put a human in front of every role's sign-in, and in front of a re-auth after a session is interrupted, without giving the hub a second credential model.
+
+Shape in the active build:
+- `GLM_LOGIN_CAPTCHA=1` turns it on for `admin`, `partner`, and `user` alike. Off by default, so a checkout, a check suite, and an air-gapped deploy keep the current key-only sign-in.
+- `POST /captcha/login/verify` (public; the sign-in page has no session) takes `{param}` from the solved widget and runs the same `verifyCaptchaParam` exchange the donation path uses. `code 100` mints a ticket; anything else is **422**, an unreachable Aliyun is **503**. No route of this shape ever mints a ticket from a claim. One exchange per address at a time, **429** + `retry-after` beyond that — the route is public, so it is capped for the same reason donations are.
+- A ticket is single-use, lives 3 minutes, and is bound to `addrOf(req)`. Loopback is treated as one address so a browser and hub on the same machine can sign in.
+- `POST /session` checks the gate once, before the key is read, so no role and no open door bypasses it. Missing, spent, expired, or foreign-address ticket → **401** with `captcha: "required"`, which is the signal the page uses to open the widget.
+- `GET /config` publishes `captcha.loginRequired`, so the page can say the gate is on before anyone types a key.
+
+Re-auth after an interruption takes the same path: a bounced page redirects to `/login.html?next=…`, the key-only POST comes back 401 `captcha: required`, the page solves the widget, and the same POST is replayed once with `captchaTicket`.
+
+Honest ceiling: the ticket proves a solve to this process only, and a deploy that cannot reach Aliyun cannot sign anyone in while the gate is on. That is the operator's trade for switching it on, and the hub says so rather than guessing a `valid`.
+
 ### 2.6 Egress module
 
 Name: [MISSING — AUTHOR INPUT NEEDED] exact file location in the active build.

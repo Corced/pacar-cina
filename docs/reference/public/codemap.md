@@ -79,9 +79,12 @@ close. `onclose` reconnects with `backoff = 800 ms × 1.7`, capped at 15 s; a
 log is a DOM list capped at 40 nodes, newest first.
 
 **glm-client.js**. `mintCaptchaSerialized()` = `loadConfig()` → if real config:
-`loadSdk(sdkUrl)` → `mintCaptcha(scene)` (init the widget hidden, click the
-hidden button, resolve the serialized param) ; else `demoMint()` resolving after
-a realistic delay. Errors are `GLMError(message, code)` so `minter.js` can send
+`runWidget(scene, ensureEls())` (init the widget hidden, click the hidden button,
+resolve the serialized param) ; else `demoMint()` resolving after a realistic
+delay. `mintCaptchaIn(host)` is the same widget drawn inside `host` with its own
+visible button, for a person to solve; it refuses demo mode, because a `sim:`
+param would only earn a 422 and pretending otherwise is the fake this project
+forbids. Errors are `GLMError(message, code)` so `minter.js` can send
 `kind:'upstream'` with a code.
 
 **roles.js**. Page entrypoints: `mountLogin()`, `mountPartner()`. `mountLogin`
@@ -90,6 +93,16 @@ role - the hub resolves it from the key), and on 200 it remembers `d.role` in
 `localStorage['glm2api.role']` and navigates to `loginNext(HOME[d.role])`. An
 empty key is the open `user` session; the "continue without one" link calls the
 same path. `check-html.mjs` fails if `login.html` names a role again.
+
+The sign-in captcha gate (off unless `GLM_LOGIN_CAPTCHA=1`) needs no role list
+either: when `POST /session` answers **401** `{captcha:"required"}`, `signIn`
+calls `solveLoginCaptcha()` — `GLM.mintCaptchaIn(#captchahost)` from
+`glm-client.js`,
+then `POST /captcha/login/verify` for a ticket — and replays the same body once
+with `captchaTicket`. `mountLogin` reads `GET /config` → `captcha.loginRequired`
+only to say the gate is on beforehand; the widget opens on the 401, so a visitor
+who never signs in never runs it. A re-auth after an interrupted session is the
+same POST through the same path.
 `mountPartner` posts the token form to `/tokens`, then polls `/tokens` and
 `/tokens?mine=1` for contribution counts and per-donation statuses. It also
 carries the compact "contribute an upstream token" block
@@ -165,7 +178,7 @@ content, no script.
 | Page | Loads | Hub routes |
 |---|---|---|
 | `index.html` (minter) | `minter.css`, `minter.js` → needs `glm-client.js` global `GLM` | `WS /minter/ws`, `GET /config` (indirect), `GET /status/self`, ipify |
-| `login.html` (front door) | `minter.css`, `role.css`, `roles.js` | `GET /session` (probe), `POST /session` |
+| `login.html` (front door) | `minter.css`, `role.css`, `glm-client.js`, `roles.js` | `GET /session` (probe), `GET /config`, `POST /session`, `POST /captcha/login/verify` (gated hubs only) |
 | `chat.html` | `minter.css`, `role.css`, `chat.js` | `GET /v1/models`, `POST /v1/chat/completions` (headers `x-glm-chat`/`-caller`/`-pool`/`-model-known`/`-chat-continued`) |
 | `user.html` | `minter.css`, `role.css`, `user.js` | `GET /status/self` (5 s) |
 | `partner.html` | `minter.css`, `role.css`, `roles.js` | `GET /session`, `POST /tokens`, `GET /tokens`, `GET /tokens?mine=1` |

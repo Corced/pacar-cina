@@ -41,6 +41,20 @@ Acceptance criteria:
 5. The module does not trust a param because a browser said so.
 Notes: exact file location for the captcha module in the active build is [MISSING — AUTHOR INPUT NEEDED]. The upstream pool model shape that feeds it is [MISSING — AUTHOR INPUT NEEDED].
 
+TASK-02b
+Status: DONE
+Priority: P1
+Depends on: NONE
+Description: Human-captcha loop on sign-in for all three roles, including the re-auth path after an interrupted session.
+Acceptance criteria:
+1. `GLM_LOGIN_CAPTCHA=1` makes `admin`, `partner`, and `user` sign-in each require a solved widget. — Met.
+2. A ticket is minted only from an Aliyun `valid`, is single-use, expires in 3 minutes, and is bound to the caller's address. — Met.
+3. A missing, spent, expired, or foreign ticket answers **401** with `captcha: "required"`, which the page reads to open the widget. — Met.
+4. The gate is off by default, so `npm run check` and an air-gapped deploy keep the current key-only sign-in. — Met.
+5. The page says the gate is on, via `GET /config` → `captcha.loginRequired`. — Met.
+6. A hub that cannot reach Aliyun refuses sign-in instead of issuing a ticket. — Met.
+Notes: implemented in `server/hub.mjs` (ticket store, `/captcha/login/verify`, the `/session` gate), `public/roles.js`, and `public/login.html`. Covered by the B0 section of `check-config.mjs` against a stand-in Aliyun that answers `code 100` for one param and `110` for the rest.
+
 TASK-03
 Status: NOT STARTED
 Priority: P1

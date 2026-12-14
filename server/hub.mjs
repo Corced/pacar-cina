@@ -303,6 +303,19 @@ const DONATE_CONCURRENCY = Math.max(1, Number(process.env.GLM_DONATE_CONCURRENCY
 const DONATE_RETRY_AFTER_S = 2;
 const LOGIN_LIMIT = Math.max(1, Number(process.env.GLM_LOGIN_LIMIT || 15) || 15);
 const LOGIN_WINDOW_MS = Math.max(1000, Number(process.env.GLM_LOGIN_WINDOW_MS || 60000) || 60000);
+
+/* ── the human-captcha sign-in gate ────────────────────────────────────────
+ * Off by default, because the Aliyun widget needs a real browser on the
+ * network (no check suite can solve it, and a deploy that cannot reach Aliyun
+ * would lock everyone out). GLM_LOGIN_CAPTCHA=1 turns it on for every role:
+ * POST /session then needs a captcha ticket, and a ticket only exists after a
+ * param has been exchanged with Aliyun. Off means today's key-only sign-in is
+ * byte-for-byte unchanged.
+ *
+ * Honest ceiling: tickets are proof for this process and nothing more, so a
+ * deploy that never reaches Aliyun cannot sign anyone in. That is the trade
+ * the operator makes by switching it on, and the hub says so on /config. */
+const LOGIN_CAPTCHA = /^(1|true|yes|on)$/i.test(String(process.env.GLM_LOGIN_CAPTCHA || ''));
 const CHAT_AUTH = String(process.env.GLM_CHAT_AUTH || 'required').toLowerCase();
 const PARTNER_GONE_TTL_MS = Math.max(1000, Number(process.env.GLM_PARTNER_GONE_TTL_MS || 5 * 60 * 1000) || 5 * 60 * 1000);
 const SAVE_DEBOUNCE_MS = Math.max(0, Number(process.env.GLM_SAVE_DEBOUNCE_MS || 150) || 0);
@@ -1355,6 +1368,31 @@ function chatKeyOf(req, session) {
   return 'ip:' + addrOf(req);
 }
 
+/* ── sign-in captcha tickets ───────────────────────────────────────────────
+ * A browser that solved the widget and whose param Aliyun called `valid` gets
+ * a single-use ticket from POST /captcha/login/verify. POST /session spends it
+ * (captchaTicket in the body), so replaying one is useless. The ticket is bound
+ * to the address that earned it, so handing it to a neighbour opens nothing. */
+const LOGIN_TICKET_TTL_MS = 3 * 60 * 1000;
+const loginTickets = new Map();      // ticket -> { issuedAt, addr }
+// One outbound exchange per address at a time: the verify route is public, so a
+// script would otherwise spin Aliyun for free. Same reason donations are capped.
+const loginVerifying = new Set();
+
+function pruneLoginTickets(now) {
+  for (const [id, t] of loginTickets) if (now - t.issuedAt > LOGIN_TICKET_TTL_MS) loginTickets.delete(id);
+}
+
+/* Loopback is treated as one address: a browser and the hub on one machine can
+ * surface ::1 and 127.0.0.1 for the same tab, and a local deploy must still be
+ * able to sign in. Everything else must match exactly. */
+function addrMatches(recorded, actual) {
+  if (!recorded || !actual) return recorded === actual;
+  const loop = (a) => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+  if (loop(recorded) && loop(actual)) return true;
+  return recorded === actual;
+}
+
 /* ── the conversation tracer, and multi-turn ─────────────────────────────── */
 
 /* One chat is one conversation. The hub mints the id, hands it back as
@@ -2243,6 +2281,55 @@ const server = createServer(async (req, res) => {
     });
   }
 
+  /* ── login captcha: prove a solved widget, hand back a single-use ticket ──
+   * Public by necessity — the sign-in page has no session yet. A ticket is only
+   * ever minted from an Aliyun `valid`, so "trust me, I solved it" is not a way
+   * in: an unreachable or timed-out exchange answers `unverified` and no ticket.
+   * The gate only matters when LOGIN_CAPTCHA is set, but this route always
+   * answers, so a statically served page can settle the widget early. */
+  if (p === '/captcha/login/verify' && req.method === 'POST') {
+    const body = await readBody(req);
+    const param = captchaParamFrom(body && (body.param || body.captchaVerifyParam));
+    if (!param) {
+      return json(res, 400, { error: 'send {"param": "<captchaVerifyParam>"} from a solved widget' });
+    }
+    // Public route, so an address gets one exchange at a time; a second one is
+    // told to wait rather than fanned out to Aliyun.
+    const who = 'ip:' + addrOf(req);
+    if (loginVerifying.has(who)) {
+      res.setHeader('retry-after', String(DONATE_RETRY_AFTER_S));
+      return json(res, 429, {
+        error: 'one captcha is already being checked for this address; try again in '
+          + DONATE_RETRY_AFTER_S + 's',
+        retry_after_seconds: DONATE_RETRY_AFTER_S,
+      });
+    }
+    loginVerifying.add(who);
+    let verdict;
+    try {
+      verdict = await verifyCaptchaParam(param);
+    } finally {
+      loginVerifying.delete(who);
+    }
+    if (verdict.status === 'valid') {
+      const now = Date.now();
+      pruneLoginTickets(now);
+      const ticket = randomBytes(18).toString('base64url');
+      loginTickets.set(ticket, { issuedAt: now, addr: addrOf(req) });
+      log('login captcha solved; ticket issued');
+      return json(res, 200, {
+        ok: true,
+        ticket,
+        expires_in_seconds: Math.round(LOGIN_TICKET_TTL_MS / 1000),
+      });
+    }
+    return json(res, verdict.status === 'invalid' ? 422 : 503, {
+      ok: false,
+      status: verdict.status,
+      detail: verdict.detail,
+    });
+  }
+
   if (p === '/session' && req.method === 'POST') {
     const clientAddr = addrOf(req);
     const blockedEntry = state.loginAttempts.get(clientAddr);
@@ -2258,6 +2345,24 @@ const server = createServer(async (req, res) => {
     // A body that does not parse is not a keyless sign-in. Refuse it, or a
     // client sending garbage would be handed the open role with a 200.
     if (!body || typeof body !== 'object') return json(res, 400, { error: 'bad json' });
+
+    // The human-captcha gate: every role, keyed or open, passes through here
+    // when it is on. The page posts the ticket from /captcha/login/verify, which
+    // is single-use and bound to this address.
+    if (LOGIN_CAPTCHA) {
+      const ticket = String((body && body.captchaTicket) || '');
+      pruneLoginTickets(Date.now());
+      const held = ticket ? loginTickets.get(ticket) : null;
+      if (!held || !addrMatches(held.addr, clientAddr)) {
+        return json(res, 401, {
+          error: 'this hub requires a solved captcha to sign in',
+          captcha: 'required',
+          hint: 'solve the widget, POST the param to /captcha/login/verify, then resend with captchaTicket',
+        });
+      }
+      loginTickets.delete(ticket);
+    }
+
     const asked = String((body && body.role) || '').toLowerCase();
     const key = body && body.key;
     let named = String((body && body.name) || '').trim();
@@ -2384,6 +2489,9 @@ const server = createServer(async (req, res) => {
         sdkUrl: CONFIG.captcha.sdkUrl,
         // The appkey is public by design (the widget ships it to every browser).
         appkey: CONFIG.captcha.appkey,
+        // Whether a sign-in here needs a solved widget. The page reads this and
+        // draws (or omits) the login widget; it is not a secret.
+        loginRequired: LOGIN_CAPTCHA,
       },
       upstream: {
         feVersion: CONFIG.upstream.feVersion,

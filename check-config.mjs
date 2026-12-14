@@ -17,6 +17,7 @@
  * No dependencies, nothing outside this process, everything in memory.
  */
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { readFileSync, writeFileSync, rmSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { dirname, join } from 'node:path';
@@ -26,6 +27,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT_A = Number(process.env.TEST_PORT_A || 5211);
 const PORT_B = Number(process.env.TEST_PORT_B || 5212);
+const ALIYUN_PORT = Number(process.env.TEST_ALIYUN_PORT || 5213);
 
 let failures = 0;
 function check(name, ok, extra = '') {
@@ -118,6 +120,149 @@ const KEYS = {
 };
 
 try {
+  /* ── B0. the login captcha gate: off means unchanged, on means solved ──── */
+  await withHub(PORT_A, KEYS, async (base) => {
+    const cfg = await getJson(base, '/config');
+    check('the gate is off unless the operator sets GLM_LOGIN_CAPTCHA',
+      cfg.body && cfg.body.captcha && cfg.body.captcha.loginRequired === false,
+      'loginRequired=' + String((cfg.body || {}).captcha && cfg.body.captcha.loginRequired));
+    const plain = await signIn(base, 'admin', 'c-admin');
+    check('a key alone still signs in when the gate is off', plain.status === 200,
+      'HTTP ' + plain.status);
+    // The verify route is public and still answers, so the widget can be settled
+    // before anyone decides to sign in.
+    const noParam = await fetch(base + '/captcha/login/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    check('the verify route refuses a call with no param', noParam.status === 400,
+      'HTTP ' + noParam.status);
+  });
+
+  /* A stand-in for Aliyun's verify endpoint: it calls one param valid and every
+   * other one invalid, the way the real service does for a solved widget. A
+   * `HOLD…` param is parked until the test releases it, so an overlapping second
+   * call can be proven without racing a timer. */
+  let aliyunHits = 0;
+  /** @type {Array<() => void>} */
+  const held = [];
+  const aliyun = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => { raw += d.toString(); });
+    req.on('end', () => {
+      aliyunHits++;
+      const solved = /data=SOLVED[-_A-Za-z0-9]{34,}/.test(raw);
+      const answer = () => {
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify(solved
+          ? { code: 100, msg: 'success' }
+          : { code: 110, msg: 'not a valid answer' }));
+      };
+      if (/data=HOLD/.test(raw)) held.push(answer);
+      else answer();
+    });
+  });
+  await new Promise((ok, bad) => {
+    aliyun.once('error', bad);
+    aliyun.listen(ALIYUN_PORT, '127.0.0.1', ok);
+  });
+
+  try {
+    const GATE = {
+      ...KEYS,
+      GLM_LOGIN_CAPTCHA: '1',
+      GLM_CAPTCHA_VERIFY_URL: 'http://127.0.0.1:' + ALIYUN_PORT + '/verify',
+    };
+
+    await withHub(PORT_A, GATE, async (base) => {
+      const cfg = await getJson(base, '/config');
+      check('a gated hub tells the page to draw the widget',
+        cfg.body && cfg.body.captcha && cfg.body.captcha.loginRequired === true,
+        'loginRequired=' + String((cfg.body || {}).captcha && cfg.body.captcha.loginRequired));
+
+      // Every role, keyed or open, is refused without a ticket — the gate is in
+      // one place, before the key is even read.
+      for (const who of [
+        { role: 'admin', key: 'c-admin' },
+        { role: 'partner', key: 'c-partner' },
+        { role: 'user' },
+      ]) {
+        const r = await signIn(base, who.role, who.key);
+        check('a gated hub refuses a ' + who.role + ' sign-in with no ticket',
+          r.status === 401 && r.body && r.body.captcha === 'required',
+          'HTTP ' + r.status + ' ' + JSON.stringify(r.body));
+      }
+
+      const bogus = await fetch(base + '/captcha/login/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ param: JSON.stringify({ captchaVerifyParam: 'NOPE' + 'x'.repeat(44) }) }),
+      });
+      check('an unsolved param earns no ticket', bogus.status === 422, 'HTTP ' + bogus.status);
+
+      const solvedParam = 'SOLVED' + 'a'.repeat(40);
+      const solve = await fetch(base + '/captcha/login/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ param: JSON.stringify({ captchaVerifyParam: solvedParam }) }),
+      });
+      const solved = await solve.json().catch(() => null);
+      check('a solved param earns a single-use ticket',
+        solve.status === 200 && solved && typeof solved.ticket === 'string' && solved.ticket.length > 10,
+        'HTTP ' + solve.status);
+
+      const withTicket = await fetch(base + '/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: 'c-admin', captchaTicket: solved && solved.ticket }),
+      });
+      const signed = await withTicket.json().catch(() => null);
+      check('the ticket signs an admin in', withTicket.status === 200 && signed && signed.role === 'admin',
+        'HTTP ' + withTicket.status + ' ' + JSON.stringify(signed));
+
+      const replay = await fetch(base + '/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: 'c-admin', captchaTicket: solved && solved.ticket }),
+      });
+      check('and replaying that ticket does not', replay.status === 401, 'HTTP ' + replay.status);
+
+      const invented = await fetch(base + '/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ key: 'c-admin', captchaTicket: 'made-up-ticket' }),
+      });
+      check('an invented ticket does not', invented.status === 401, 'HTTP ' + invented.status);
+      check('the hub never minted a ticket it was not handed by Aliyun',
+        aliyunHits >= 2, 'aliyun hits=' + aliyunHits);
+
+      // The route is public, so one address gets one exchange at a time. The
+      // first is parked inside Aliyun; the second must be refused, not fanned out.
+      const slow = 'HOLD' + 'b'.repeat(40);
+      const firstCall = fetch(base + '/captcha/login/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ param: JSON.stringify({ captchaVerifyParam: slow }) }),
+      });
+      // Wait until the stand-in Aliyun actually holds the exchange.
+      for (let i = 0; i < 50 && held.length === 0; i++) await sleep(20);
+      const second = await fetch(base + '/captcha/login/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ param: JSON.stringify({ captchaVerifyParam: slow }) }),
+      });
+      check('a second exchange for the same address at once is refused, not fanned out',
+        second.status === 429, 'HTTP ' + second.status);
+      held.splice(0).forEach((release) => release());
+      const firstStatus = (await firstCall).status;
+      check('and the first still completes once it has its answer',
+        firstStatus === 422, 'HTTP ' + firstStatus);
+    });
+  } finally {
+    aliyun.close();
+  }
+
   /* ── A. nothing configured: the captured defaults must survive ────────── */
   await withHub(PORT_A, KEYS, async (base) => {
     const cfg = await getJson(base, '/config');

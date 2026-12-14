@@ -18,6 +18,10 @@ const ROLES = (() => {
   /** @typedef {Window & typeof globalThis & {
    *   GLM_HUB_URL?: string,
    *   GLM_IP_LOOKUP_URL?: string,
+   *   GLM?: {
+   *     mintCaptchaSerialized: () => Promise<any>,
+   *     mintCaptchaIn: (host: HTMLElement) => Promise<string>,
+   *   },
    *   webkitAudioContext?: typeof AudioContext
    * }} RolesWindow */
 
@@ -255,6 +259,18 @@ const ROLES = (() => {
       if (h.present) {
         setSignNote('A hub answered on this origin. Paste the key you were given, or continue '
           + 'without one.', 'ok');
+        // A hub that gates sign-in runs the widget on submit, not on load: the
+        // Aliyun widget is a click, and an invisible one that never settles
+        // would otherwise tie up the page for every visitor who only looks.
+        fetch((HUB || '') + '/config', { headers: { accept: 'application/json' } })
+          .then((r) => r.json())
+          .then((c) => {
+            if (c && c.captcha && c.captcha.loginRequired) {
+              setSignNote('This hub asks every sign-in to solve a captcha. Paste your key, or '
+                + 'continue without one.', 'ok');
+            }
+          })
+          .catch(() => { /* /config absent: the gate is off and the POST will say so */ });
       } else {
         setSignNote('No hub on this origin, so nothing can be signed in here. Start it with '
           + '"npm run hub" and reload.', 'warn');
@@ -262,21 +278,69 @@ const ROLES = (() => {
     });
   }
 
+  /* Solve the login widget and trade the param for a single-use ticket that
+   * POST /session accepts. The widget is drawn where the person can see it —
+   * the minter page's offscreen variant exists for a browser nobody is sitting
+   * at, which is the opposite of a sign-in. */
+  /** @returns {Promise<string>} a ticket, or a rejection when the widget will not solve */
+  function solveLoginCaptcha() {
+    const glm = win.GLM;
+    if (!glm || typeof glm.mintCaptchaIn !== 'function') {
+      return Promise.reject(new Error('the captcha widget did not load'));
+    }
+    const host = document.getElementById('captchahost');
+    if (!host) return Promise.reject(new Error('the sign-in page has no place to put the captcha'));
+    return Promise.resolve()
+      .then(() => glm.mintCaptchaIn(host))
+      .then((raw) => {
+        // mintCaptchaIn resolves JSON-stringified param, as minter.js sends it.
+        const text = typeof raw === 'string' ? raw : JSON.stringify(raw);
+        return fetch((HUB || '') + '/captcha/login/verify', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ param: text }),
+        });
+      })
+      .then((res) => res.json().then((d) => ({ status: res.status, d })))
+      .then(({ status, d }) => {
+        if (status === 200 && d && d.ticket) return d.ticket;
+        // 422 = Aliyun said invalid, 503 = Aliyun unreachable. Both mean "not
+        // solved"; the hub refuses to invent a ticket, so neither may we.
+        throw new Error('captcha not accepted' + (d && d.status ? ' (' + d.status + ')' : ''));
+      });
+  }
+
   /** @param {string} key — the key, or '' for the open role */
   function signIn(key) {
     setSignNote('Asking the hub for a session…', 'mut');
-    /** @type {{ key?: string }} */
+    /** @type {{ key?: string, captchaTicket?: string }} */
     var body = {};
     if (key) body.key = key;
     // No name field: the key already says who the caller is, and the hub reads
     // the person off it. A name offered by a page would be checked, never
     // believed, so there is nothing for one to add here.
-    return fetch((HUB || '') + '/session', {
+    var first = fetch((HUB || '') + '/session', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify(body),
-    })
-      .then((res) => res.json().then((d) => ({ status: res.status, d })))
+    }).then((res) => res.json().then((d) => ({ status: res.status, d })));
+
+    return first
+      .then(({ status, d }) => {
+        // The gate: a hub with it on refuses the key-only attempt with 401 and
+        // says so plainly. Solve the widget, then retry the same body once with
+        // the ticket — all three roles take this one path, and a re-auth after
+        // an interruption does too, because it is the same POST.
+        if (status === 401 && d && d.captcha === 'required') {
+          setSignNote('Solve the captcha to continue…', 'mut');
+          return solveLoginCaptcha().then((t) => fetch((HUB || '') + '/session', {
+            method: 'POST',
+            headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ ...body, captchaTicket: t }),
+          }).then((res) => res.json().then((dd) => ({ status: res.status, d: dd }))));
+        }
+        return { status, d };
+      })
       .then(({ status, d }) => {
         if (status !== 200) throw new Error(d.error || ('HTTP ' + status));
         remember(d.role);

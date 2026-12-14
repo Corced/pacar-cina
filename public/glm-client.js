@@ -43,6 +43,7 @@
    *   uuid: () => string,
    *   mintCaptcha: (scene: Scene) => Promise<any>,
    *   mintCaptchaSerialized: () => Promise<string>,
+   *   mintCaptchaIn: (host: HTMLElement) => Promise<string>,
    *   GLMError: (message: string, code?: number) => Error & { code?: number }
    * }} GlmClient */
 
@@ -175,10 +176,10 @@
 
   /* ---- REAL mode: run the widget hidden and resolve the param ---- */
 
-  /** @param {Scene} scene @returns {Promise<any>} */
-  function mintCaptcha(scene) {
+  /** @param {Scene} scene @param {{ el: HTMLElement, btn: HTMLElement, instance?: any }} els
+   *  @returns {Promise<any>} */
+  function runWidget(scene, els) {
     return new Promise(function (resolve, reject) {
-      var els = ensureEls();
       var done = false;
       var timer = setTimeout(function () {
         if (!done) { done = true; reject(GLMError('captcha mint timeout')); }
@@ -213,6 +214,11 @@
     });
   }
 
+  /** @param {Scene} scene @returns {Promise<any>} */
+  function mintCaptcha(scene) {
+    return runWidget(scene, ensureEls());
+  }
+
   /* ---- DEMO mode: a simulated mint cycle (no upstream calls) ---- */
 
   /** @returns {Promise<any>} */
@@ -244,11 +250,37 @@
     });
   }
 
+  /* The same widget, but drawn inside `host` where a person can see and solve
+   * it. The minter page runs it offscreen because nobody is there; the sign-in
+   * page is the opposite case, so it gets its own element and button. Demo mode
+   * is refused here: a `sim:` param would only ever earn a 422 from the hub,
+   * and pretending otherwise would be the fake the project forbids. */
+  /** @param {HTMLElement} host @returns {Promise<string>} */
+  function mintCaptchaIn(host) {
+    return loadConfig().then(function (scene) {
+      if (!scene || !scene.scene || !scene.prefix) {
+        return Promise.reject(GLMError('no captcha scene configured, so there is nothing to solve'));
+      }
+      var el = document.createElement('div');
+      el.id = 'glm-captcha-inline';
+      host.appendChild(el);
+      var btn = document.createElement('button');
+      btn.id = 'glm-captcha-inline-btn';
+      btn.type = 'button';
+      btn.textContent = 'solve the captcha';
+      host.appendChild(btn);
+      return runWidget(scene, { el: el, btn: btn }).then(function (param) {
+        return JSON.stringify(param);
+      });
+    });
+  }
+
   win.GLM = {
     version: '0.1.0-cleanroom',
     uuid: uuid,
     mintCaptcha: mintCaptcha,
     mintCaptchaSerialized: mintCaptchaSerialized,
+    mintCaptchaIn: mintCaptchaIn,
     GLMError: GLMError,
   };
 })();

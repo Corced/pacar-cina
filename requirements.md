@@ -25,6 +25,12 @@ REQ-08: Revocation must kill the key, live sessions, and open sockets at once.
 REQ-09: The people directory must be stored as names, salts, and hashes, never as supplied keys.
 REQ-10: A key pinned in the environment must win over the state file and must not be revocable or rotatable through the API.
 
+REQ-10a: A human-captcha loop must apply to all three roles — `admin`, `partner`, `user`.
+REQ-10b: The captcha loop must appear at sign-in and on a re-authentication after a session is interrupted, through the same gate.
+REQ-10c: The captcha loop must be switchable by the operator, and when off the sign-in body must stay unchanged.
+REQ-10d: A captcha ticket must only be issued after the Aliyun exchange answered `valid`, must be single-use, must expire, and must be bound to the address that solved it.
+REQ-10e: A hub that cannot reach Aliyun with the gate on must refuse sign-in honestly rather than issue a ticket.
+
 ### 1.3 Pool and minting
 
 REQ-11: The pool must hold single-use captcha params, not upstream credentials, in memory by default.
@@ -62,6 +68,7 @@ REQ-30: A source must be "live" only if it is not halted and has a valid configu
 REQ-31: The captcha module must distinguish token validity from "a token exists."
 REQ-32: The captcha module must support both auto mode and manual mode, with the current mode visible.
 REQ-33: The captcha module must not trust a param because a browser said so; only the Aliyun exchange decides valid/invalid.
+REQ-33a: The sign-in captcha must reuse that same exchange and that same rule; no shortcut, demo mode, or "solved" flag may mint a sign-in ticket.
 
 ### 1.8 Egress module
 
