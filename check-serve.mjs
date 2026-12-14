@@ -1,12 +1,12 @@
 // check-serve.mjs — fetch the built pages from the preview server and confirm
-// they are served, and that /status is absent so the admin page falls back to
+// they are served, and that /status is absent so the dashboard falls back to
 // its honest "no hub" state. Read-only; nothing is written.
 const base = process.argv.slice(2).join(' ').trim();
 if (!base) { console.error('usage: node check-serve.mjs <base-url>'); process.exit(1); }
 
-const paths = ['/', '/index.html', '/login.html', '/user.html', '/partner.html', '/admin.html', '/repos.html',
-  '/minter.css', '/role.css', '/admin.css', '/repos.css',
-  '/minter.js', '/roles.js', '/glm-client.js', '/admin.js'];
+const paths = ['/', '/index.html', '/login.html', '/dashboard.html', '/chat.html', '/repos.html',
+  '/minter.css', '/role.css', '/dashboard.css', '/repos.css',
+  '/minter.js', '/roles.js', '/glm-client.js', '/dashboard.js'];
 let bad = 0;
 
 for (const p of paths) {
@@ -24,7 +24,7 @@ for (const p of paths) {
 
 try {
   const r = await fetch(base.replace(/\/$/, '') + '/status');
-  console.log(`note /status -> HTTP ${r.status} (a static host has no hub; admin.js expects this)`);
+  console.log(`note /status -> HTTP ${r.status} (a static host has no hub; dashboard.js expects this)`);
 } catch (e) {
   console.log(`note /status unreachable (${e.message})`);
 }

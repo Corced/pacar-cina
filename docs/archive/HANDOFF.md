@@ -77,8 +77,12 @@ set any; the `user` role needs no key.
 Sign in and the bar has three working things: **chat** (`/chat.html`, any
 role — pick a model, talk, and the next turn continues the same conversation),
 the **minter** (`/index.html`, the only page that solves captchas and feeds the
-pool), and your own page (`user.html` reports what the hub can prove about your
-address; `partner.html` takes donations; `admin.html` is the operator panel).
+pool), and the **dashboard** (`/dashboard.html`, the 8-tab shell that is every
+role's home: Accounts carries donations, Stats carries this address's proof,
+Settings is the operator panel). The three older single-purpose pages
+(`user.html`, `partner.html`, `admin.html`) are gone: their content is the tabs
+that replaced them, and a stale bookmark to one is redirected to the dashboard
+rather than served a 404.
 
 There is no `npm install`. **Zero runtime dependencies** is a constraint, not an
 accident: `server/ws.mjs` is a hand-written WebSocket server so the WebSocket
@@ -95,9 +99,9 @@ library was not needed either.
  │  + minter.js     │  job / captcha│  server/       │  verify   │ captcha API  │
  │  + glm-client.js │               │  hub.mjs       │           └──────────────┘
  │                  │   HTTP        │  ws.mjs        │──────────►┌──────────────┐
- │ admin.html       │◄─────────────►│                │  forward  │ chat.z.ai /  │
- │ partner.html     │   /status     │  (no deps)     │           │ chatglm.cn   │
- │ user.html        │   /config     └────────────────┘           └──────────────┘
+ │ dashboard.html   │◄─────────────►│                │  forward  │ chat.z.ai /  │
+ │  + 8 tab scripts │   /status     │  (no deps)     │           │ chatglm.cn   │
+ │                  │   /config     └────────────────┘           └──────────────┘
  └──────────────────┘                        │
        ▲                                     │ in-memory only
        │ static files from public/           ▼
@@ -144,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (350 assertions: 73 hub,
-113 config, 9 multi-partner, 98 chat, 57 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (368 assertions: 73 hub,
+131 config, 9 multi-partner, 98 chat, 57 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -168,12 +172,12 @@ turn 1 reached the upstream with 1 message, turn 2 with 3 (its own history plus
 the ask) and was labelled `the hub continued this conversation`. Restarting the
 hub and sending a third turn produced `404 · conversation gone` with the id still
 on the page and a working "start a fresh conversation" button, and with no
-upstream set the page quoted the `501` in full. `user.html` polled
-`/status/self` and showed the hub's own numbers. Signing in with a name that is
-not the key's owner was refused by the hub and quoted on the page ("that name
-does not match the key presented"), and the same name with the person's own key
-landed on their page with the bar reading `partner · carol`. That walk is
-manual; the suites cover the same paths at the API level.
+upstream set the page quoted the `501` in full. The user page (now the Stats
+tab) polled `/status/self` and showed the hub's own numbers. Signing in with a
+name that is not the key's owner was refused by the hub and quoted on the page
+("that name does not match the key presented"), and the same name with the
+person's own key landed on their page with the bar reading `partner · carol`.
+That walk is manual; the suites cover the same paths at the API level.
 
 **A session expires on time, on the server.** `GLM_SESSION_TTL_MS` is checked
 against the session's own age on every request, not left to the cookie: a raw
@@ -210,9 +214,9 @@ never a fall-through to the open `user` role. A visitor with no key at all
 continues as `user`, and the moment a superadmin creates a person holding `user`
 the open door closes by itself (`checkKey` counts any registered key for the
 role), so an invite-only hub is one `POST /people` away with no new setting. The hub then writes a navigation bar into each page listing
-only that role's links, and redirects a signed-in visitor away from another
-role's page with `?wrongrole=`, so nobody is one wrong click from the other
-side's screens.
+only that role's links. With one page there is no other role's page to wander
+into: which tabs do something is decided by the route behind each one, so a
+`user` who opens Settings gets honest refusals rather than a hidden panel.
 
 **Model catalog and forwarding.** 32 ids by default — 4 bases × 2 sources × 4
 suffixes — of the shape `<source>/<base>[-suffix]`, growing as `GLM_MODEL_EXTRA`
@@ -693,7 +697,7 @@ Nine suites and the doctor's self-test, all must exit 0:
 | `check-links.mjs`     | 37 links + 6 anchors | every local reference **and** every `#anchor`, in-page and cross-page                                  |
 | `check-hub.mjs`       | 73                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`                     |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
-| `check-config.mjs`    | 113                  | env-driven config, deployment addressing, role separation, server-side session expiry, the chat page, a pool that survives a restart |
+| `check-config.mjs`    | 131                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, server-side session expiry, a pool that survives a restart |
 | `check-chat.mjs`      | 98                   | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback |
 | `check-people.mjs`    | 57                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
@@ -723,11 +727,18 @@ public/glm-client.js  the captcha client: SDK loading, minting, signing.
 public/login.html     the front door: one key field, no role list.
 public/chat.html      the chat page every signed-in role gets.
 public/chat.js        its behaviour: catalog, one turn at a time, chat-id resume.
-public/admin.html     the operator panel.
-public/partner.html   the partner's page: donations and their status.
-public/user.html      the user's page: what the hub can prove about this address.
+public/dashboard.html the 8-tab shell: every role's home.
+public/dashboard.js   the shell: tabs, nav slot, shared upstream-key form.
+public/overview.js    Overview tab.
+public/accounts.js    Accounts tab: donations and this address's upstream keys.
+public/models.js      Models tab: the catalog, one turn at a time.
+public/stats.js       Stats tab: what the hub can prove about this address.
 public/user.js        its 5 s poll of /status/self.
-public/roles.js       shared browser helpers: IP, sign-in, notes, logging.
+public/debug.js       Debug tab: the read-only /status mirror.
+public/prompts.js     Prompts tab.
+public/retry.js       Retry rules tab.
+public/settings.js    Settings tab: the operator panel.
+public/roles.js       the sign-in page's key field and captcha gate.
 public/repos.html     the three reference projects, dissected.
 public/minter.css     the original's design tokens; also the nav bar's styles.
 check-*.mjs           the suite.

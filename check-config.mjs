@@ -349,11 +349,11 @@ try {
       ids.length === 32 + 16, ids.length + ' ids');
 
     /* ── the page gate ── */
-    const gated = await getJson(base, '/admin.html', null, 'manual');
+    const gated = await getJson(base, '/dashboard.html', null, 'manual');
     check('a page redirects a stranger to the login page',
       gated.status === 302 && /\/login\.html/.test(gated.location), 'HTTP ' + gated.status + ' ' + gated.location);
     check('the redirect remembers where the visitor was going',
-      /next=%2Fadmin\.html|next=\/admin\.html/.test(gated.location), gated.location);
+      /next=%2Fdashboard\.html|next=\/dashboard\.html/.test(gated.location), gated.location);
 
     const loginPage = await getJson(base, '/login.html', null, 'manual');
     check('the login page is public, or nobody could ever get in',
@@ -368,11 +368,11 @@ try {
       'HTTP ' + rootGated.status + ' ' + rootGated.location);
 
     const admin = await signIn(base, 'admin', 'c-admin');
-    const signed = await getJson(base, '/admin.html', admin.cookie, 'manual');
+    const signed = await getJson(base, '/dashboard.html', admin.cookie, 'manual');
     check('a signed-in session gets the page', signed.status === 200, 'HTTP ' + signed.status);
 
     // A plain-words explanation must actually ship, not just the jargon table:
-    // the person reading this panel is not expected to know the terms.
+    // the person reading the Settings tab is not expected to know the terms.
     const plain = signed.raw || '';
     check('the panel explains in plain words what "not done" means here',
       plain.includes('means here'));
@@ -382,58 +382,46 @@ try {
 
     const partner = await signIn(base, 'partner', 'c-partner');
 
-    // "/" is no longer the minter: a signed-in visitor is sent to their own
-    // page, so the front door behaves the same for everyone.
+    // "/" is no longer the minter: a signed-in visitor is sent to the one
+    // dashboard, so the front door behaves the same for everyone.
     const partnerRoot = await getJson(base, '/', partner.cookie, 'manual');
-    check('a signed-in partner opening "/" lands on the partner page',
-      partnerRoot.status === 302 && /\/partner\.html/.test(partnerRoot.location),
+    check('a signed-in partner opening "/" lands on the dashboard',
+      partnerRoot.status === 302 && /\/dashboard\.html/.test(partnerRoot.location),
       'HTTP ' + partnerRoot.status + ' ' + partnerRoot.location);
     const adminRoot = await getJson(base, '/', admin.cookie, 'manual');
-    check('a signed-in admin opening "/" lands on the panel',
-      adminRoot.status === 302 && /\/admin\.html/.test(adminRoot.location),
+    check('a signed-in admin opening "/" lands on the dashboard',
+      adminRoot.status === 302 && /\/dashboard\.html/.test(adminRoot.location),
       'HTTP ' + adminRoot.status + ' ' + adminRoot.location);
 
     // Pages still open to any signed-in role, as before.
-    for (const page of ['/index.html', '/user.html', '/repos.html']) {
+    for (const page of ['/index.html', '/repos.html']) {
       const partnerPage = await getJson(base, page, partner.cookie, 'manual');
       check('any signed-in role may load ' + page,
         partnerPage.status === 200, 'HTTP ' + partnerPage.status);
     }
 
-    /* ── role separation: no role is one click from another's page ───────── */
-    // A partner clicking an admin link is sent to the partner page, told why,
-    // instead of seeing a panel whose every number would be refused.
-    const partnerOnAdmin = await getJson(base, '/admin.html', partner.cookie, 'manual');
-    check('a partner opening the admin panel is sent to their own page',
-      partnerOnAdmin.status === 302 && /\/partner\.html/.test(partnerOnAdmin.location),
-      'HTTP ' + partnerOnAdmin.status + ' ' + partnerOnAdmin.location);
-    check('and the redirect says which role they are',
-      /wrongrole=partner/.test(partnerOnAdmin.location), partnerOnAdmin.location);
-
-    const adminOnPartner = await getJson(base, '/partner.html', admin.cookie, 'manual');
-    check('an admin opening the partner page is sent to the panel',
-      adminOnPartner.status === 302 && /\/admin\.html/.test(adminOnPartner.location),
-      'HTTP ' + adminOnPartner.status + ' ' + adminOnPartner.location);
-
     /* ── the navigation bar: each role gets its own links ────────────────── */
     // The bar is written into the page by the hub, so these assertions read the
     // served HTML rather than trusting a script to draw it later.
-    const adminPanel = await getJson(base, '/admin.html', admin.cookie, 'manual');
+    const adminPanel = await getJson(base, '/dashboard.html', admin.cookie, 'manual');
     const ah = adminPanel.raw || '';
-    check('the panel carries a navigation bar', /class="nav"/.test(ah));
+    check('the dashboard carries a navigation bar', /class="nav"/.test(ah));
     check('the bar says which role is reading', /data-role="admin"/.test(ah));
-    check('the admin bar marks the panel as the current page',
-      /navlink here[^>]*href="\/admin\.html"/.test(ah));
+    check('the admin bar marks the dashboard as the current page',
+      /navlink here[^>]*href="\/dashboard\.html"/.test(ah));
     check('the admin bar offers the minter and the reference page',
       /href="\/index\.html"/.test(ah) && /href="\/repos\.html"/.test(ah));
-    check('the admin bar offers no partner form', !/href="\/partner\.html"/.test(ah));
+    check('the admin bar offers no retired page',
+      !/href="\/(admin|partner|user)\.html"/.test(ah));
 
-    const partnerPage = await getJson(base, '/partner.html', partner.cookie, 'manual');
+    // Every role lands on the same shell, so the bar has to be right for a
+    // partner too — same page, fewer links.
+    const partnerPage = await getJson(base, '/dashboard.html', partner.cookie, 'manual');
     const ph = partnerPage.raw || '';
-    check('the partner page carries a bar too', /class="nav"/.test(ph));
+    check('a partner gets the same dashboard with their own bar',
+      partnerPage.status === 200 && /class="nav"/.test(ph), 'HTTP ' + partnerPage.status);
     check('the bar says partner, not admin', /data-role="partner"/.test(ph));
     check('the partner bar offers the minter', /href="\/index\.html"/.test(ph));
-    check('the partner bar offers no admin panel', !/href="\/admin\.html"/.test(ph));
     check('the partner bar offers no reference page', !/href="\/repos\.html"/.test(ph));
 
     // The chat page is the one page every signed-in role shares, and the only
@@ -458,6 +446,55 @@ try {
     check('the navigation marker was replaced, not left in the page',
       ah.indexOf('<!--nav-->') === -1 && ph.indexOf('<!--nav-->') === -1);
 
+    /* ── the dashboard: one shell, every role home, tabs really there ───── */
+    // The 8-tab shell is the front door for a signed-in visitor, so being able
+    // to reach it is a behaviour worth asserting, not a URL to remember.
+    const dashAnon = await getJson(base, '/dashboard.html', null, 'manual');
+    check('the dashboard is gated like every other page',
+      dashAnon.status === 302 && /next=%2Fdashboard\.html/.test(dashAnon.location),
+      'HTTP ' + dashAnon.status + ' ' + dashAnon.location);
+
+    const dash = await getJson(base, '/dashboard.html', admin.cookie, 'manual');
+    const dh = dash.raw || '';
+    check('a signed-in visitor can open the dashboard', dash.status === 200, 'HTTP ' + dash.status);
+    const tabs = [...dh.matchAll(/class="tab-btn" data-tab="([^"]+)"/g)].map((m) => m[1]);
+    check('the dashboard carries exactly the 8 tabs, in order',
+      tabs.join(',') === ['tab-overview', 'tab-accounts', 'tab-models', 'tab-stats',
+        'tab-debug', 'tab-prompts', 'tab-retry', 'tab-settings'].join(','),
+      tabs.join(',') || 'none');
+    check('every tab button has a panel to open',
+      tabs.every((t) => new RegExp('class="tab-panel" data-tab="' + t + '"').test(dh)),
+      tabs.filter((t) => !new RegExp('class="tab-panel" data-tab="' + t + '"').test(dh)).join(',') || 'all matched');
+    check('the dashboard loads the shell and every tab script',
+      ['dashboard.js', 'overview.js', 'accounts.js', 'models.js', 'stats.js',
+        'debug.js', 'prompts.js', 'retry.js', 'settings.js']
+        .every((s) => new RegExp('src="' + s.replace('.', '\\.') + '"').test(dh)));
+    check('the dashboard has the nav slot the hub fills',
+      /class="nav" id="d-nav"/.test(dh) && !/<!--nav-->/.test(dh));
+
+    // The three single-purpose pages are gone, so this is the guard that a
+    // feature did not go with them: every id they carried has to exist on the
+    // dashboard now. Fails loudly if a tab ever loses a block in a refactor.
+    const carried = [
+      'addform', 'kind', 'secret', 'donate-status',             // donation form
+      'c-tokens', 'c-sessions', 'c-mine', 'ip', 'uptime',        // contribution counters
+      'y-name', 'y-addr', 'y-offered', 'y-sockets', 'y-mints', 'y-since', // Stats: this address
+      'p-tokens', 'p-target', 'p-low', 'p-inflight', 'p-online', 'p-minted', 'p-failed',
+      's-up', 's-listen', 's-ep', 's-ws', 's-store', 's-user', 's-fe',
+      't-avail', 't-target', 't-low', 't-used', 't-expired', 't-ttl', 't-donated',
+      'pp-count', 'pp-storage', 'pp-body', 'pp-newkey', 'pp-add', 'pp-name', 'pp-role', 'alog',
+    ];
+    const dropped = carried.filter((id) => !new RegExp('id="' + id + '"').test(dh));
+    check('the dashboard still carries every id the three retired pages had',
+      dropped.length === 0, dropped.join(', ') || carried.length + ' ids present');
+
+    // A stale bookmark must not 404: the content moved into a tab, and the hub
+    // says so with a redirect rather than pretending the URL never existed.
+    const retired = await getJson(base, '/admin.html', null, 'manual');
+    check('a retired page sends the visitor to the dashboard instead of a 404',
+      retired.status === 302 && /\/dashboard\.html/.test(retired.location),
+      'HTTP ' + retired.status + ' ' + retired.location);
+
     const anon = await getJson(base, '/login.html', null, 'manual');
     check('the login page needs no bar, being the way in',
       anon.status === 200 && !/class="nav"/.test(anon.raw || ''));
@@ -469,7 +506,7 @@ try {
       const root = await signIn(base, 'superadmin', 'pinned-super-key');
       // A superadmin is the operator side: same bar as admin, and the bar says
       // which role is reading rather than rounding it to "admin".
-      const superPanel = await getJson(base, '/admin.html', root.cookie, 'manual');
+      const superPanel = await getJson(base, '/dashboard.html', root.cookie, 'manual');
       check('a superadmin reads the operator bar, labelled superadmin',
         superPanel.status === 200 && /data-role="superadmin"/.test(superPanel.raw || ''),
         'HTTP ' + superPanel.status);
@@ -645,7 +682,7 @@ try {
       stale.status === 200 && stale.body.ok === false && stale.body.role === null,
       'still authenticated as ' + String(stale.body && stale.body.role));
 
-    const page = await getJson(base, '/admin.html', admin.cookie, 'manual');
+    const page = await getJson(base, '/dashboard.html', admin.cookie, 'manual');
     check('an expired session no longer opens a gated page',
       page.status === 302 && /login\.html/.test(page.location),
       'HTTP ' + page.status + ' -> ' + page.location);

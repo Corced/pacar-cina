@@ -117,10 +117,11 @@ browser (partner / operator)        active build (Node)            internet
 ├ index.html + minter.js ──WS──────▶ server/hub.mjs ──▶ Aliyun verify
 │   glm-client.js                   server/ws.mjs
 │   roles.js                        server/socks5.mjs ──▶ z.ai / chatglm.cn
-├ login/user/partner/admin/chat ──HTTP──────▶  /session /status
-│   admin.js                        pool: minted params + donations
-│   chat.js                         people: scrypt hashes + salts
-│   user.js                         sessions, jobs, chat ledger
+├ login/chat/dashboard ──HTTP──────────▶  /session /status
+│   roles.js                        pool: minted params + donations
+│   dashboard.js + 8 tab scripts    people: scrypt hashes + salts
+│   chat.js                         sessions, jobs, chat ledger
+│   user.js                         upstream keys: memory only
 │                                   upstream keys: memory only
 │                                   GLM_STATE_FILE: people + unexpired params
 │

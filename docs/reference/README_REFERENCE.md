@@ -31,8 +31,8 @@ different states:
 | What is donated                                                                                            | State                                                                                                                                                                                                                                                                           | Proven by                                                                |
 | ---------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------ |
 | **A browser's mint work** - a partner keeps a tab open; the hub sends it captcha jobs; the browser answers | **Finished and proven.** Key-gated socket, real job round trip, even spread across partners, pool stops exactly at its target, entries expire and the pool refills itself; a graceful close takes the partner offline and frees a job it was holding instead of leaving it busy | `check-hub.mjs` (73 assertions) + `check-hub-multi.mjs` (9), all green |
-| **Tokens / sessions pasted into `partner.html`**                                                           | **Accepted and verified on arrival.** The form POSTs to `POST /tokens`; the hub keeps only a SHA-256 fingerprint, checks the value with Aliyun straight away, and records valid / invalid / unverified — never the value                                                        | `check-hub.mjs` (donation expectations)                                  |
-| **An IP as an egress point** (`user.html`)                                                                 | **Reported, not routed.** The page shows what the hub can prove about this address (is a minter socket from it open, how many captchas that address returned) and nothing it cannot; no traffic is routed through it                                                                 | `check-hub.mjs` (`/status/self` expectations)                            |
+| **Tokens / sessions pasted into the Accounts tab**                                                        | **Accepted and verified on arrival.** The form POSTs to `POST /tokens`; the hub keeps only a SHA-256 fingerprint, checks the value with Aliyun straight away, and records valid / invalid / unverified — never the value                                                        | `check-hub.mjs` (donation expectations)                                  |
+| **An IP as an egress point** (the Stats tab)                                                               | **Reported, not routed.** The tab shows what the hub can prove about this address (is a minter socket from it open, how many captchas that address returned) and nothing it cannot; no traffic is routed through it                                                                 | `check-hub.mjs` (`/status/self` expectations)                            |
 
 So: open the hub, sign in as a partner, open the minter tab — that flow works
 end to end today, and the values it runs on (captcha scene, appkey, FE version,
@@ -61,14 +61,17 @@ The hub prints its keys on start, e.g.:
 Then, in a browser:
 
 1. Open `http://127.0.0.1:5082/` — with no session it redirects to
-   `login.html`, and with one it goes to that role's own page. `/` is not the
-   minter; the minter is `index.html`, one click away in the nav bar.
-2. Sign in as **partner** with the partner key. You land on `partner.html`.
+   `login.html`; with one it goes to `dashboard.html`, the 8-tab shell every
+   role shares. `/` is not the minter; the minter is `index.html`, one click
+   away in the nav bar.
+2. Sign in as **partner** with the partner key. You land on `dashboard.html`,
+   on the Accounts tab, whose "lend accounts" card is the token/session form.
 3. Click **minter** in the nav bar. `index.html` connects, shows **LIVE**, and
    starts receiving mint jobs from the hub.
-4. For the operator view: sign in as **admin** with the admin key; you land on
-   `admin.html`. It polls `/status` every 5 s and shows connected partners,
-   their egress IPs, the pool count and the feature toggles.
+4. For the operator view: sign in as **admin** with the admin key; the same
+   `dashboard.html` opens, and the Settings tab is the operator panel — it polls
+   `/status` every 5 s and shows connected partners, their egress IPs, the pool
+   count and the feature toggles.
 
 Two browser profiles (or two machines) make steps 2 and 4 nicer, because the
 session cookie is one role at a time per browser.
@@ -81,14 +84,18 @@ session cookie is one role at a time per browser.
 | ------- | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Minter  | `index.html` + `minter.js` | The page a partner keeps open. Connects to `/minter/ws`, answers mint jobs, shows status/mints/in-flight and a 40-line activity log. This is a rebuild of the original page and keeps its exact contract.                                                       |
 | Chat    | `chat.html` + `chat.js`    | The one page every signed-in role gets. Model picker from `GET /v1/models`, a transcript, one turn at a time; it keeps the `x-glm-chat` id and hands it back, so a follow-up continues the topic. Text lives in the tab only — a reload starts a clean transcript while the hub keeps the conversation. Every refusal (400/404/409/429/501/502) is quoted, not smoothed over. |
-| Sign in | `login.html`               | **The front door.** `/` redirects here (or to your own page if you are already signed in). One field: a key. The page names no roles and shows no capability table - the key itself says which role it is (the hub resolves it against the people registry, then the role keys), and a key that matches nothing is refused rather than quietly made a `user`. A visitor with no key continues as **user**, the open role that grants only lending an address. |
-| User    | `user.html` + `user.js`    | A report, not a control: polls `GET /status/self` every 5 s and shows this address as the hub saw it (is a minter socket from it connected, how many captchas it returned) plus live pool numbers. Solving happens on the minter page; this page says so and links there. |
-| Partner | `partner.html`             | “Lend accounts”. The token/session paste form (currently local-only), contribution counters, same minting ability as everyone.                                                                                                                                  |
-| Admin   | `admin.html`               | The operator panel: status, partner pool (id, IP, role, mints, state), token pool, shared upstream tokens (contribute, health, revoke), feature defaults, a read-only egress panel (mode, routes, dead, last error), endpoints, activity log, a key box on 401/403. |
+| Sign in | `login.html`               | **The front door.** `/` redirects here (or to the dashboard if you are already signed in). One field: a key. The page names no roles and shows no capability table - the key itself says which role it is (the hub resolves it against the people registry, then the role keys), and a key that matches nothing is refused rather than quietly made a `user`. A visitor with no key continues as **user**, the open role that grants only lending an address. |
+| Dashboard | `dashboard.html` + `dashboard.js` + 8 tab scripts | **The home every role lands on, and the only page with the panels.** One shell, one hub-filled nav, 8 tab panels in 3 groups: Overview, Accounts, Models, Stats, Debug, Prompts, Retry rules, Settings. Which tab does something is decided by the route behind it, not by the page: Settings and the Accounts write paths are admin/partner routes and refuse a `user` session honestly. |
 | Repos   | `repos.html`               | A dissection of the three reference projects — what each has, what each lacks, and the gap none of them fills (a partner-facing page).                                                                                                                          |
 
-All pages are narrow by design (minter 640 px, repos 700 px, admin 840 px) and
-use the dark GitHub-style theme with the recorded design tokens
+The three single-purpose pages this project used to serve — `user.html`,
+`partner.html`, `admin.html` — were removed once their content was proved to
+live in dashboard tabs: the Accounts tab carries the donation form, the Stats
+tab carries this address's proof, and the Settings tab carries the operator
+panel. A stale bookmark to any of them is a 302 to `dashboard.html`, not a 404.
+
+All pages are narrow by design (minter 640 px, repos 700 px, dashboard 940 px)
+and use the dark GitHub-style theme with the recorded design tokens
 (`--bg #0d1117`, `--fg #e6edf3`, `--acc #2ea043`).
 
 ---
@@ -126,24 +133,25 @@ A session is an HMAC-signed cookie (`glm_sid`), `HttpOnly` so scripts cannot
 read it, `SameSite=Lax`, one day. It is only granted after a constant-time key
 check, and a forged or edited cookie is rejected.
 
-**Every page needs a session, and `/` is the sign-in page.** Opening `admin.html`
-(or any page) while signed out redirects to `login.html?next=…`, and the login
-page sends you on to where you were headed — or to the page your role owns, if
-you came in through the front door. So the first thing a visitor sees is the
-sign-in page, never a page whose job is unclear. `/index.html` (the captured
-minter) is still there for anyone who signs in; only the front door moved.
+**Every page needs a session, and `/` is the sign-in page.** Opening any page
+while signed out redirects to `login.html?next=…`, and the login page sends you
+on to where you were headed — or to `dashboard.html`, the one page every role
+owns, if you came in through the front door. So the first thing a visitor sees
+is the sign-in page, never a page whose job is unclear.
+`/index.html` (the captured minter) is still there for anyone who signs in; only
+the front door moved.
 Only the login page, and the CSS, scripts and icons a page needs to render,
 stay public — a purely static deploy with no hub has nothing to gate with, and
 the pages say so.
 
-**Roles do not share pages.** The hub writes a navigation bar into each page
-(`<!--nav-->` in the HTML is the slot) listing only that role's links: a
-partner gets their page, IP lending and the minter; an admin gets the panel, the
-minter and the reference page — never each other's. The bar is written
-server-side, so the right links are in the first paint and no script can show
-the wrong menu. It is a map, not a lock: every route still enforces its own
-role, and a signed-in visitor opening another role's page is redirected to their
-own with `?wrongrole=` so the page can say why.
+**One page, role-gated tabs.** The hub writes a navigation bar into each page
+(`<!--nav-->` in the HTML is the slot) listing only that role's links: a partner
+gets the dashboard and the minter; an admin gets the dashboard, the minter and
+the reference page — never each other's. The bar is written server-side, so the
+right links are in the first paint and no script can show the wrong menu. It is
+a map, not a lock: every route still enforces its own role. Which tabs do
+something is decided by the route behind each one, so a `user` that opens the
+Settings tab gets honest refusals from `/status`, not a hidden page.
 
 Keys are still **per-role, not per-person** for partner and admin: two people
 holding the partner key are indistinguishable. `GLM_PEOPLE=name=role:key` adds
@@ -212,8 +220,8 @@ socket, which is why the pages need no configuration.
 | `POST /upstream/keys`       | any signed-in role               | contribute a bearer token for `z.ai` or `cn`: shape, then JWT claims offline, then one 5 s probe that signs its own prompt. Kept **in memory only**; **409** for a token already held; **400** with the reason for expired, malformed or refused ones; the token is never echoed, logged or written down |
 | `GET /upstream/keys`        | any signed-in role               | metadata rows only — 8-char id, source, contributor, uses, last use, health. Your own rows, or every row as admin. A token never appears here or anywhere else |
 | `POST /upstream/keys/revoke`| the contributor or an admin      | `{id}` → drop that token now; **404** unknown id, **403** somebody else's |
-| `GET /status`               | **admin** session                | the full JSON `admin.js` polls                                                                                                                                                                                                     |
-| `GET /status/self`          | any signed-in role               | the public half: role, port, socket path, pool target, plus `you` (this caller's address, whether a minter socket from it is connected, and how many captchas it returned) and `poolNow` (live tokens/in-flight/online/minted) — what `user.html` polls every 5 s |
+| `GET /status`               | **admin** session                | the full JSON the Settings and Debug tabs poll                                                                                                                                                                                                     |
+| `GET /status/self`          | any signed-in role               | the public half: role, port, socket path, pool target, plus `you` (this caller's address, whether a minter socket from it is connected, and how many captchas it returned) and `poolNow` (live tokens/in-flight/online/minted) - what the Stats tab polls every 5 s |
 | `POST /features`            | admin session                    | default feature flags applied to **every** chat request; a model suffix turns one on for a single call. `persist_history` is deliberately absent - the hub keeps no conversation store, so a switch for it could never do anything |
 | `POST /admin/session/clear` | admin session                    | close every connected partner socket (this is a disconnect, not a logout)                                                                                                                                                          |
 | `GET /v1/models`            | open                             | the model list                                                                                                                                                                                                                     |
@@ -427,7 +435,7 @@ node check-links.mjs         # every local href/src resolves inside dist/
 node check-types.mjs         # the scripts that opt in with // @ts-check type-check clean (skips when no tsc is installed)
 node check-hub.mjs           # 73 assertions: auth gates (a key names its role), session, socket, /status, /status/self, models, upstream, donations, the donation cap
 node check-hub-multi.mjs     # 9 expectations: 3 partners, even spread, pool stops at target
-node check-config.mjs        # 113 assertions: dynamic config, the page gate, the chat page, per-role pages, the pool life cycle, session expiry
+node check-config.mjs        # 131 assertions: dynamic config, the page gate, the dashboard and its tabs, the pool life cycle, session expiry, the captcha sign-in gate
 node check-chat.mjs          # 98 assertions: forwarding, request signing, pool spend and refund, feature defaults, the per-address and per-caller 429
 node check-people.mjs        # 57 expectations: create, revoke, rotate, the state file, hashing at rest, the seeded superadmin across a restart
 node check-docs.mjs          # the hand-off note still matches the code: every setting and path it names exists
@@ -468,12 +476,20 @@ app/
 │   ├── minter.js/.css minter behaviour + theme
 │   ├── glm-client.js  captcha client (GLM.mintCaptchaSerialized)
 │   ├── login.html     one key field, no role list
+│   ├── roles.js       the sign-in exchange and the captcha gate
+│   ├── dashboard.html the 8-tab shell every role lands on
+│   ├── dashboard.js   the shell: tab switching + the hub probe
+│   ├── overview.js    Overview tab
+│   ├── accounts.js    Accounts tab: donations + this address's keys
+│   ├── models.js      Models tab: the catalog, one turn at a time
+│   ├── stats.js       Stats tab (polls /status/self through user.js)
+│   ├── debug.js       Debug tab: the read-only /status mirror
+│   ├── prompts.js     Prompts tab
+│   ├── retry.js       Retry rules tab
+│   ├── settings.js    Settings tab: the operator panel
 │   ├── chat.html/.js  the chat page every signed-in role gets
-│   ├── user.html/.js  what the hub can prove about your address
-│   ├── partner.html   the "lend accounts" page
-│   ├── admin.html/.js the operator panel
+│   ├── user.js        the /status/self poll the Stats tab mounts
 │   ├── repos.html     reference-project dissection
-│   ├── roles.js       shared role logic (sign-in, storage, logs)
 │   └── role.css
 ├── server/
 │   ├── hub.mjs        the backend (one file, no dependencies)
@@ -511,7 +527,7 @@ files are no longer shipped in this repository.
 
 ## What is not done yet — and what would finish each one
 
-Honest list, also shown on the admin page. Each item has a step-by-step runbook
+Honest list, also shown on the Settings tab. Each item has a step-by-step runbook
 in [`HANDOFF.md`](../archive/HANDOFF.md#what-is-not-done-yet) — the commands to run, what a
 pass looks like, and where to record the result.
 
@@ -559,12 +575,12 @@ cookie jar.
   keys is hashed and rewritten on load. What is left open: the session cookie
   carries a random id (`glm_sid`), not a key, and there is no TLS here, so a key
   in transit is only as private as the connection you serve it on.
-- **Roles keep to their own pages, but a key is still the only identity.** The
-  hub writes a navigation bar into each page listing only that role's links, and
-  redirects a signed-in visitor away from another role's page (`?wrongrole=`)
-  instead of showing a panel that would only refuse its data. That is a map,
-  not a lock: it stops a wrong click, not a determined reader, and every JSON
-  route still checks its own role. There are no accounts beyond the key — no
+- **Roles keep to their own tabs, but a key is still the only identity.** The
+  hub writes a navigation bar into each page listing only that role's links.
+  That is a map, not a lock: it stops a wrong click, not a determined reader, and
+  every JSON route still checks its own role — so a `user` who opens the
+  Settings tab is refused by `/status`, not hidden from it. There are no
+  accounts beyond the key — no
   sign-up, no password store.
 - **Upstream forwarding is opt-in, and proven only against a stub.** With
   `GLM_UPSTREAM` set, chat forwards there — signing each request, spending a pool

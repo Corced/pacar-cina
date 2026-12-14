@@ -89,7 +89,11 @@ const numbered = (note.match(/^### \d+\. /gm) || []).length;
 check(numbered >= 5, 'the note lists the open gaps', numbered + ' numbered gaps');
 
 /* ── README and the note must agree that roles are separated ── */
-check(readme.includes('Roles do not share pages'),
+// With one page, separation is the per-role bar plus each route's own gate,
+// not a page per role. The README must still say so rather than imply the bar
+// is the control.
+check(readme.includes('One page, role-gated tabs')
+  && readme.includes('every route still enforces its own role'),
   'the README records the per-role navigation');
 check(note.toLowerCase().includes('hiding a link is not access control'),
   'the note warns that the bar is not a lock');

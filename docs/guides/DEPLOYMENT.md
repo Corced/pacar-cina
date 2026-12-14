@@ -245,7 +245,7 @@ npm run check
 Then in a browser:
 
 1. Open `https://glm.example.com/`. You should land on `login.html`.
-2. Sign in with the partner key. You land on `partner.html`.
+2. Sign in with the partner key. You land on the dashboard, on the Accounts tab.
 3. Open the minter from the nav. It should show LIVE and a non-empty egress IP.
 4. Sign in as admin in a second browser profile. `/status` should show one partner online and a pool target of 750.
 5. Open the chat page and send a message. With a working upstream you get a completion. Without one you get the deliberate 501.

@@ -219,7 +219,7 @@ try {
     pinList.body.people.find((p) => p.name === 'pinned').pinned === true);
 
   /* ── what the admin panel actually reads ── */
-  // admin.js renders its People card from /status.people.list, not /people, so
+  // settings.js renders its People card from /status.people.list, not /people, so
   // the shape the panel depends on is asserted here rather than assumed.
   const st = await api('GET', '/status', undefined, adminR.cookie);
   check('/status carries a people list for the panel',

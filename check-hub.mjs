@@ -319,7 +319,7 @@ try {
   check('/v1/chat/completions still refuses honestly with 501',
     chat.status === 501 && /no upstream/.test(cj.error.message), 'HTTP ' + chat.status);
 
-  // ── partner donations: the endpoint partner.html's form posts to ──
+  // ── partner donations: the endpoint the Accounts tab's form posts to ──
   const dn = await postJson('/tokens', { kind: 'token', value: 'donated-device-token-1' }, partner.cookie);
   check('a signed-in partner can donate a token', dn.status === 200 && dn.body.ok, JSON.stringify(dn.body));
   check('the donation answer keeps only a fingerprint',

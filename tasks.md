@@ -16,17 +16,17 @@ This is the spec-and-reorg phase for the active build, with the Python target re
 ## Tasks
 
 TASK-01
-Status: NOT STARTED
+Status: DONE
 Priority: P1
 Depends on: NONE
 Description: Replace the existing `public/` pages with the 8-tab dashboard from the handoff §7. The 8 tabs are 5 daily-use, 3 configuration, 2 reference.
 Acceptance criteria:
-1. The dashboard has exactly 8 tabs in 3 groups, matching the handoff §7 table.
-2. The existing `public/` pages are replaced, not kept alongside.
-3. Every navbar item points to a real page that exists.
-4. The page gate still requires a session for `.html` pages and keeps the login page public.
-5. The navigation bar is still written per role and is still a map, not a lock.
-Notes: exact mapping of each existing page to each new tab is [MISSING — AUTHOR INPUT NEEDED]. The active build should reuse the existing static-serving and nav-slot mechanism unless the author decides otherwise.
+1. The dashboard has exactly 8 tabs in 3 groups, matching the handoff §7 table. — Met: Overview, Accounts, Models, Stats, Debug, Prompts, Retry rules, Settings.
+2. The existing `public/` pages are replaced, not kept alongside. — Met: `admin.html`, `partner.html` and `user.html` are deleted, with `admin.js` and `admin.css`. Every block that had no tab equivalent was ported into the Settings tab first (the gap table with its plain-words list, the captcha-sources table, the Roles table). A request for a retired path is a 302 to `/dashboard.html` instead of a 404.
+3. Every navbar item points to a real page that exists. — Met.
+4. The page gate still requires a session for `.html` pages and keeps the login page public. — Met, asserted for `dashboard.html` itself.
+5. The navigation bar is still written per role and is still a map, not a lock. — Met.
+Notes: **Done.** `check-config.mjs` asserts the gate, the 8 tabs in order, a panel per tab, every tab script, the nav slot, the per-role bars on the one page, and that the plain-words gap text still ships. The Settings tab's upstream-token card was given its own `up-*` ids while porting: it and the Accounts form had both been declared `uk-*`, so only the first form could ever be bound.
 
 TASK-02
 Status: NOT STARTED

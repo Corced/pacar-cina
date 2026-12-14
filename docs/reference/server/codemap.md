@@ -79,10 +79,11 @@ That single sort is what makes the spread even — it is the project's core clai
 and `check-hub-multi.mjs` asserts 10/10/10 across three partners.
 
 **Server-rendered navigation as presentation, never access control.** `navFor`
-maps a role to its links (home, `chat` for every signed-in role, minter, and the
-admin extras); `withNav` splices the bar into the `<!--nav-->` marker
-in the HTML at serve time, so the correct menu is in the first paint. Every JSON
-route independently enforces its own role — the bar is a map, not a lock.
+maps a role to its links (the dashboard home, `chat` for every signed-in role,
+minter, and the admin extras); `withNav` splices the bar into the `<!--nav-->`
+marker in the HTML at serve time, so the correct menu is in the first paint.
+Every JSON route independently enforces its own role — the bar is a map, not a
+lock, and with one page the tabs are gated by the routes behind them.
 
 **Honest degradation.** Where something cannot be done the hub refuses with its
 reason rather than faking success: `501` with an explanation when `GLM_UPSTREAM`
@@ -118,13 +119,16 @@ file's `tokens` array is the captcha pool, a different and single-use thing.
 
 ## Flow
 
-**Sign-in.** `POST /session {role, key, name?}` → `checkKey` (role key or a
-person key; person path also requires `body.key === owner.key`) → `issueSession`
-→ `Set-Cookie: glm_sid=…` → the browser is now recognised by `readSession` on
-every request *and* on the `/minter/ws` upgrade. A subsequent page load goes
-through `serveStatic`: `readSession` → no session and not `isGateOpen` →
-`302 /login.html?next=…`; session but a page owned by another role →
-`302 <role home>?wrongrole=…`.
+**Sign-in.** `POST /session {role, key, name?, captchaTicket?}` → `checkKey` (role
+key or a person key; person path also requires `body.key === owner.key`) →
+`issueSession` → `Set-Cookie: glm_sid=…` → the browser is now recognised by
+`readSession` on every request *and* on the `/minter/ws` upgrade. With
+`GLM_LOGIN_CAPTCHA=1` the request needs a ticket first: no ticket is `401
+{captcha:"required"}`, and `POST /captcha/login/verify` is the only way to get
+one (single-use, 3 minutes, bound to the caller's address, minted only by an
+Aliyun `code 100`). A subsequent page load goes through `serveStatic`:
+`readSession` → a retired page is `302 /dashboard.html` → no session and not
+`isGateOpen` → `302 /login.html?next=…`.
 
 **Mint (the core loop).**
 
@@ -229,20 +233,20 @@ Route table. "session" = any signed-in role; "adminish" = `admin` or `superadmin
 | Method | Path | Auth | Consumers |
 |---|---|---|---|
 | WS | `/minter/ws` | session (or `GLM_WS_AUTH=open`) | `public/minter.js` |
-| POST | `/session` | role key (user: none) | `roles.js` (`signIn`), `admin.js` (`grabKey`) |
-| GET | `/session` | open | `roles.js` (`hub()` probe) |
+| POST | `/session` | role key (user: none) | `roles.js` (`signIn`), `settings.js` (`grabKey`) |
+| GET | `/session` | open | `roles.js` (`hub()` probe), `dashboard.js` (session watch) |
 | GET | `/config` | open | `glm-client.js`, `roles.js` (IP lookup URL) |
-| GET | `/status` | adminish | `admin.js` (5 s poll) |
-| GET | `/status/self` | session | `user.js` (5 s poll), `roles.js`/`minter.js` no-hub probe; adds `you` + `poolNow` |
-| POST | `/tokens` | partner, adminish | `roles.js` (`mountPartner`); 429 past `GLM_DONATE_CONCURRENCY` per caller |
-| GET | `/tokens[?mine=1\|?all=1]` | partner; `?all=1` adminish | `roles.js`, `admin.js` |
-| POST | `/captcha/verify` | adminish | `admin.js` |
-| GET | `/people` | adminish | `admin.js` (People card) |
-| POST | `/people` | superadmin | `admin.js` create control → 201 with the key once |
+| GET | `/status` | adminish | `settings.js` and `debug.js` (5 s poll) |
+| GET | `/status/self` | session | `user.js` (5 s poll, mounted by the Stats tab), `roles.js`/`minter.js` no-hub probe; adds `you` + `poolNow` |
+| POST | `/tokens` | partner, adminish | `accounts.js` (Accounts tab form); 429 past `GLM_DONATE_CONCURRENCY` per caller |
+| GET | `/tokens[?mine=1\|?all=1]` | partner; `?all=1` adminish | `accounts.js`, `settings.js` |
+| POST | `/captcha/verify` | adminish | `settings.js` |
+| GET | `/people` | adminish | `settings.js` (People card) |
+| POST | `/people` | superadmin | `settings.js` create control → 201 with the key once |
 | POST | `/people/revoke` | adminish | drop the person, key, sessions and sockets now |
 | POST | `/people/rotate` | adminish | new key returned once; old key and sessions dead |
 | POST | `/features` | admin | default flags for every chat request; a suffix overrides per call |
-| POST | `/admin/session/clear` | adminish | `admin.js` drop button; closes every partner socket |
+| POST | `/admin/session/clear` | adminish | `settings.js` drop button; closes every partner socket |
 | GET | `/v1/models` | open | `chat.js` picker, external OpenAI-shaped clients |
 | POST | `/v1/chat/completions` | open | `chat.js` and external clients (501 without `GLM_UPSTREAM`; forwards, signs and spends a pool entry with it; 429 past `GLM_CHAT_CONCURRENCY` for one caller) |
 | GET | `/…` (static) | session for `.html`; assets + `login.html` public | every page |
@@ -259,5 +263,5 @@ Files: `hub.mjs` (all of the above), `ws.mjs` (`acceptKey`, `encodeFrame`,
 pool, the routed call and the fallback, `check-hub.mjs` (73 assertions,
 including a stub Aliyun endpoint) for the routes, the donation cap,
 `/status/self` and the sockets, and `check-people.mjs` (57 assertions, four hub
-restarts) for the directory. `check-config.mjs` (113 assertions) covers the
+restarts) for the directory. `check-config.mjs` (131 assertions) covers the
 state file, including a pool that survives a restart.
