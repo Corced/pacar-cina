@@ -1,0 +1,928 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<meta name="robots" content="noindex">
+<title>glm2api · dashboard</title>
+<link rel="stylesheet" href="minter.css">
+<link rel="stylesheet" href="dashboard.css">
+<style>
+  .kv-user .k { color: var(--mut); font-size: 12.5px; }
+  .kv-user .v { font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+  .pill { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 700; padding: 4px 10px; border-radius: 999px; border: 1px solid var(--bd); background: var(--bg); color: var(--mut); white-space: nowrap; }
+  .pill.ok  { color: var(--ok);  border-color: rgba(63,185,80,.4);  background: rgba(63,185,80,.1); }
+  .pill.bad { color: var(--bad); border-color: rgba(248,81,73,.4);  background: rgba(248,81,73,.1); }
+  .pill.warn{ color: var(--warn); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.1); }
+  .pill.info{ color: var(--info); border-color: rgba(47,129,247,.4); background: rgba(47,129,247,.1); }
+  .tag { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--bd); background: var(--bg); color: var(--mut); white-space: nowrap; }
+  .tag.ok    { color: var(--ok);   border-color: rgba(63,185,80,.4);  background: rgba(63,185,80,.1); }
+  .tag.bad   { color: var(--bad);  border-color: rgba(248,81,73,.4);  background: rgba(248,81,73,.1); }
+  .tag.info  { color: var(--info); border-color: rgba(47,129,247,.4); background: rgba(47,129,247,.1); }
+  .tag.warn  { color: var(--warn); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.1); }
+  .who { display: inline-flex; align-items: center; gap: 7px; font-size: 11.5px; font-weight: 700; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--bd); background: var(--bg); color: var(--mut); white-space: nowrap; }
+  .who.user    { color: var(--info); border-color: rgba(47,129,247,.4);  background: rgba(47,129,247,.1); }
+  .who.partner { color: var(--acc2); border-color: rgba(63,208,160,.4);  background: rgba(63,208,160,.1); }
+  .who.admin   { color: var(--warn); border-color: rgba(210,153,34,.4); background: rgba(210,153,34,.1); }
+  .privacy { margin: 0; padding-left: 18px; font-size: 12.5px; color: #c9d1d9; }
+  .privacy li { margin-bottom: 4px; line-height: 1.5; }
+  .privacy li.has b { color: var(--ok); }
+  .privacy li.no  b { color: var(--mut); }
+  .bar-meter { height: 8px; border-radius: 999px; background: var(--bg2); border: 1px solid var(--bd2); overflow: hidden; margin-top: 10px; }
+  .bar-meter.low { background: rgba(248,81,73,.15); border-color: rgba(248,81,73,.4); }
+  .bar-meter i { display: block; height: 100%; background: var(--acc); transition: width .2s ease; }
+  .warnbox { background: rgba(248,81,73,.08); border: 1px solid rgba(248,81,73,.3); border-radius: 10px; padding: 11px 13px; margin-bottom: 14px; font-size: 13px; color: var(--bad); }
+  .field { margin-bottom: 10px; }
+  .field label { display: block; color: var(--mut); font-size: 12.5px; margin-bottom: 4px; }
+  .in { width: 100%; height: 34px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--bd); background: var(--bg); color: var(--fg); font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+  textarea.in { height: 96px; resize: vertical; font-family: ui-monospace, monospace; font-size: 12.5px; }
+  select.in { height: 34px; }
+  .btn { font: 13px/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; color: var(--fg); background: var(--card); border: 1px solid var(--bd); border-radius: 8px; padding: 7px 13px; cursor: pointer; }
+  .btn:hover { border-color: var(--bd2); }
+  .btn.go { background: var(--acc); border-color: var(--acc); color: #06210f; font-weight: 700; }
+  .btn.go:hover { background: var(--acc2); border-color: var(--acc2); }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .row .grow { flex: 1 1 180px; }
+  .card { margin-bottom: 14px; }
+  .card h2 { font-size: 12px; margin: 0 0 10px; color: var(--mut); text-transform: uppercase; letter-spacing: .08em; font-weight: 700; }
+  .note { color: var(--mut); font-size: 13px; }
+  .hint { color: var(--mut); font-size: 13px; }
+  .tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; margin-top: 6px; }
+  .tbl th, .tbl td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--bd2); vertical-align: top; }
+  .tbl th { color: var(--mut); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: .05em; }
+  .tbl td:first-child { color: var(--fg); font-weight: 600; }
+  .dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 7px; vertical-align: middle; }
+  .dot.on { background: var(--ok); box-shadow: 0 0 0 4px rgba(63,185,80,.18); }
+  .dot.off { background: var(--bad); }
+</style>
+</head>
+<body>
+<div class="wrap" style="max-width:760px">
+
+  <!--nav-->
+
+  <div class="shell-head">
+    <div class="logo">◈</div>
+    <div class="grow">
+      <h1><b>glm2api</b> · dashboard</h1>
+      <div class="sub">partner and operator surface — one shell, eight tabs</div>
+    </div>
+    <span class="pill" id="dash-role-pill">no hub</span>
+  </div>
+
+  <div class="warnbox" id="no-hub-note" hidden>
+    <b>No hub on this origin.</b> This dashboard is a static shell here: the tab bar works, the pages render, but signing in, chat and pool numbers do not reach anything. Start the hub and reload to use the signed-in tabs.
+  </div>
+
+  <div class="nav" id="d-nav">
+    <!-- nav links painted by the hub into this exact slot; keep the marker even on the static copy -->
+  </div>
+  <div class="nav" id="d-nav-fallback" hidden>
+    <span class="navwho">dashboard · static copy</span>
+    <span class="navlinks">
+      <a class="navlink" href="login.html">sign in</a>
+    </span>
+  </div>
+
+  <div class="tab-bar">
+    <button class="tab-btn" data-tab="tab-overview">Overview</button>
+    <button class="tab-btn" data-tab="tab-accounts">Accounts</button>
+    <button class="tab-btn" data-tab="tab-models">Models</button>
+    <button class="tab-btn" data-tab="tab-stats">Stats</button>
+    <button class="tab-btn" data-tab="tab-debug">Debug</button>
+    <button class="tab-btn" data-tab="tab-prompts">Prompts</button>
+    <button class="tab-btn" data-tab="tab-retry">Retry rules</button>
+    <button class="tab-btn" data-tab="tab-settings">Settings</button>
+  </div>
+
+  <!-- ============================ TAB: OVERVIEW ============================ -->
+  <section class="tab-panel" data-tab="tab-overview">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">◈</div>
+      <div class="grow" style="flex:1 1 200px">
+        <h1><b>overview</b> · start here</h1>
+        <div class="sub">what this hub is, where the tokens come from, and how to use it</div>
+      </div>
+      <span class="who" id="who">no role chosen</span>
+    </div>
+
+    <div class="card">
+      <h2>What this is</h2>
+      <p class="note" style="margin:0">One dependency-free Node process that serves the dashboard, the role gates, the WebSocket mint socket, and an OpenAI-shaped chat surface from one port. The hub keeps the real state; these tabs are the surface. The minted pool is single-use captcha params, not upstream credentials. Sessions are HMAC-signed cookies with server-side age enforcement.</p>
+    </div>
+
+    <div class="card">
+      <h2>The three ideas</h2>
+      <ul class="privacy" style="margin:0;padding-left:18px">
+        <li class="has"><b>Consent surface.</b> Anyone connecting is lending a browser tab and their network address to somebody else's automation. The pages say so, and nothing claims more than it does.</li>
+        <li class="has"><b>Spread-out work.</b> The mint job is sent to the least-recently-asked idle partner, so the work spreads across everyone's browsers instead of one.</li>
+        <li class="has"><b>Honest degrade.</b> Where something cannot be done, the hub refuses and says why — 501 with its reason, <code>unverified</code> instead of <code>valid</code>, a labelled demo instead of a mint claim.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>The two token sources</h2>
+      <div class="sw" style="display:flex;gap:12px;flex-wrap:wrap">
+        <div style="flex:1 1 200px">
+          <div class="nm" style="font-weight:700">chatglm.cn</div>
+          <div class="ds" style="color:var(--mut);font-size:12.5px">Aliyun captcha — the same family the minter already drives.</div>
+          <div class="tag ok" style="margin-top:8px">known</div>
+        </div>
+        <div style="flex:1 1 200px">
+          <div class="nm" style="font-weight:700">chat.z.ai</div>
+          <div class="ds" style="color:var(--mut);font-size:12.5px">Not confirmed whether a captcha guards token minting; the recorded client mints guest tokens over a signed POST with no captcha step visible.</div>
+          <div class="tag warn" style="margin-top:8px">watch</div>
+        </div>
+      </div>
+      <p class="hint" style="margin-top:12px">Watching means: re-check on each run whether a captcha challenge appears, and if one does, add it as a second scene rather than assuming the first one covers it.</p>
+    </div>
+
+    <div class="card">
+      <h2>What each tab is for</h2>
+      <div class="tbl">
+        <thead><tr><th>Tab</th><th>Group</th><th>Use it for</th></tr></thead>
+        <tbody>
+          <tr><td>Overview</td><td>Daily use</td><td>This page — the shape of the project</td></tr>
+          <tr><td>Accounts</td><td>Daily use</td><td>Lend tokens and sessions; see your own contribution</td></tr>
+          <tr><td>Models</td><td>Daily use</td><td>Pick a model id and talk through the hub</td></tr>
+          <tr><td>Stats</td><td>Daily use</td><td>Your address, the pool, and what the hub can prove about you</td></tr>
+          <tr><td>Debug</td><td>Daily use</td><td>Pool, sockets, jobs, egress, upstream keys — the honest numbers</td></tr>
+          <tr><td>Prompts</td><td>Configuration</td><td>Saved prompt templates</td></tr>
+          <tr><td>Retry rules</td><td>Configuration</td><td>Donation retry rules and verification flow</td></tr>
+          <tr><td>Settings</td><td>Configuration</td><td>Operator panel: status, pool, features, people, upstream keys</td></tr>
+        </tbody>
+      </div>
+      <p class="hint" style="margin-top:12px">Reference tabs are on the <a href="repos.html">repository dissection</a> page.</p>
+    </div>
+
+    <div class="card">
+      <h2>First steps</h2>
+      <div class="row">
+        <a class="btn go" href="login.html">Sign in</a>
+        <a class="btn" href="index.html">Open the minter tab</a>
+      </div>
+      <p class="note" style="margin-top:12px">The minter tab is where solving happens. Every other tab reports or configures.</p>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"><div>Starting…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ TAB: ACCOUNTS ============================ -->
+  <section class="tab-panel" data-tab="tab-accounts">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">◆</div>
+      <div class="grow" style="flex:1 1 200px">
+        <h1><b>accounts</b> · lend accounts</h1>
+        <div class="sub">tokens and sessions that unlock more of the pool</div>
+      </div>
+      <span class="who" id="who">no role chosen</span>
+    </div>
+
+    <div class="warnbox" id="arm"><b style="color:var(--bad)">Tap anywhere to arm background mode</b> — until then this tab may be throttled or frozen when you switch away.</div>
+
+    <div class="card">
+      <h2>What you have contributed</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Tokens added</span><span class="v mono" id="c-tokens">—</span>
+        <span class="k">Sessions added</span><span class="v mono" id="c-sessions">—</span>
+        <span class="k">Yours, with status</span><span class="v mono" id="c-mine">—</span>
+        <span class="k">Pool allowance these unlock</span><span class="v">0 accounts</span>
+        <span class="k">Your egress IP</span><span class="v mono" id="ip">…</span>
+        <span class="k">This tab has been open</span><span class="v" id="uptime">0s</span>
+      </div>
+      <p class="note">The counts come from the hub's <span class="mono">/tokens</span> endpoint and cover every partner, not just you. A donation's status is <b>unverified</b> until an admin proves it against Aliyun's captcha API (then valid or invalid). "Pool allowance" is still 0: how many accounts a donated value unlocks is a hub policy that has not been decided. Pasting a hundred sessions adds no chat capacity — each one is verified and recorded, never replayed upstream — and the hub checks four at a time, so a fifth paste in a row is refused with a short wait rather than queued.</p>
+    </div>
+
+    <div class="card">
+      <h2>Add a token or a session</h2>
+      <form id="addform" autocomplete="off">
+        <div class="field">
+          <label for="kind">What are you adding?</label>
+          <select class="in" id="kind">
+            <option value="token">Device token (the pool's usual unit)</option>
+            <option value="session">Session (a signed-in account)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="secret">Paste it here</label>
+          <textarea class="in" id="secret" spellcheck="false"
+            placeholder="Paste the value. It is never displayed again and never written to this page's log."></textarea>
+        </div>
+        <div class="row">
+          <button class="btn go" type="submit">Add to pool</button>
+          <span class="note" id="donate-status" style="margin:0">sign in first — the hub needs a session to accept a donation</span>
+        </div>
+      </form>
+      <div style="margin-top:12px">
+        <b style="color:var(--fg)">Read this before pasting anything real.</b> With a hub listening and you signed in, submitting sends the value to the hub over HTTPS/localhost, which keeps only a fingerprint (a short SHA-256 hash) of it — never the value itself, in its log or anywhere else — plus your person name if you signed in with one. The hub then <b>checks it straight away</b> against Aliyun's captcha API and records what came back: <b>valid</b>, <b>invalid</b>, or <b>unverified</b> when it could not reach Aliyun at all. So the starting status is "verifying", and it settles within seconds — an <b>unverified</b> donation means "never proven", not "proven good". Nothing spends a held token yet. Do not paste a credential you could not afford to lose.
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Lend an upstream bearer token</h2>
+      <p class="note" style="margin-top:0;margin-bottom:10px">Not the captcha values above: this is a full account token for <b>chat.z.ai</b> or <b>chatglm.cn</b>. The hub keeps it in memory, spends it on anyone's chat call in place of its own upstream key, and never returns it to any page.</p>
+      <form class="uk-form" id="uk-form" autocomplete="off">
+        <div class="row">
+          <select class="in uk-src" id="uk-source" aria-label="which upstream the token is for">
+            <option value="z.ai">z.ai</option>
+            <option value="cn">cn</option>
+          </select>
+          <input class="in uk-key" id="uk-key" type="password" autocomplete="off" spellcheck="false"
+            placeholder="paste the token — it is never displayed again">
+          <button class="btn go" type="submit">Contribute</button>
+        </div>
+      </form>
+      <div class="uk-say" id="uk-say" role="status" aria-live="polite"></div>
+      <div class="tbl-scroll" style="margin-top:12px;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Token</th><th>Source</th><th>Health</th><th>Uses</th><th></th></tr></thead>
+          <tbody id="uk-body"><tr><td colspan="5" style="color:var(--mut)">not read yet</td></tr></tbody>
+        </table>
+      </div>
+      <p class="note"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it, so it is not a claim that it works. <b>dead</b> is a 429 hold. A <b>refused</b> token is never stored. Revoking a row drops it from the hub's memory.</p>
+    </div>
+
+    <div class="card">
+      <h2>What accounts adds over user</h2>
+      <ul class="privacy">
+        <li class="has"><b>Add tokens and sessions</b> — the account-pool unlock</li>
+        <li class="has"><b>Raise how many accounts the pool may hold</b></li>
+        <li class="has"><b>See your own contribution, not everyone's</b></li>
+        <li class="has"><b>Everything a user can do, including egress and minting</b></li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Where tokens come from</h2>
+      <div class="sw" style="display:flex;gap:12px;flex-wrap:wrap">
+        <div style="flex:1 1 200px">
+          <div class="nm" style="font-weight:700">chatglm.cn</div>
+          <div class="ds" style="color:var(--mut);font-size:12.5px">Aliyun captcha — the same family the minter already drives.</div>
+          <div class="tag ok" style="margin-top:8px">known</div>
+        </div>
+        <div style="flex:1 1 200px">
+          <div class="nm" style="font-weight:700">chat.z.ai</div>
+          <div class="ds" style="color:var(--mut);font-size:12.5px">Not confirmed whether a captcha guards token minting; the recorded client mints guest tokens over a signed POST with no captcha step visible.</div>
+          <div class="tag warn" style="margin-top:8px">watch</div>
+        </div>
+      </div>
+      <p class="hint" style="margin-top:10px">Watching means: re-check on each run whether a captcha challenge appears, and if one does, add it as a second scene rather than assuming the first one covers it.</p>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"><div>Starting…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ TAB: MODELS ============================ -->
+  <section class="tab-panel" data-tab="tab-models">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">▤</div>
+      <div class="grow" style="flex:1 1 200px">
+        <h1><b>models</b> · talk through the hub</h1>
+        <div class="sub">one turn at a time; the hub keeps the conversation, this tab keeps the text</div>
+      </div>
+      <span class="who" id="who">no role chosen</span>
+    </div>
+
+    <div class="card">
+      <h2>Model</h2>
+      <div class="row">
+        <select class="in" id="model" style="flex:2 1 220px" aria-label="model id"></select>
+        <input class="in" id="modelfree" type="text" spellcheck="false" hidden
+          placeholder="typed model id, e.g. z.ai/glm-5.3">
+      </div>
+      <p class="note" id="modelnote" style="margin-top:8px">Loading the catalog from <span class="mono">GET /v1/models</span>…</p>
+    </div>
+
+    <div class="card">
+      <h2>Conversation</h2>
+      <div class="row">
+        <input class="in" id="msg" type="text" placeholder="Message" style="flex:3 1 260px">
+        <button class="btn go" id="send" type="button">Send</button>
+        <button class="btn" id="newchat" type="button">New conversation</button>
+      </div>
+      <p class="note" id="said" style="margin-top:8px"></p>
+      <div class="card" style="margin-top:12px;background:transparent;border-color:transparent;padding:0">
+        <div id="chat" style="max-height:360px;overflow:auto">
+          <p class="hint" style="margin:0">Nothing yet. The first turn starts a conversation and the hub returns its id.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>What the hub tags on the reply</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Conversation id</span><span class="v mono" id="s-chat">—</span>
+        <span class="k">Caller</span><span class="v mono" id="s-caller">—</span>
+        <span class="k">Pool label</span><span class="v mono" id="s-pool">—</span>
+        <span class="k">Model known?</span><span class="v" id="s-known">—</span>
+      </div>
+      <p class="note" style="margin-top:8px">The conversation id is the one the hub minted for this conversation. The caller tag is the caller the hub proves talked — never a name. The pool label says whether a pool entry was spent on this turn.</p>
+    </div>
+
+    <div class="card">
+      <h2>What a models tab turn is not</h2>
+      <ul class="privacy">
+        <li class="no"><b>A separate API key.</b> The hub still uses its own session and its own upstream credential.</li>
+        <li class="no"><b>A persistent transcript on disk.</b> The text is the tab's memory only; a reload starts clean while the hub keeps the conversation for the caller that minted it.</li>
+        <li class="no"><b>Two turns at once.</b> The hub refuses a second in-flight turn on the same conversation with 409.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"><div>Starting…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ TAB: STATS ============================ -->
+  <section class="tab-panel" data-tab="tab-stats">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">◇</div>
+      <div class="grow" style="flex:1 1 200px">
+        <h1><b>stats</b> · your contribution</h1>
+        <div class="sub">what the hub can prove about this address, and nothing it cannot</div>
+      </div>
+      <span class="who" id="who">no role chosen</span>
+    </div>
+
+    <div class="card">
+      <h2>This address, as the hub saw it</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Signed in as</span><span class="v mono" id="y-name">—</span>
+        <span class="k">Address</span><span class="v mono" id="y-addr">—</span>
+        <span class="k">An egress exit now</span><span class="v"><span class="pill" id="y-offered">—</span></span>
+        <span class="k">Minter sockets from it</span><span class="v mono" id="y-sockets">—</span>
+        <span class="k">Captchas those sockets returned</span><span class="v mono" id="y-mints">—</span>
+        <span class="k">Connected since</span><span class="v mono" id="y-since">—</span>
+      </div>
+      <p class="note" id="readnote">Reading <span class="mono">GET /status/self</span>…</p>
+    </div>
+
+    <div class="card">
+      <h2>Pool, right now</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Tokens available</span><span class="v mono" id="p-tokens">—</span>
+        <span class="k">Target</span><span class="v mono" id="p-target">—</span>
+        <span class="k">Low water</span><span class="v mono" id="p-low">—</span>
+        <span class="k">Mints in flight</span><span class="v mono" id="p-inflight">—</span>
+        <span class="k">Minter sockets connected</span><span class="v mono" id="p-online">—</span>
+        <span class="k">Mints served by this hub</span><span class="v mono" id="p-minted">—</span>
+        <span class="k">Mint jobs that failed</span><span class="v mono" id="p-failed">—</span>
+      </div>
+      <div class="bar-meter" style="margin-top:12px"><i id="p-bar" style="width:0%"></i></div>
+      <p class="note">Tokens are captcha params the minter tabs produced, counted live. The hub asks for more below <b>low water</b> and stops at <b>target</b>. Every figure above was read from the hub on this refresh: a dash means it was not read, never zero.</p>
+    </div>
+
+    <div class="card">
+      <h2>Lend an upstream bearer token</h2>
+      <p class="note" style="margin-top:0;margin-bottom:10px">Not the captcha values a partner donates: this is a full account token for <b>chat.z.ai</b> or <b>chatglm.cn</b>. The hub keeps it in memory, spends it on anyone's chat call in place of its own upstream key, and never returns it to any page.</p>
+      <form class="uk-form" id="uk-form" autocomplete="off">
+        <div class="row">
+          <select class="in uk-src" id="uk-source" aria-label="which upstream the token is for">
+            <option value="z.ai">z.ai</option>
+            <option value="cn">cn</option>
+          </select>
+          <input class="in uk-key" id="uk-key" type="password" autocomplete="off" spellcheck="false"
+            placeholder="paste the token — it is never displayed again">
+          <button class="btn go" type="submit">Contribute</button>
+        </div>
+      </form>
+      <div class="uk-say" id="uk-say" role="status" aria-live="polite"></div>
+      <div class="tbl-scroll" style="margin-top:12px;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Token</th><th>Source</th><th>Health</th><th>Uses</th><th></th></tr></thead>
+          <tbody id="uk-body"><tr><td colspan="5" style="color:var(--mut)">not read yet</td></tr></tbody>
+        </table>
+      </div>
+      <p class="note"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it, so it is not a claim that it works. <b>dead</b> is a 429 hold. A <b>refused</b> token is never stored. Revoking a row drops it from the hub's memory.</p>
+    </div>
+
+    <div class="card">
+      <h2>Where solving happens</h2>
+      <p class="hint" style="margin-top:0">This page holds no socket, so it cannot solve anything. Open the minter tab: that is where solving happens — this page only reports.</p>
+      <div class="row"><a class="btn go" href="index.html">Open the minter tab</a></div>
+      <p class="note">This page used to carry three switches — offer my IP, solve captchas, only while this tab is open. Nothing read them: no endpoint took an egress offer, so they recorded intent and changed nothing. They are gone rather than sitting there looking functional. The offer itself is real wherever a signed-in minter socket is connected, and the row above says whether that is true of this address right now.</p>
+    </div>
+
+    <div class="card">
+      <h2>What a stats user cannot do</h2>
+      <ul class="privacy">
+        <li class="no"><b>Donate captcha tokens or sessions to the pool</b> — that is the partner role</li>
+        <li class="no"><b>Raise the account-pool allowance</b></li>
+        <li class="no"><b>See other people in the pool</b></li>
+        <li class="no"><b>Change features or clear sessions</b></li>
+        <li class="no"><b>Start or stop solving from here; that is the minter tab</b></li>
+      </ul>
+      <p class="note">If you have captcha values to donate, sign in as a partner on the <a href="login.html">sign-in page</a> — that role gets its own tab. Lending an upstream bearer token is the one contribution every role may make: that is the block above, and the hub never returns the value of it.</p>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"><div>Starting…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ TAB: DEBUG ============================ -->
+  <section class="tab-panel" data-tab="tab-debug">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">⌨</div>
+      <div class="grow" style="flex:1 1 200px">
+        <h1><b>debug</b> · the honest numbers</h1>
+        <div class="sub">pool, sockets, jobs, egress, upstream keys — read, not configured from here</div>
+      </div>
+      <span class="who" id="who">no role chosen</span>
+    </div>
+
+    <div class="warnbox" id="arm"><b style="color:var(--bad)">Tap anywhere to arm background mode</b> — until then this tab may be throttled or frozen when you switch away.</div>
+
+    <p class="note">This tab is a read-only mirror of <code>/status</code> and <code>/status/self</code>. Nothing on it changes the hub — the settings that matter live in environment, and the pages that change state live in the Settings tab and the Accounts tab. This tab exists so an operator can see the same numbers the admin panel sees without leaving the dashboard.</p>
+
+    <div class="card">
+      <h2>Hub status (admin only)</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Mode</span><span class="v mono" id="d-s-mode">—</span>
+        <span class="k">Listen</span><span class="v mono" id="d-s-listen">—</span>
+        <span class="k">API base</span><span class="v mono" id="d-s-ep">—</span>
+        <span class="k">WS base</span><span class="v mono" id="d-s-ws">—</span>
+        <span class="k">Store</span><span class="v mono" id="d-s-store">—</span>
+        <span class="k">User</span><span class="v" id="d-s-user">—</span>
+        <span class="k">FE version</span><span class="v mono" id="d-s-fe">—</span>
+        <span class="k">Active sessions</span><span class="v mono" id="d-s-sessions">—</span>
+        <span class="k">Expired sessions</span><span class="v mono" id="d-s-expired">—</span>
+        <span class="k">Auth mode</span><span class="v mono" id="d-s-authmode">—</span>
+        <span class="k">WS auth</span><span class="v mono" id="d-s-wsauth">—</span>
+      </div>
+      <p class="note" style="margin-top:8px">Only an admin session reads this block. Without one, every value stays a dash and the page says why — it never invents a number for a role that cannot see it.</p>
+    </div>
+
+    <div class="card">
+      <h2>Minter (admin only)</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Online partners</span><span class="v mono" id="d-p-online">—</span>
+        <span class="k">Served</span><span class="v mono" id="d-p-served">—</span>
+        <span class="k">In flight</span><span class="v mono" id="d-p-inflight">—</span>
+        <span class="k">Egess IPs</span><span class="v mono" id="d-p-ips">—</span>
+        <span class="k">Job timeout</span><span class="v mono" id="d-p-timeout">—</span>
+        <span class="k">Spread</span><span class="v mono" id="d-p-spread">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Pool (admin only)</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Available</span><span class="v mono" id="d-t-avail">—</span>
+        <span class="k">Target</span><span class="v mono" id="d-t-target">—</span>
+        <span class="k">Low water</span><span class="v mono" id="d-t-low">—</span>
+        <span class="k">Consumed</span><span class="v mono" id="d-t-used">—</span>
+        <span class="k">Expired</span><span class="v mono" id="d-t-expired">—</span>
+        <span class="k">TTL</span><span class="v mono" id="d-t-ttl">—</span>
+        <span class="k">Donated</span><span class="v mono" id="d-t-donated">—</span>
+      </div>
+      <div class="bar-meter" id="d-t-bar-wrap"><i id="d-t-bar" style="width:0%"></i></div>
+      <p class="note" id="d-t-lifecycle" style="margin-top:8px"></p>
+    </div>
+
+    <div class="card">
+      <h2>Upstream + chat (admin only)</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Upstream configured</span><span class="v mono" id="d-u-config">—</span>
+        <span class="k">Chat requests</span><span class="v mono" id="d-u-req">—</span>
+        <span class="k">Chat ok</span><span class="v mono" id="d-u-ok">—</span>
+        <span class="k">Chat failed</span><span class="v mono" id="d-u-bad">—</span>
+        <span class="k">Last model</span><span class="v mono" id="d-u-model">—</span>
+        <span class="k">Last status</span><span class="v mono" id="d-u-status">—</span>
+        <span class="k">Pool spent</span><span class="v mono" id="d-u-spent">—</span>
+        <span class="k">Throttled</span><span class="v mono" id="d-u-throttled">—</span>
+        <span class="k">In flight / concurrency</span><span class="v mono" id="d-u-inflight">—</span>
+        <span class="k">Last chat</span><span class="v mono" id="d-u-chat">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Egress (admin only)</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Mode</span><span class="v"><span class="pill" id="d-e-mode">—</span></span>
+        <span class="k">Routes</span><span class="v mono" id="d-e-routes">—</span>
+        <span class="k">Dead</span><span class="v mono" id="d-e-dead">—</span>
+        <span class="k">Last error</span><span class="v mono" id="d-e-note">—</span>
+      </div>
+      <p class="note" style="margin-top:8px">Read-only on purpose. The mode and the routes are the hub's environment — nothing on this page can change them, so nothing here pretends to. <code>proxy</code>/<code>tor</code> read as active, <code>direct</code> as neutral.</p>
+    </div>
+
+    <div class="card">
+      <h2>Donation limit (admin only)</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Verifying / concurrency</span><span class="v mono" id="d-d-verifying">—</span>
+        <span class="k">Throttled</span><span class="v mono" id="d-d-throttled">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Captcha verification counts (admin only)</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Checked</span><span class="v mono" id="d-cv-count">—</span>
+        <span class="k">Valid</span><span class="v mono" id="d-cv-valid">—</span>
+        <span class="k">Invalid</span><span class="v mono" id="d-cv-invalid">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Model catalog summary</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Bases seen</span><span class="v mono" id="d-m-bases">—</span>
+        <span class="k">Ids listed</span><span class="v mono" id="d-m-count">—</span>
+      </div>
+      <p class="note" style="margin-top:8px">Bases are derived from the catalog, not from a separate allow-list. An id the catalog has never seen is still served and labelled <code>x-glm-model-known: false</code>.</p>
+    </div>
+
+    <div class="card">
+      <h2>Partners (admin only)</h2>
+      <div class="tbl-scroll" style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Partner</th><th>Person</th><th>IP</th><th>Role</th><th>Proto</th><th>Mints</th></tr></thead>
+          <tbody id="d-pt-body"><tr><td colspan="6" style="color:var(--mut)">not read yet</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"><div>Starting…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ TAB: PROMPTS ============================ -->
+  <section class="tab-panel" data-tab="tab-prompts">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">✎</div>
+      <div class="grow" style="flex:1 1 200px">
+        <h1><b>prompts</b> · saved templates</h1>
+        <div class="sub">prompts you reuse — stored in this browser only, until the hub has a place for them</div>
+      </div>
+      <span class="who" id="who">no role chosen</span>
+    </div>
+
+    <div class="card">
+      <h2>What this tab is for</h2>
+      <p class="note" style="margin:0">A prompt template is a reusable message plus the model id you usually send it with. Right now they live in this browser's local storage only — they are not stored on the hub, and they are gone on a reload or a different machine. That is the honest state of this tab until the hub has a place for them.</p>
+    </div>
+
+    <div class="card">
+      <h2>Saved prompts</h2>
+      <div class="tbl-scroll" style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Name</th><th>Model</th><th>Prompt</th><th></th></tr></thead>
+          <tbody id="pr-body"><tr><td colspan="4" style="color:var(--mut)">no saved prompts yet</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>New prompt</h2>
+      <form id="pr-form" autocomplete="off">
+        <div class="field">
+          <label for="pr-name">Name</label>
+          <input class="in" id="pr-name" type="text" placeholder="e.g. Rust release question">
+        </div>
+        <div class="field">
+          <label for="pr-model">Model id</label>
+          <input class="in" id="pr-model" type="text" placeholder="e.g. z.ai/glm-5.3-think">
+        </div>
+        <div class="field">
+          <label for="pr-prompt">Prompt</label>
+          <textarea class="in" id="pr-prompt" placeholder="What you usually ask"></textarea>
+        </div>
+        <div class="row">
+          <button class="btn go" type="submit">Save</button>
+          <button class="btn" type="button" id="pr-clear">Clear form</button>
+        </div>
+      </form>
+      <p class="note" style="margin-top:8px">Saving does not send anything to the hub. It only stores the row in this browser. If you want prompts stored on the hub, that is a later feature — say so when it is in scope.</p>
+    </div>
+
+    <div class="card">
+      <h2>Using a saved prompt</h2>
+      <p class="note" style="margin:0">Click <b>Use</b> on a row to copy its model id and prompt back to the Models tab. The Models tab is the one that actually sends — this tab only stores and copies.</p>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"><div>Starting…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ TAB: RETRY RULES ============================ -->
+  <section class="tab-panel" data-tab="tab-retry">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">⟳</div>
+      <div class="grow" style="flex:1 1 200px">
+        <h1><b>retry rules</b> · verification flow</h1>
+        <div class="sub">how a donation is checked, when it is refused, and what to do next</div>
+      </div>
+      <span class="who" id="who">no role chosen</span>
+    </div>
+
+    <div class="card">
+      <h2>What this tab is for</h2>
+      <p class="note" style="margin:0">This tab explains the rules the hub already applies to donations and upstream-key contributions. It does not configure them — the concurrency numbers live in environment. It exists so an operator and a partner can read the same rules from one place instead of inferring them from error messages.</p>
+    </div>
+
+    <div class="card">
+      <h2>Donation verification, start to finish</h2>
+      <div class="tbl">
+        <thead><tr><th>Step</th><th>What happens</th><th>Status it can produce</th></tr></thead>
+        <tbody>
+          <tr><td>1. Paste</td><td>A partner pastes a captcha-shaped value into the Accounts tab.</td><td>—</td></tr>
+          <tr><td>2. Fingerprint</td><td>The hub keeps only a SHA-256 fingerprint, a person name, and a status. The value itself is never stored.</td><td>—</td></tr>
+          <tr><td>3. Verify</td><td>The hub exchanges the value with Aliyun's captcha API.</td><td>verifying</td></tr>
+          <tr><td>4. Result</td><td>Aliyun answers. The hub records the answer as valid, invalid, or unverified if it could not reach Aliyun.</td><td>valid / invalid / unverified</td></tr>
+        </tbody>
+      </div>
+      <p class="note" style="margin-top:10px">A donation that is not captcha-shaped never reaches Aliyun at all — the cap only bites someone sending something that looks like a real param. The hub checks four donations at a time per caller by default; a fifth paste in a row is refused with a short wait rather than queued.</p>
+    </div>
+
+    <div class="card">
+      <h2>Retry rules</h2>
+      <ul class="privacy">
+        <li class="has"><b>429 + retry-after.</b> Past the per-caller verification concurrency, the next donation gets a 429 with a retry-after and nothing is recorded or sent.</li>
+        <li class="has"><b>Nothing stored on refusal.</b> A refused donation never reaches Aliyun and never becomes a row.</li>
+        <li class="has"><b>Unverified is not valid.</b> A donation that could not reach Aliyun stays unverified; it is not a claim that it works.</li>
+        <li class="no"><b>A donation does not buy chat capacity.</b> Donations are verified and recorded, never replayed upstream, so pasting a thousand sessions adds zero chat throughput.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Upstream bearer-token rules</h2>
+      <div class="tbl">
+        <thead><tr><th>Step</th><th>What happens</th><th>Status it can produce</th></tr></thead>
+        <tbody>
+          <tr><td>1. Contribute</td><td>Any signed-in role pastes a bearer token for z.ai or cn on the Accounts or Settings tab.</td><td>—</td></tr>
+          <tr><td>2. Shape</td><td>The hub checks the token's shape first.</td><td>400 if malformed</td></tr>
+          <tr><td>3. JWT claims</td><td>The hub reads the JWT claims offline — <code>exp</code> in the future, and the captured <code>id</code>/<code>sub</code>.</td><td>400 if expired or missing claims</td></tr>
+          <tr><td>4. Duplicate</td><td>A token already held is a 409 with the existing row's id and health.</td><td>409 if duplicate</td></tr>
+          <tr><td>5. Probe</td><td>The hub sends one signed 5 s probe of its own prompt.</td><td>ok / refused / dead</td></tr>
+        </tbody>
+      </div>
+      <p class="note" style="margin-top:10px"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it yet. <b>dead</b> is a 429 hold. A <b>refused</b> token is never stored. The token lives in memory only: it is never written to the state file, never logged, and never returned by any route.</p>
+    </div>
+
+    <div class="card">
+      <h2>What to do when a donation is refused</h2>
+      <ul class="privacy">
+        <li class="has"><b>Wait the retry-after.</b> The hub is still checking your other donations; a 429 is a queue, not a ban.</li>
+        <li class="has"><b>Re-paste the same value.</b> If it was a transient Aliyun refusal, the next check may settle differently.</li>
+        <li class="has"><b>If it stays invalid, it is a bad value.</b> The hub recorded it honestly — do not paste it again expecting a different answer.</li>
+        <li class="no"><b>Do not paste the value into any other site.</b> The value was never safe to share, and a refusal does not make it safe.</li>
+      </ul>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="log"><div>Starting…</div></div>
+    </div>
+  </section>
+
+  <!-- ============================ TAB: SETTINGS ============================ -->
+  <section class="tab-panel" data-tab="tab-settings">
+    <div class="bar" style="display:flex;align-items:center;gap:13px;margin-bottom:14px">
+      <div class="logo">◈</div>
+      <div class="grow" style="flex:1 1 240px">
+        <h1><b>settings</b> · operator panel</h1>
+        <div class="sub">control panel for the minter hub — admin only</div>
+      </div>
+      <span class="pill" id="a-health"><span class="dot"></span>checking</span>
+      <span class="pill" id="a-mode">checking hub…</span>
+    </div>
+
+    <div class="warnbox" id="akeybox" hidden>
+      <b>This panel needs an admin session.</b> Before, anyone who could reach the port saw every number. Now <b>/status</b> requires a session with the admin role, and the mint socket requires a session at all. Paste the admin key the hub printed at startup (or the superadmin key — the panel tries admin first, then superadmin).
+    </div>
+    <div class="card" style="margin-bottom:14px">
+      <div class="row">
+        <input class="in" id="akey" type="password" placeholder="admin or superadmin key" style="flex:2 1 220px">
+        <button class="btn go" id="akeygo" type="button">Sign in</button>
+        <button class="btn" id="a-clear" type="button">Clear log</button>
+        <button class="btn" id="a-reset" type="button">Drop partners</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Hub</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Mode</span><span class="v mono" id="s-up">—</span>
+        <span class="k">Listening</span><span class="v mono" id="s-listen">—</span>
+        <span class="k">API base</span><span class="v mono" id="s-ep">—</span>
+        <span class="k">WS base</span><span class="v mono" id="s-ws">—</span>
+        <span class="k">Source</span><span class="v" id="s-deploy-note">—</span>
+        <span class="k">Store</span><span class="v mono" id="s-store">—</span>
+        <span class="k">User</span><span class="v" id="s-user">—</span>
+        <span class="k">FE version</span><span class="v mono" id="s-fe">—</span>
+        <span class="k">Active sessions</span><span class="v mono" id="s-sessions">0</span>
+        <span class="k">Expired</span><span class="v mono" id="s-expired">0</span>
+        <span class="k">Auth mode</span><span class="v mono" id="s-authmode">—</span>
+        <span class="k">WS auth</span><span class="v mono" id="s-wsauth">—</span>
+        <span class="k">Uptime</span><span class="v mono" id="s-up-time">—</span>
+      </div>
+      <p class="note" style="margin-top:8px">curl snippet for the current API base:</p>
+      <pre class="note mono" id="curl-snippet" style="background:var(--bg2);border:1px solid var(--bd2);border-radius:10px;padding:10px;margin-top:6px;overflow-x:auto;font-size:12px"></pre>
+    </div>
+
+    <div class="card">
+      <h2>Minter</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Online</span><span class="v mono" id="p-online">—</span>
+        <span class="k">Served</span><span class="v mono" id="p-served">—</span>
+        <span class="k">In flight</span><span class="v mono" id="p-inflight">—</span>
+        <span class="k">Egess IPs</span><span class="v mono" id="p-ips">—</span>
+        <span class="k">Job timeout</span><span class="v mono" id="p-timeout">—</span>
+        <span class="k">Spread</span><span class="v mono" id="p-spread">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Pool</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Available</span><span class="v mono" id="t-avail">—</span>
+        <span class="k">Target</span><span class="v mono" id="t-target">—</span>
+        <span class="k">Low water</span><span class="v mono" id="t-low">—</span>
+        <span class="k">Consumed</span><span class="v mono" id="t-used">—</span>
+        <span class="k">Expired</span><span class="v mono" id="t-expired">—</span>
+        <span class="k">TTL</span><span class="v mono" id="t-ttl">—</span>
+        <span class="k">Donated</span><span class="v mono" id="t-donated">—</span>
+      </div>
+      <div class="bar-meter" id="t-bar-wrap"><i id="t-bar" style="width:0%"></i></div>
+      <p class="note" id="t-lifecycle" style="margin-top:8px"></p>
+    </div>
+
+    <div class="card">
+      <h2>People</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Count</span><span class="v mono" id="pp-count">—</span>
+        <span class="k">Storage</span><span class="v mono" id="pp-storage">—</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <input class="in" id="pp-name" type="text" placeholder="name" style="flex:2 1 160px">
+        <select class="in" id="pp-role" style="flex:1 1 120px">
+          <option value="partner">partner</option>
+          <option value="admin">admin</option>
+          <option value="user">user</option>
+        </select>
+        <button class="btn go" id="pp-add" type="button">Create person</button>
+      </div>
+      <p class="note" id="pp-newkey" style="margin-top:8px"></p>
+      <div class="tbl-scroll" style="margin-top:10px;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Name</th><th>Role</th><th>Source</th><th>Uses</th><th>Donations</th><th></th></tr></thead>
+          <tbody id="pp-body"><tr><td colspan="6" style="color:var(--mut)">no people registered</td></tr></tbody>
+        </table>
+      </div>
+      <p class="note" style="margin-top:8px">Create is superadmin-only. Rotation and revoke are admin actions. A pinned person's buttons are disabled rather than hidden — the reason is visible instead of the row silently lacking a control.</p>
+    </div>
+
+    <div class="card">
+      <h2>Upstream</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Configured</span><span class="v mono" id="u-config">—</span>
+        <span class="k">Chat requests</span><span class="v mono" id="u-req">—</span>
+        <span class="k">Chat ok</span><span class="v mono" id="u-ok">—</span>
+        <span class="k">Chat failed</span><span class="v mono" id="u-bad">—</span>
+        <span class="k">Last model</span><span class="v mono" id="u-model">—</span>
+        <span class="k">Last status</span><span class="v mono" id="u-status">—</span>
+        <span class="k">Pool spent</span><span class="v mono" id="u-spent">—</span>
+        <span class="k">Throttled</span><span class="v mono" id="u-throttled">—</span>
+        <span class="k">In flight / concurrency</span><span class="v mono" id="u-inflight">—</span>
+        <span class="k">Last chat</span><span class="v mono" id="u-chat">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Egress</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Mode</span><span class="v"><span class="pill" id="e-mode">—</span></span>
+        <span class="k">Routes</span><span class="v mono" id="e-routes">—</span>
+        <span class="k">Dead</span><span class="v mono" id="e-dead">—</span>
+        <span class="k">Note</span><span class="v" id="e-note">—</span>
+        <span class="k">Last error</span><span class="v mono" id="e-err">—</span>
+      </div>
+      <p class="note" style="margin-top:8px">Read-only on purpose. The mode and the routes are the hub's environment — nothing on this page can change them, so nothing here pretends to. proxy/tor read as active, direct as neutral ordinary state.</p>
+    </div>
+
+    <div class="card">
+      <h2>Donation limit</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Verifying / concurrency</span><span class="v mono" id="d-verifying">—</span>
+        <span class="k">Throttled</span><span class="v mono" id="d-throttled">—</span>
+        <span class="k">Held</span><span class="v mono" id="d-held">—</span>
+        <span class="k">Valid</span><span class="v mono" id="d-valid">—</span>
+        <span class="k">Invalid</span><span class="v mono" id="d-invalid">—</span>
+        <span class="k">Unverified</span><span class="v mono" id="d-unverified">—</span>
+      </div>
+      <div class="tbl-scroll" style="margin-top:10px;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Kind</th><th>Fingerprint</th><th>Person</th><th>Status</th><th>Checked</th></tr></thead>
+          <tbody id="dn-body"><tr><td colspan="5" style="color:var(--mut)">no donations held</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Captcha verification</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Checked</span><span class="v mono" id="cv-count">—</span>
+        <span class="k">Valid</span><span class="v mono" id="cv-valid">—</span>
+        <span class="k">Invalid</span><span class="v mono" id="cv-invalid">—</span>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Feature toggles</h2>
+      <p class="note" style="margin-top:0;margin-bottom:8px">These toggles post to <span class="mono">/features</span> when a hub is here, and flip locally when it is not. A model suffix can turn a feature on for one call; a toggle sets the default for every call.</p>
+      <div class="row" id="feat-row" style="flex-wrap:wrap"></div>
+      <p class="note" style="margin-top:8px"><code>persist_history</code> is deliberately absent — the hub keeps no conversation store, so a switch for it could never do anything.</p>
+    </div>
+
+    <div class="card">
+      <h2>Shared upstream bearer tokens</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Total</span><span class="v mono" id="uk-total">—</span>
+        <span class="k">By source</span><span class="v mono" id="uk-sources">—</span>
+        <span class="k">Uses</span><span class="v mono" id="uk-uses">—</span>
+        <span class="k">Env key</span><span class="v mono" id="uk-env">—</span>
+        <span class="k">Storage</span><span class="v mono" id="uk-storage">—</span>
+        <span class="k">ok</span><span class="v mono" id="uk-ok">—</span>
+        <span class="k">unverified</span><span class="v mono" id="uk-unverified">—</span>
+        <span class="k">dead</span><span class="v mono" id="uk-dead">—</span>
+        <span class="k">refused</span><span class="v mono" id="uk-refused">—</span>
+      </div>
+      <div class="row" style="margin-top:10px">
+        <select class="in" id="uk-source" style="flex:1 1 120px" aria-label="which upstream the token is for">
+          <option value="z.ai">z.ai</option>
+          <option value="cn">cn</option>
+        </select>
+        <input class="in" id="uk-key" type="password" placeholder="paste the token — it is never displayed again" style="flex:2 1 200px">
+        <button class="btn go" id="uk-add" type="button">Contribute</button>
+      </div>
+      <div class="uk-say" id="uk-say" role="status" aria-live="polite" style="margin-top:8px"></div>
+      <div class="tbl-scroll" style="margin-top:10px;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Token</th><th>Source</th><th>Added by</th><th>Uses</th><th>Last used</th><th>Health</th><th></th></tr></thead>
+          <tbody id="uk-body"><tr><td colspan="7" style="color:var(--mut)">none contributed</td></tr></tbody>
+        </table>
+      </div>
+      <p class="note" style="margin-top:8px"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it, so it is not a claim that it works. <b>dead</b> is a 429 hold. A <b>refused</b> token is never stored. Revoking a row drops it from the hub's memory. The token itself comes back nowhere — the input is cleared the moment the gate answers.</p>
+    </div>
+
+    <div class="card">
+      <h2>Model catalog summary</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Bases seen</span><span class="v mono" id="m-bases">—</span>
+        <span class="k">Ids listed</span><span class="v mono" id="m-count">—</span>
+      </div>
+      <p class="note" style="margin-top:8px">Bases are derived from the catalog, not from a separate allow-list. An id the catalog has never seen is still served and labelled <code>x-glm-model-known: false</code>.</p>
+    </div>
+
+    <div class="card">
+      <h2>Partners</h2>
+      <div class="tbl-scroll" style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Partner</th><th>Person</th><th>IP</th><th>Role</th><th>Proto</th><th>Mints</th></tr></thead>
+          <tbody id="pt-body"><tr><td colspan="6" style="color:var(--mut)">no partners connected</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2>Activity</h2>
+      <div id="alog"><div>admin panel ready — polling /status</div></div>
+    </div>
+  </section>
+
+  <div class="shell-foot">
+    <span>glm2api · one dependency-free Node process, one port, one consent surface.</span>
+    <a class="navlink" href="repos.html" style="margin-left:8px">repository dissection</a>
+    <span class="note" style="margin-left:8px">the minter tab is <a href="index.html">index.html</a></span>
+  </div>
+
+</div>
+
+<script src="chat.js"></script>
+<script src="user.js"></script>
+<script src="dashboard.js"></script>
+<script src="overview.js"></script>
+<script src="accounts.js"></script>
+<script src="models.js"></script>
+<script src="stats.js"></script>
+<script src="debug.js"></script>
+<script src="prompts.js"></script>
+<script src="retry.js"></script>
+<script src="settings.js"></script>
+</body>
+</html>

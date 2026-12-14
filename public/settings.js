@@ -1,0 +1,907 @@
+// @ts-check
+/* settings.js — the dashboard's Settings tab.
+   Reuses admin.js's panel logic, re-skinned to the dashboard's Settings ids.
+   It keeps the same honest behaviour as admin.js: 5 s /status polling, admin
+   sign-in first then superadmin, feature toggles that post when a hub is here
+   and flip locally when it is not, people CRUD, upstream-key contribute/revoke,
+   and the drop-partners control. */
+
+(function () {
+  'use strict';
+
+  /** GET /status as this panel reads it — same shape as admin.js. */
+  /** @typedef {{
+   *   mode?: string, port?: number | string,
+   *   deploy?: { apiBase?: string, wsBase?: string, source?: string, note?: string },
+   *   tokenCount?: number, userName?: string, feVersion?: string,
+   *   activeSessions?: number, expiredSessions?: number, authMode?: string, wsAuth?: string,
+   *   minter?: { online?: number, served?: number, inflight?: number, egressIps?: string,
+   *     jobTimeoutMs?: number, spread?: string },
+   *   pool?: { available: number, target: number, lowwater: number, low?: boolean,
+   *     consumed?: number, expired?: number, ttlMs?: number,
+   *     donatedTokens?: number, donatedSessions?: number },
+   *   people?: { count?: number, storage?: string, list?: Person[] },
+   *   upstream?: { configured?: boolean },
+   *   chat?: { requests?: number, ok?: number, failed?: number, lastModel?: string,
+   *     lastStatus?: number, poolSpent?: number, throttled?: number },
+   *   chatLimit?: { inFlight: number, concurrency: number },
+   *   egress?: { mode?: string, routes?: number, dead?: number, lastError?: string | null, note?: string },
+   *   donationLimit?: { verifying: number, concurrency: number, throttled?: number },
+   *   chatLedger?: { recent?: { id: string, who?: string, turns?: number }[] },
+   *   captcha?: { checked?: number, valid?: number, invalid?: number },
+   *   upstreamKeys?: UpKeyStats,
+   *   features?: { [k: string]: boolean },
+   *   models?: string[],
+   *   partners?: Partner[]
+   * }} Status */
+
+  /** @typedef {{ name: string, role: string, source?: string, pinned?: string, uses?: number, donations?: number }} Person */
+  /** @typedef {{ id: string, source: string, addedBy?: string, at?: number, uses?: number, lastUsed?: number | null, health: string, jwt?: boolean }} UpKey */
+  /** @typedef {{ total?: number, bySource?: { [k: string]: number }, healthy?: number, dead?: number, unverified?: number, refused?: number, uses?: number, envKey?: string, storage?: string, note?: string, rows?: UpKey[] }} UpKeyStats */
+  /** @typedef {{ id: string, person?: string, ip?: string, role?: string, proto?: string, mints?: number }} Partner */
+
+  /** @typedef {Window & typeof globalThis & {
+   *   registerDashEnter?: (tabId: string, fn: () => void) => void
+   * }} SettingsWindow */
+  /** @type {SettingsWindow} */
+  var win = /** @type {SettingsWindow} */ (window);
+  var HUB = location.origin;
+  var STATUS_POLL_MS = 5000;
+  var started = Date.now();
+  var hasHub = false;
+  var authState = 'unknown';
+
+  /** @param {string} id @returns {HTMLElement | null} */
+  function $(id) { return document.getElementById(id); }
+  /** @param {string} id @returns {HTMLInputElement | null} */
+  function input(id) { return /** @type {HTMLInputElement | null} */ ($(id)); }
+  /** @param {string} id @returns {HTMLSelectElement | null} */
+  function select(id) { return /** @type {HTMLSelectElement | null} */ ($(id)); }
+  /** @param {string} id @returns {HTMLButtonElement | null} */
+  function button(id) { return /** @type {HTMLButtonElement | null} */ ($(id)); }
+
+  /** @param {string} id @param {unknown} v */
+  function setText(id, v) {
+    var el = $(id);
+    if (!el) return;
+    el.textContent = (v === undefined || v === null || v === '') ? '—' : String(v);
+  }
+
+  /** @param {string} msg */
+  function log(msg) {
+    var box = $('alog');
+    if (!box) return;
+    var t = new Date().toISOString().slice(11, 19);
+    var row = document.createElement('div');
+    row.textContent = t + '  ' + msg;
+    var first = box.firstElementChild;
+    if (first) box.insertBefore(row, first); else box.appendChild(row);
+    while (box.childElementCount > 60 && box.lastElementChild) box.removeChild(box.lastElementChild);
+  }
+
+  /** @returns {string} */
+  function uptime() {
+    var s = Math.floor((Date.now() - started) / 1000);
+    var m = Math.floor(s / 60);
+    if (m < 60) return m + 'm ' + (s % 60) + 's';
+    return Math.floor(m / 60) + 'h ' + (m % 60) + 'm';
+  }
+
+  /* ── admin sign-in ─────────────────────────────────────────────── */
+  /** @param {string} [msg] */
+  function needKey(msg) {
+    authState = 'needed';
+    var box = $('akeybox');
+    if (!box) return;
+    box.hidden = false;
+    var why = $('akeywhy');
+    if (why) why.textContent = msg || 'This panel needs an admin session.';
+    var health = /** @type {HTMLElement} */ ($('a-health'));
+    if (health) { health.className = 'pill bad'; health.innerHTML = '<span class="dot off"></span>locked'; }
+    var mode = /** @type {HTMLElement} */ ($('a-mode'));
+    if (mode) { mode.className = 'pill bad'; mode.textContent = 'needs admin key'; }
+  }
+
+  function grabKey() {
+    var f = input('akey');
+    var v = f ? f.value.trim() : '';
+    var box = $('akeybox');
+    if (!v) { log('no key entered'); return; }
+    postSession('admin', v)
+      .then(function (o) {
+        if (o.s === 200) return { s: 200, d: o.d, role: 'admin' };
+        if (o.s !== 401) return { s: o.s, d: o.d, role: 'admin' };
+        return postSession('superadmin', v).then(function (o2) {
+          return { s: o2.s, d: o2.d, role: 'superadmin' };
+        });
+      })
+      .then(function (o) {
+        if (o.s !== 200) throw new Error(o.d.error || ('HTTP ' + o.s));
+        authState = 'ok';
+        if (box) box.hidden = true;
+        if (f) f.value = '';
+        log('signed in as ' + o.role);
+        refresh();
+        applyRoleGates();
+      })
+      .catch(function (e) {
+        var why = $('akeywhy');
+        var err = e instanceof Error ? e.message : String(e);
+        if (why) why.textContent = 'That key was not accepted: ' + err;
+        log('admin sign-in failed: ' + err);
+      });
+  }
+
+  /** @param {string} role @param {string} key @returns {Promise<{ s: number, d: any }>} */
+  function postSession(role, key) {
+    return fetch(HUB + '/session', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role: role, key: key }),
+    }).then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); });
+  }
+
+  /* ── role gates ────────────────────────────────────────────────── */
+  function applyRoleGates() {
+    fetch(HUB + '/session', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var add = button('pp-add');
+        var nameIn = input('pp-name');
+        var sel = select('pp-role');
+        var superadmin = Boolean(d && d.ok && d.role === 'superadmin');
+        if (add) {
+          add.disabled = !superadmin;
+          add.title = superadmin ? '' : 'only a superadmin may create people';
+        }
+        if (nameIn) nameIn.disabled = !superadmin;
+        if (sel) sel.disabled = !superadmin;
+      })
+      .catch(function () { /* no hub: leave the shape */ });
+  }
+
+  /* ── panel fill ────────────────────────────────────────────────── */
+  /** @param {Status} d */
+  function fillStatus(d) {
+    hasHub = true;
+
+    var health = /** @type {HTMLElement} */ ($('a-health'));
+    if (health) { health.className = 'pill ok'; health.innerHTML = '<span class="dot on"></span>running'; }
+    var live = /** @type {HTMLElement} */ ($('a-mode'));
+    if (live) { live.className = 'pill ok'; live.textContent = 'connected'; }
+
+    setText('s-up', d.mode || 'direct');
+    setText('s-listen', d.port ? ':' + d.port : '—');
+    var dep = d.deploy || {};
+    setText('s-ep', dep.apiBase || (location.origin + '/v1'));
+    setText('s-ws', (dep.wsBase || (location.origin.replace(/^http/, 'ws'))) + '/minter/ws');
+    var depNote = document.getElementById('s-deploy-note');
+    if (depNote) {
+      depNote.textContent = dep.source
+        ? 'Address worked out from ' + dep.source + '. ' + (dep.note || '')
+        : 'The hub did not report its address; using this page\'s origin.';
+    }
+    var snip = document.getElementById('curl-snippet');
+    if (snip) {
+      var api = dep.apiBase || (location.origin + '/v1');
+      snip.textContent = 'curl -X POST ' + api + '/chat/completions \\\n'
+        + '  -H "Content-Type: application/json" \\\n'
+        + '  -H "Authorization: Bearer <AUTH_TOKEN>" \\\n'
+        + '  -d \'{"model":"z.ai/glm-5.3-think","messages":[{"role":"user","content":"Hello"}],"stream":false}\'';
+    }
+    setText('s-store', d.tokenCount != null ? d.tokenCount + ' tokens' : '—');
+    setText('s-user', d.userName);
+    setText('s-fe', d.feVersion);
+    setText('s-sessions', d.activeSessions != null ? d.activeSessions : '0');
+    setText('s-expired', d.expiredSessions != null ? d.expiredSessions : '0');
+    setText('s-authmode', d.authMode);
+    setText('s-wsauth', d.wsAuth);
+    setText('s-up-time', uptime());
+
+    if (d.minter) {
+      var m = d.minter;
+      setText('p-online', m.online);
+      setText('p-served', m.served);
+      setText('p-inflight', m.inflight);
+      setText('p-ips', m.egressIps);
+      setText('p-timeout', m.jobTimeoutMs != null ? m.jobTimeoutMs + ' ms' : '—');
+      setText('p-spread', m.spread || '—');
+    }
+
+    if (d.pool) {
+      var p = d.pool;
+      setText('t-avail', p.available);
+      setText('t-target', p.target);
+      setText('t-low', p.lowwater);
+      setText('t-used', p.consumed);
+      setText('t-expired', p.expired != null ? p.expired : 0);
+      setText('t-ttl', p.ttlMs != null ? Math.round(p.ttlMs / 60000) + ' min' : '—');
+      setText('t-donated', (p.donatedTokens || 0) + ' tokens + ' + (p.donatedSessions || 0) + ' sessions');
+      var tl = document.getElementById('t-lifecycle');
+      if (tl) {
+        var below = p.available != null && p.lowwater != null ? p.available <= p.lowwater : !!p.low;
+        tl.textContent = 'Life cycle: an entry is usable for ' + (p.ttlMs != null
+          ? Math.round(p.ttlMs / 60000) + ' minutes' : 'a set time')
+          + ', then the sweep moves it to expired (' + (p.expired || 0) + ' so far, '
+          + (p.consumed || 0) + ' consumed). ' + (below ? 'Below low-water: the hub is asking '
+          + 'partners for more now.' : 'Above low-water, so nothing extra is being asked for.')
+          + ' Nothing spends an entry yet — there is no live upstream to spend it on.';
+      }
+      var pct = p.target ? Math.min(100, Math.round((p.available / p.target) * 100)) : 0;
+      var bar = $('t-bar');
+      if (bar) bar.style.width = pct + '%';
+      var wrap = $('t-bar-wrap');
+      if (wrap) wrap.className = 'bar-meter' + (p.available <= p.lowwater ? ' low' : '');
+    }
+
+    if (d.people) {
+      setText('pp-count', d.people.count);
+      if (d.people.storage) setText('pp-storage', d.people.storage);
+      if (Array.isArray(d.people.list)) fillPeople(d.people.list);
+    }
+    if (d.upstream) setText('u-config', d.upstream.configured ? 'yes' : 'no');
+    if (d.chat) {
+      setText('u-req', d.chat.requests);
+      setText('u-ok', d.chat.ok);
+      setText('u-bad', d.chat.failed);
+      setText('u-model', d.chat.lastModel || '—');
+      setText('u-status', d.chat.lastStatus == null ? '—' : d.chat.lastStatus);
+      setText('u-spent', d.chat.poolSpent == null ? '—' : d.chat.poolSpent);
+      setText('u-throttled', d.chat.throttled == null ? '—' : d.chat.throttled);
+    }
+    if (d.chatLimit) setText('u-inflight', d.chatLimit.inFlight + ' / ' + d.chatLimit.concurrency);
+    if (d.egress) {
+      var eg = d.egress;
+      var egressMode = String(eg.mode || '');
+      var active = egressMode === 'proxy' || egressMode === 'tor';
+      var modeEl = $('e-mode');
+      if (modeEl) {
+        modeEl.className = 'pill' + (active ? ' ok' : egressMode === 'direct' ? '' : ' warn');
+        var dot = document.createElement('span');
+        dot.className = 'dot' + (active ? ' on' : '');
+        modeEl.innerHTML = '';
+        modeEl.appendChild(dot);
+        modeEl.appendChild(document.createTextNode(egressMode || 'not reported'));
+      }
+      setText('e-routes', eg.routes);
+      setText('e-dead', eg.dead);
+      var noteEl = $('e-note');
+      if (noteEl) noteEl.textContent = eg.note || '';
+      var errBox = $('e-err');
+      if (errBox) {
+        errBox.textContent = eg.lastError ? 'Last egress error: ' + eg.lastError : '';
+        errBox.hidden = !eg.lastError;
+      }
+    }
+    if (d.donationLimit) {
+      setText('d-verifying', d.donationLimit.verifying + ' / ' + d.donationLimit.concurrency);
+      setText('d-throttled', d.donationLimit.throttled);
+    }
+    if (d.chatLedger && d.chatLedger.recent && d.chatLedger.recent.length) {
+      var lastChat = d.chatLedger.recent[0];
+      setText('u-chat', lastChat.id.slice(-8) + ' · ' + lastChat.who
+        + (lastChat.turns ? ' · ' + lastChat.turns + ' turn(s)' : ''));
+    }
+    if (d.captcha) {
+      setText('cv-count', d.captcha.checked);
+      setText('cv-valid', d.captcha.valid);
+      setText('cv-invalid', d.captcha.invalid);
+    }
+    if (d.upstreamKeys) fillUpKeys(d.upstreamKeys);
+    if (d.features) {
+      var feats = d.features;
+      Object.keys(feats).forEach(function (k) {
+        var el = /** @type {HTMLElement} */ (document.querySelector('[data-feat="' + k + '"]'));
+        if (el) setOn(el, !!feats[k]);
+      });
+    }
+    if (Array.isArray(d.models)) {
+      /** @type {string[]} */
+      var bases = [];
+      d.models.forEach(function (id) {
+        var after = id.indexOf('/') >= 0 ? id.slice(id.indexOf('/') + 1) : id;
+        var base = after;
+        ['-think', '-search', '-deepresearch'].forEach(function (sfx) {
+          if (base.slice(-sfx.length) === sfx) base = base.slice(0, -sfx.length);
+        });
+        if (bases.indexOf(base) < 0) bases.push(base);
+      });
+      setText('m-bases', bases.join(' · ') || '—');
+      setText('m-count', d.models.length + ' ids');
+    }
+    if (Array.isArray(d.partners)) {
+      var body = $('pt-body');
+      if (!body) return;
+      body.textContent = '';
+      if (!d.partners.length) {
+        var tr = document.createElement('tr');
+        var td = document.createElement('td');
+        td.colSpan = 6;
+        td.style.color = 'var(--mut)';
+        td.textContent = 'no partners connected';
+        tr.appendChild(td);
+        body.appendChild(tr);
+        return;
+      }
+      /** @type {HTMLElement} */
+      var tbody = body;
+      for (var pi = 0; pi < d.partners.length; pi++) {
+        var pt = d.partners[pi];
+        var tr = document.createElement('tr');
+        var cells = [
+          [pt.id, 'mono'],
+          [pt.person || '—', ''],
+          [pt.ip || '—', 'mono'],
+          [pt.role || 'anon', ''],
+          ['v' + (pt.proto || '?'), ''],
+          [pt.mints != null ? pt.mints : 0, '']
+        ];
+        for (var ci = 0; ci < cells.length; ci++) {
+          var td = document.createElement('td');
+          if (cells[ci][1]) td.className = String(cells[ci][1]);
+          td.textContent = String(cells[ci][0]);
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
+
+    refreshDonations();
+  }
+
+  /** @param {Person[]} list */
+  function fillPeople(list) {
+    var body = $('pp-body');
+    if (!body) return;
+    body.textContent = '';
+    if (!list.length) {
+      var tr = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 6;
+      td.style.color = 'var(--mut)';
+      td.textContent = 'no people registered';
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    var tbody = body;
+    list.forEach(function (p) {
+      var tr = document.createElement('tr');
+      var name = document.createElement('td');
+      name.className = 'mono';
+      name.textContent = p.name;
+      tr.appendChild(name);
+
+      var role = document.createElement('td');
+      var pill = document.createElement('span');
+      pill.className = 'pill ' + (p.role === 'superadmin' ? 'bad' : p.role === 'admin' ? 'warn' : 'info');
+      pill.textContent = p.role;
+      role.appendChild(pill);
+      tr.appendChild(role);
+
+      var src = document.createElement('td');
+      src.textContent = p.source || (p.pinned ? 'pinned' : 'directory');
+      tr.appendChild(src);
+
+      var uses = document.createElement('td');
+      uses.textContent = String(p.uses == null ? '—' : p.uses);
+      tr.appendChild(uses);
+
+      var don = document.createElement('td');
+      don.textContent = String(p.donations == null ? '—' : p.donations);
+      tr.appendChild(don);
+
+      var acts = document.createElement('td');
+      acts.style.whiteSpace = 'nowrap';
+      [['Rotate', 'rotate', 'btn'], ['Revoke', 'revoke', 'btn']].forEach(function (spec) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        b.className = spec[2];
+        b.textContent = spec[0];
+        b.style.marginLeft = '4px';
+        b.disabled = !!p.pinned;
+        if (p.pinned) b.title = 'this account cannot be rotated or revoked from the API — ' + p.pinned;
+        else b.addEventListener('click', function () { personAction(spec[1], p.name); });
+        acts.appendChild(b);
+      });
+      tr.appendChild(acts);
+      tbody.appendChild(tr);
+    });
+  }
+
+  /** @param {string} what @param {string} name */
+  function personAction(what, name) {
+    if (what === 'revoke' && !window.confirm('Revoke ' + name + '? Their key, sessions and open sockets stop now.')) return;
+    fetch(HUB + '/people/' + what, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: name }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); })
+      .then(function (o) {
+        var out = $('pp-newkey');
+        if (o.s !== 200) {
+          log('people/' + what + ' refused for ' + name + ': ' + ((o.d && (o.d.reason || o.d.error)) || ('HTTP ' + o.s)));
+          if (out) out.textContent = '';
+          return;
+        }
+        if (what === 'rotate' && o.d.key) {
+          if (out) out.textContent = name + ' new key: ' + o.d.key;
+          log('rotated the key for ' + name + ' (' + o.d.sessions + ' session(s) dropped) — copy it now');
+        } else {
+          if (out) out.textContent = name + ' revoked';
+          log('revoked ' + name + ' (' + o.d.sessions + ' session(s), ' + o.d.sockets + ' socket(s) dropped)');
+        }
+        refresh();
+      })
+      .catch(function (e) { log(what + ' failed: ' + (e instanceof Error ? e.message : String(e))); });
+  }
+
+  function createPerson() {
+    var nameEl = input('pp-name');
+    var roleEl = select('pp-role');
+    var name = nameEl ? nameEl.value.trim() : '';
+    if (!name) { log('a person needs a name'); return; }
+    fetch(HUB + '/people', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ name: name, role: roleEl ? roleEl.value : 'partner' }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); })
+      .then(function (o) {
+        var out = $('pp-newkey');
+        if (o.s !== 201) {
+          log('create refused: ' + ((o.d && o.d.error) || ('HTTP ' + o.s)));
+          return;
+        }
+        if (out) out.textContent = o.d.name + ' created — key (shown once): ' + o.d.key;
+        if (nameEl) nameEl.value = '';
+        log('created person ' + o.d.name + ' (' + o.d.role + ')');
+        refresh();
+      })
+      .catch(function (e) { log('create failed: ' + (e instanceof Error ? e.message : String(e))); });
+  }
+
+  function refreshDonations() {
+    fetch('/tokens?all=1', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        var pillIds = /** @type {Record<string, string>} */ ({ valid: 'd-valid', invalid: 'd-invalid', unverified: 'd-unverified' });
+        if (d && d.ok && Array.isArray(d.donations)) {
+          setText('d-held', d.donations.length);
+          var counts = /** @type {Record<string, number>} */ ({ valid: 0, invalid: 0, unverified: 0 });
+          d.donations.forEach(function (/** @type {any} */ x) {
+            if (x && counts[x.status] !== undefined) counts[x.status]++;
+          });
+          Object.keys(pillIds).forEach(function (k) {
+            setText(pillIds[k], k + ' ' + counts[k]);
+          });
+          var body = $('dn-body');
+          if (!body) return;
+          var tbody = body;
+          body.textContent = '';
+          if (!d.donations.length) {
+            var tr = document.createElement('tr');
+            var td = document.createElement('td');
+            td.colSpan = 5;
+            td.style.color = 'var(--mut)';
+            td.textContent = 'no donations held';
+            tr.appendChild(td);
+            body.appendChild(tr);
+            return;
+          }
+          d.donations.forEach(function (/** @type {any} */ x) {
+            var status = String(x.status);
+            var tr = document.createElement('tr');
+            var st = document.createElement('span');
+            st.className = 'pill ' + (status === 'valid' ? 'ok' : status === 'invalid' ? 'bad' : 'info');
+            st.textContent = status;
+            var cells = [
+              [x.kind, ''],
+              [x.fp, 'mono'],
+              [x.person || '—', ''],
+              [st, ''],
+              [x.checkedAt ? new Date(x.checkedAt).toISOString().slice(11, 19) + ' UTC' : '—', 'mono']
+            ];
+            for (var ci = 0; ci < cells.length; ci++) {
+              var td = document.createElement('td');
+              if (cells[ci][1]) td.className = String(cells[ci][1]);
+              var c0 = cells[ci][0];
+              if (c0 instanceof Element) td.appendChild(c0);
+              else td.textContent = String(c0);
+              tr.appendChild(td);
+            }
+            tbody.appendChild(tr);
+          });
+        }
+      })
+      .catch(function () { /* no hub */ });
+  }
+
+  /* ── features ──────────────────────────────────────────────────── */
+  /** @param {HTMLElement} el @param {boolean} on */
+  function setOn(el, on) {
+    el.textContent = on ? 'ON' : 'OFF';
+    el.className = 'tog ' + (on ? 'on' : 'off');
+  }
+
+  // Seed the feature chips. The dashboard Settings tab ships without them; the
+  // hub's known default set is web_search, enable_thinking, preview_mode. When
+  // a hub answers, /status.features overrides those defaults.
+  var FEATURE_DEFS = [
+    { key: 'web_search', label: 'Web search' },
+    { key: 'enable_thinking', label: 'Thinking' },
+    { key: 'preview_mode', label: 'Preview mode' },
+  ];
+
+  /** @param {{ [k: string]: boolean } | null} fMap */
+  function seedFeatures(fMap) {
+    var row = $('feat-row');
+    if (!row) return;
+    row.textContent = '';
+    var defs = FEATURE_DEFS;
+    if (fMap && typeof fMap === 'object') {
+      var keys = Object.keys(fMap);
+      defs = keys.length ? keys.map(function (k) {
+        return { key: k, label: (fMap[k] != null ? k.replace(/_/g, ' ') : k) };
+      }) : defs;
+    }
+    for (var i = 0; i < defs.length; i++) {
+      var d = defs[i];
+      var kv = document.createElement('div');
+      kv.className = 'kv';
+      var k = document.createElement('span');
+      k.className = 'k';
+      k.textContent = d.label;
+      kv.appendChild(k);
+      var tog = document.createElement('span');
+      tog.className = 'tog off';
+      tog.setAttribute('data-feat', d.key);
+      tog.textContent = 'OFF';
+      kv.appendChild(tog);
+      row.appendChild(kv);
+    }
+    if (fMap && typeof fMap === 'object') {
+      Object.keys(fMap).forEach(function (k) {
+        var el = /** @type {HTMLElement} */ (document.querySelector('[data-feat="' + k + '"]'));
+        if (el) setOn(el, !!fMap[k]);
+      });
+    }
+  }
+
+  function refresh() {
+    var ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = ctl ? setTimeout(function () { ctl && ctl.abort(); }, 4000) : null;
+
+    fetch(HUB + '/status', {
+      signal: ctl ? ctl.signal : undefined,
+      credentials: 'same-origin',
+      headers: { accept: 'application/json' },
+    })
+      .then(function (r) {
+        if (timer) clearTimeout(timer);
+        var ct = r.headers.get('content-type') || '';
+        if (ct.indexOf('json') === -1) throw new Error('no JSON at /status (static host)');
+        if (r.status === 401) { needKey('A session is required to read this panel.'); return null; }
+        if (r.status === 403) {
+          authState = 'forbidden';
+          needKey('Your session is not the admin role. Sign in as admin.');
+          return null;
+        }
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        return r.json();
+      })
+      .then(function (d) {
+        if (!d) return;
+        authState = 'ok';
+        var box = $('akeybox');
+        if (box) box.hidden = true;
+        fillStatus(d || {});
+      })
+      .catch(function (e) {
+        if (timer) clearTimeout(timer);
+        var mode = $('a-mode');
+        if (!mode || !mode.textContent.match(/static/)) {
+          hasHub = false;
+          var health = $('a-health');
+          if (health) { health.className = 'pill warn'; health.innerHTML = '<span class="dot off"></span>no hub'; }
+          if (mode) { mode.className = 'pill warn'; mode.textContent = 'static preview'; }
+          log('no hub at ' + HUB + '/status — panel shows shape only');
+        }
+        seedFeatures(null);
+      })
+      .then(function () { setText('s-up-time', uptime()); });
+  }
+
+  /* ── toggles ───────────────────────────────────────────────────── */
+  function wireToggles() {
+    document.querySelectorAll('[data-feat]').forEach(function (node) {
+      var el = /** @type {HTMLElement} */ (node);
+      el.addEventListener('click', function () {
+        var on = el.textContent !== 'ON';
+        setOn(el, on);
+        /** @type {Record<string, boolean>} */
+        var body = {};
+        var feat = el.getAttribute('data-feat') || '';
+        body[feat] = on;
+        if (!hasHub) { log('feature ' + feat + ' -> ' + (on ? 'on' : 'off') + ' (local only)'); return; }
+        fetch(HUB + '/features', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify(body)
+        }).then(function (r) {
+          if (r.status === 401 || r.status === 403) {
+            setOn(el, !on);
+            log('feature ' + feat + ' refused (HTTP ' + r.status + '): an admin session is needed');
+            return;
+          }
+          log('feature ' + feat + ' -> ' + (on ? 'on' : 'off'));
+        }).catch(function (e) { log('feature post failed: ' + (e instanceof Error ? e.message : String(e))); });
+      });
+    });
+  }
+
+  /* ── upstream keys ─────────────────────────────────────────────── */
+  function seedUpKeys() {
+    var counts = $('uk-total');
+    var sources = $('uk-sources');
+    var uses = $('uk-uses');
+    var env = $('uk-env');
+    var storage = $('uk-storage');
+    var ok = $('uk-ok');
+    var unverified = $('uk-unverified');
+    var dead = $('uk-dead');
+    var refused = $('uk-refused');
+    if (counts) counts.textContent = '—';
+    if (sources) sources.textContent = '—';
+    if (uses) uses.textContent = '—';
+    if (env) env.textContent = '—';
+    if (storage) storage.textContent = '—';
+    if (ok) ok.textContent = 'ok —';
+    if (unverified) unverified.textContent = 'unverified —';
+    if (dead) dead.textContent = 'dead —';
+    if (refused) refused.textContent = 'refused —';
+    var body = $('uk-body');
+    if (body) {
+      body.textContent = '';
+      var tr = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 7;
+      td.style.color = 'var(--mut)';
+      td.textContent = 'none contributed';
+      tr.appendChild(td);
+      body.appendChild(tr);
+    }
+  }
+
+  /** @param {UpKeyStats} k */
+  function fillUpKeys(k) {
+    setText('uk-total', k.total != null ? k.total : '—');
+    var by = k.bySource || {};
+    setText('uk-sources', (by['z.ai'] || 0) + ' z.ai · ' + (by.cn || 0) + ' cn');
+    setText('uk-uses', k.uses != null ? k.uses : '—');
+    setText('uk-env', k.envKey);
+    setText('uk-storage', k.storage);
+    setText('uk-ok', 'ok ' + (k.healthy || 0));
+    setText('uk-unverified', 'unverified ' + (k.unverified || 0));
+    setText('uk-dead', 'dead ' + (k.dead || 0));
+    setText('uk-refused', 'refused ' + (k.refused || 0));
+    if (Array.isArray(k.rows)) fillUpRows(k.rows);
+  }
+
+  /** @param {string} h @returns {HTMLElement} */
+  function healthPill(h) {
+    var el = document.createElement('span');
+    el.className = 'pill ' + (h === 'ok' ? 'ok' : h === 'dead' || h === 'refused' ? 'bad' : h === 'unverified' ? 'info' : '');
+    el.textContent = h || '—';
+    if (h === 'unverified') el.title = 'not yet proven: nothing has checked this token';
+    return el;
+  }
+
+  /** @param {UpKey[]} rows */
+  function fillUpRows(rows) {
+    var body = $('uk-body');
+    if (!body) return;
+    var tbody = body;
+    body.textContent = '';
+    if (!rows.length) {
+      var tr = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 7;
+      td.style.color = 'var(--mut)';
+      td.textContent = 'none contributed';
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    rows.forEach(function (k) {
+      var tr = document.createElement('tr');
+      var cells = [
+        [k.id, 'mono'],
+        [k.source, ''],
+        [k.addedBy || '—', ''],
+        [k.uses == null ? '—' : k.uses, ''],
+        [k.lastUsed ? new Date(k.lastUsed).toISOString().slice(11, 19) + ' UTC' : '—', 'mono'],
+        [healthPill(k.health), '']
+      ];
+      for (var ci = 0; ci < cells.length; ci++) {
+        var td = document.createElement('td');
+        if (cells[ci][1]) td.className = String(cells[ci][1]);
+        var c0 = cells[ci][0];
+        if (c0 instanceof Element) td.appendChild(c0);
+        else td.textContent = String(c0);
+        tr.appendChild(td);
+      }
+      var acts = document.createElement('td');
+      acts.style.whiteSpace = 'nowrap';
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.textContent = 'Revoke';
+      b.addEventListener('click', function () { revokeUpKey(k.id); });
+      acts.appendChild(b);
+      tr.appendChild(acts);
+      tbody.appendChild(tr);
+    });
+  }
+
+  /** @param {string[]} lines @param {string} kind */
+  function upSay(lines, kind) {
+    var box = $('uk-say');
+    if (!box) return;
+    box.textContent = '';
+    var color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : 'var(--mut)';
+    for (var i = 0; i < lines.length; i++) {
+      var row = document.createElement('div');
+      row.textContent = lines[i];
+      row.style.color = color;
+      box.appendChild(row);
+    }
+  }
+
+  /** @param {any} d @returns {string[]} */
+  function checksOf(d) {
+    if (!d || !Array.isArray(d.checks)) return [];
+    var out = [];
+    for (var i = 0; i < d.checks.length; i++) {
+      var x = d.checks[i];
+      if (typeof x === 'string') out.push(x);
+    }
+    return out;
+  }
+
+  /** @param {number} status @param {any} d @returns {string} */
+  function keysReason(status, d) {
+    var e = d && d.error;
+    var why = typeof e === 'string' ? e : (e && (e.message || e.type)) || '';
+    if (status === 409) {
+      return why + (d && d.id ? ' (id ' + d.id + ', health ' + d.health + ')' : '');
+    }
+    return why || ('HTTP ' + status);
+  }
+
+  function contributeUpKey() {
+    var src = select('uk-source');
+    var box = input('uk-key');
+    var source = src ? src.value : 'z.ai';
+    var key = box ? box.value.trim() : '';
+    if (!key) { upSay(['nothing to send — paste a token first'], 'bad'); return; }
+    fetch(HUB + '/upstream/keys', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: source, key: key }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); })
+      .then(function (o) {
+        var d = o.d || {};
+        if (o.s === 200 && d.ok) {
+          if (box) box.value = '';
+          upSay(['held as ' + d.id + ' for ' + d.source + ' — health: ' + d.health].concat(checksOf(d)), '');
+          log('upstream key ' + d.id + ' (' + d.source + ') held, health ' + d.health);
+          refresh();
+          return;
+        }
+        upSay([keysReason(o.s, d)].concat(checksOf(d)), 'bad');
+        log('upstream key refused (HTTP ' + o.s + '): ' + keysReason(o.s, d));
+      })
+      .catch(function (e) {
+        upSay(['no hub answered — nothing was sent (' + (e instanceof Error ? e.message : String(e)) + ')'], 'bad');
+        log('upstream key not sent: no hub answered');
+      });
+  }
+
+  /** @param {string} id */
+  function revokeUpKey(id) {
+    if (!window.confirm('Revoke upstream token ' + id + '? Any chat call spending it stops at once.')) return;
+    fetch(HUB + '/upstream/keys/revoke', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: id }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          upSay(['revoke refused: ' + keysReason(o.s, o.d || {})], 'bad');
+          log('upstream key ' + id + ' not revoked (HTTP ' + o.s + ')');
+          return;
+        }
+        upSay(['revoked ' + id + ' — the hub dropped it from memory'], 'ok');
+        log('upstream key ' + id + ' revoked');
+        refresh();
+      })
+      .catch(function (e) {
+        upSay(['revoke not sent — no hub answered (' + (e instanceof Error ? e.message : String(e)) + ')'], 'bad');
+      });
+  }
+
+  /* ── start ─────────────────────────────────────────────────────── */
+  function mount() {
+    // Seed feature chips and upstream-key placeholders before the first poll,
+    // so the panel has its shape even on a static copy.
+    seedFeatures(null);
+    seedUpKeys();
+    wireToggles();
+
+    var go = button('akeygo');
+    if (go) go.addEventListener('click', grabKey);
+    var keyIn = input('akey');
+    if (keyIn) keyIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') grabKey(); });
+
+    var clr = button('a-clear');
+    if (clr) clr.addEventListener('click', function () {
+      var box = $('alog'); if (box) box.textContent = '';
+      log('log cleared');
+    });
+
+    var reset = button('a-reset');
+    if (reset) reset.addEventListener('click', function () {
+      if (!hasHub) { log('drop partners: no hub to obey this (local only)'); return; }
+      fetch(HUB + '/admin/session/clear', { method: 'POST', credentials: 'same-origin' })
+        .then(function (r) {
+          if (r.status === 401 || r.status === 403) {
+            log('drop refused (HTTP ' + r.status + '): an admin session is needed');
+            return;
+          }
+          return r.json().then(function (d) { log('dropped ' + d.dropped + ' partner session(s)'); });
+        })
+        .catch(function (e) { log('drop failed: ' + (e instanceof Error ? e.message : String(e))); });
+    });
+
+    var addPerson = button('pp-add');
+    if (addPerson) addPerson.addEventListener('click', createPerson);
+    var nameIn = input('pp-name');
+    if (nameIn) nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') createPerson(); });
+
+    var ukForm = $('uk-form');
+    if (ukForm) ukForm.addEventListener('submit', function (e) { e.preventDefault(); contributeUpKey(); });
+    var ukAdd = button('uk-add');
+    if (ukAdd) ukAdd.addEventListener('click', contributeUpKey);
+
+    log('Settings tab ready — admin panel, polling ' + HUB + '/status every ' + STATUS_POLL_MS / 1000 + ' s.');
+    refresh();
+    setInterval(refresh, STATUS_POLL_MS);
+    setInterval(function () { setText('s-up-time', uptime()); }, 1000);
+  }
+
+  // The dashboard shell calls registerDashEnter('tab-settings', fn) when this
+  // tab is entered. The admin panel keeps polling regardless, so we mount once
+  // on first entry.
+  if (win.registerDashEnter) {
+    var settingsMounted = false;
+    win.registerDashEnter('tab-settings', function () {
+      if (!settingsMounted) {
+        settingsMounted = true;
+        mount();
+      }
+    });
+  }
+
+  try {
+    if (localStorage.getItem('glm2api.dash.tab') === 'tab-settings') mount();
+  } catch { /* private mode */ }
+})();

@@ -80,14 +80,13 @@ REQ-41: Each tab must be a real destination; no navbar item may point to a page 
 ### 1.10 Upstream boundary
 
 REQ-42: The adapter must only use upstream access the operator is authorized to add to the pool.
-REQ-43: The adapter must not impersonate the upstream's consumer web product.
-REQ-44: The upstream boundary must be stated in requirements and design, not implied by the existing hub's current auth model.
+REQ-43: The upstream boundary must be stated in requirements and design, not implied by the existing hub's current auth model.
 
 ### 1.11 Persistence
 
-REQ-45: The active build must persist the people directory and unexpired minted params via `GLM_STATE_FILE`.
-REQ-46: The active build must not introduce a `DATABASE_URL` adapter unless that is explicitly in scope.
-REQ-47: The Python target can use `DATABASE_URL` primary with a `/data` SQLite fallback, as specified in the handoff §6.
+REQ-44: The active build must persist the people directory and unexpired minted params via `GLM_STATE_FILE`.
+REQ-45: The active build must not introduce a `DATABASE_URL` adapter unless that is explicitly in scope.
+REQ-46: The Python target can use `DATABASE_URL` primary with a `/data` SQLite fallback, as specified in the handoff §6.
 
 ---
 

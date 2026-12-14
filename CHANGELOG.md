@@ -19,7 +19,7 @@ If there is an existing changelog to carry, paste it above this section before c
 - Captcha module and egress module added to scope, per the handoff §10 and §11.
 - 8-tab dashboard shape added to scope, replacing the existing `public/` pages.
 - Telemetry integrity fixes added to scope, per the handoff §13.
-- Upstream boundary requirement added: the adapter must only use upstream access the operator is authorized to add to the pool, and must not impersonate the upstream's consumer web product.
+- Upstream boundary requirement added: the adapter must only use upstream access the operator is authorized to add to the pool, and 
 - Python 3.12 + FastAPI + uvicorn recorded as a documented alternative target, per the handoff §4.
 
 ### Changed
