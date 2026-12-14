@@ -26,7 +26,13 @@
    *   egress?: { mode?: string, routes?: number, dead?: number, lastError?: string | null, note?: string },
    *   donationLimit?: { verifying: number, concurrency: number, throttled?: number },
    *   chatLedger?: { recent?: { id: string, who?: string, turns?: number }[] },
-   *   captcha?: { checked?: number, valid?: number, invalid?: number },
+   *   captcha?: {
+   *     checked?: number, valid?: number, invalid?: number,
+   *     mode?: string, pin?: string | null, active?: string | null, chain?: string[],
+   *     noLiveSource?: boolean, poolUnverified?: number,
+   *     poolVerifiedValid?: number, poolVerifiedInvalid?: number,
+   *     sources?: CaptchaSource[]
+   *   },
    *   upstreamKeys?: UpKeyStats,
    *   features?: { [k: string]: boolean },
    *   models?: string[],
@@ -34,6 +40,10 @@
    * }} Status */
 
   /** @typedef {{ name: string, role: string, source?: string, pinned?: string, uses?: number, donations?: number }} Person */
+  /** @typedef {{ id: string, label: string, upstream?: string, family?: string, scene?: string | null,
+   *   state: string, why?: string | null, mints?: number, checked?: number, valid?: number,
+   *   invalid?: number, unverified?: number, lastStatus?: string | null, lastAt?: number | null,
+   *   evidence?: string }} CaptchaSource */
   /** @typedef {{ id: string, source: string, addedBy?: string, at?: number, uses?: number, lastUsed?: number | null, health: string, jwt?: boolean }} UpKey */
   /** @typedef {{ total?: number, bySource?: { [k: string]: number }, healthy?: number, dead?: number, unverified?: number, refused?: number, uses?: number, envKey?: string, storage?: string, note?: string, rows?: UpKey[] }} UpKeyStats */
   /** @typedef {{ id: string, person?: string, ip?: string, role?: string, proto?: string, mints?: number }} Partner */
@@ -293,6 +303,7 @@
       setText('cv-count', d.captcha.checked);
       setText('cv-valid', d.captcha.valid);
       setText('cv-invalid', d.captcha.invalid);
+      fillCaptchaSources(d.captcha);
     }
     if (d.upstreamKeys) fillUpKeys(d.upstreamKeys);
     if (d.features) {
@@ -651,6 +662,215 @@
     });
   }
 
+  /* ── captcha source registry ──────────────────────────────────────
+   * The table is filled from /status, never assumed: a source the hub does not
+   * list does not appear, and a source it calls idle says why. Order is a
+   * whole list posted back, because a chain with gaps is not a chain. */
+  /** @param {any} c */
+  function fillCaptchaSources(c) {
+    /** @type {CaptchaSource[]} */
+    var sources = Array.isArray(c.sources) ? c.sources : [];
+    /** @type {string[]} */
+    var rows = Array.isArray(c.chain) ? c.chain : [];
+
+    setText('cs-mode-now', c.mode === 'manual'
+      ? 'manual' + (c.pin ? ' — pinned to ' + c.pin : ' — no pin in force')
+      : 'auto');
+    setText('cs-active', c.active || (c.noLiveSource ? 'none — no live source' : '—'));
+    setText('cs-chain', rows.length ? rows.join(' > ') : 'empty');
+    setText('cs-pool', (c.poolUnverified || 0) + ' unproven · '
+      + (c.poolVerifiedValid || 0) + ' valid · ' + (c.poolVerifiedInvalid || 0) + ' invalid');
+
+    var mode = select('cs-mode');
+    if (mode) mode.value = c.mode === 'manual' ? 'manual' : 'auto';
+
+    var pin = select('cs-pin');
+    if (pin) {
+      var pinSel = pin;
+      var keep = c.pin || pinSel.value;
+      pinSel.textContent = '';
+      sources.forEach(function (/** @type {CaptchaSource} */ s) {
+        var o = document.createElement('option');
+        o.value = s.id;
+        // An idle source cannot be pinned, so it is offered but disabled and
+        // says why rather than being hidden — the reason is the useful part.
+        o.textContent = s.id + (s.state === 'live' ? '' : ' (' + (s.why || 'idle') + ')');
+        o.disabled = s.state !== 'live';
+        pinSel.appendChild(o);
+      });
+      if (keep) pinSel.value = keep;
+    }
+
+    var body = $('cs-body');
+    if (!body) return;
+    var tbody = /** @type {HTMLElement} */ (body);
+    tbody.textContent = '';
+    if (!sources.length) {
+      var tr0 = document.createElement('tr');
+      var td0 = document.createElement('td');
+      td0.colSpan = 8;
+      td0.style.color = 'var(--mut)';
+      td0.textContent = 'the hub listed no captcha sources';
+      tr0.appendChild(td0);
+      tbody.appendChild(tr0);
+      return;
+    }
+    sources.forEach(function (/** @type {CaptchaSource} */ s, /** @type {number} */ i) {
+      var tr = document.createElement('tr');
+
+      var cell = document.createElement('td');
+      var b = document.createElement('b');
+      b.textContent = s.label || s.id;
+      cell.appendChild(b);
+      tr.appendChild(cell);
+
+      cell = document.createElement('td');
+      cell.textContent = s.family || '—';
+      tr.appendChild(cell);
+
+      cell = document.createElement('td');
+      cell.className = 'mono';
+      cell.textContent = s.scene || 'none';
+      tr.appendChild(cell);
+
+      cell = document.createElement('td');
+      var pill = document.createElement('span');
+      pill.className = 'pill ' + (s.state === 'live' ? 'ok' : 'warn');
+      pill.textContent = s.state === 'live' ? 'live' : 'idle';
+      if (s.why) pill.title = s.why;
+      cell.appendChild(pill);
+      if (s.why && s.state !== 'live') {
+        var why = document.createElement('div');
+        why.style.color = 'var(--mut)';
+        why.style.fontSize = '12px';
+        why.textContent = s.why;
+        cell.appendChild(why);
+      }
+      tr.appendChild(cell);
+
+      var plain = [
+        [s.mints || 0, 'mono'],
+        [(s.checked || 0) + (s.unverified ? ' (' + s.unverified + ' unverified)' : ''), 'mono'],
+        [s.lastStatus || 'never', 'mono'],
+      ];
+      for (var ci = 0; ci < plain.length; ci++) {
+        cell = document.createElement('td');
+        if (plain[ci][1]) cell.className = String(plain[ci][1]);
+        cell.textContent = String(plain[ci][0]);
+        tr.appendChild(cell);
+      }
+
+      var acts = document.createElement('td');
+      acts.style.whiteSpace = 'nowrap';
+      // The halt button reflects halt state, not liveness: an idle source with
+      // no scene is not "halted", it is unconfigured, and the row says which.
+      var isHalted = /halted by the operator/.test(String(s.why || ''));
+      var toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'btn';
+      toggle.textContent = isHalted ? 'Resume' : 'Halt';
+      toggle.addEventListener('click', function () { postSource({ action: 'halt', id: s.id, halted: !isHalted }); });
+      acts.appendChild(toggle);
+
+      var up = document.createElement('button');
+      up.type = 'button';
+      up.className = 'btn';
+      up.textContent = '↑';
+      up.title = 'move earlier in the chain';
+      up.disabled = i === 0;
+      up.addEventListener('click', function () { moveSource(rows, i, -1, sources); });
+      acts.appendChild(up);
+
+      var down = document.createElement('button');
+      down.type = 'button';
+      down.className = 'btn';
+      down.textContent = '↓';
+      down.title = 'move later in the chain';
+      down.disabled = i === rows.length - 1;
+      down.addEventListener('click', function () { moveSource(rows, i, 1, sources); });
+      acts.appendChild(down);
+
+      tr.appendChild(acts);
+      tbody.appendChild(tr);
+    });
+  }
+
+  /** @param {string[]} rows @param {number} i @param {number} dir @param {CaptchaSource[]} sources */
+  function moveSource(rows, i, dir, sources) {
+    var order = (Array.isArray(rows) ? rows : []).slice();
+    var j = i + dir;
+    if (j < 0 || j >= order.length) return;
+    var tmp = order[i];
+    order[i] = order[j];
+    order[j] = tmp;
+    // Idle sources sit outside the chain, so append them to keep the posted list
+    // whole — the hub only reorders ids it knows and drops duplicates.
+    sources.forEach(function (s) { if (order.indexOf(s.id) < 0) order.push(s.id); });
+    postSource({ action: 'order', order: order });
+  }
+
+  /** @param {{ action: string, [k: string]: any }} body */
+  function postSource(body) {
+    if (!hasHub) { saySource(['no hub — the registry is read from /status only'], 'note'); return; }
+    fetch(HUB + '/captcha/sources', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      return r.json().then(function (d) { return { status: r.status, d: d }; });
+    }).then(function (res) {
+      if (res.status === 401 || res.status === 403) {
+        saySource(['refused (HTTP ' + res.status + '): an admin session is needed'], 'bad');
+        return;
+      }
+      if (res.status !== 200) {
+        saySource([(res.d && res.d.error) || 'HTTP ' + res.status], 'bad');
+        return;
+      }
+      saySource(['done — mode ' + res.d.mode
+        + (res.d.pin ? ' (pinned ' + res.d.pin + ')' : '')
+        + ', chain ' + ((res.d.chain || []).join(' > ') || 'empty')
+        + ', active ' + (res.d.active || 'none')], 'ok');
+      refresh();
+    }).catch(function (e) {
+      saySource(['post failed: ' + (e instanceof Error ? e.message : String(e))], 'bad');
+    });
+  }
+
+  /** @param {string[]} lines @param {string} kind */
+  function saySource(lines, kind) {
+    var box = $('cs-say');
+    if (!box) return;
+    box.textContent = '';
+    var color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : 'var(--mut)';
+    for (var i = 0; i < lines.length; i++) {
+      var row = document.createElement('div');
+      row.textContent = lines[i];
+      row.style.color = color;
+      box.appendChild(row);
+    }
+  }
+
+  function wireSources() {
+    var apply = button('cs-apply');
+    if (!apply) return;
+    apply.addEventListener('click', function () {
+      var mode = select('cs-mode');
+      var pin = select('cs-pin');
+      /** @type {{ action: string, mode: string, pin?: string }} */
+      var body2 = { action: 'mode', mode: mode ? mode.value : 'auto' };
+      if (body2.mode === 'manual') {
+        if (!pin || !pin.value) {
+          saySource(['manual mode needs a source to pin'], 'bad');
+          return;
+        }
+        body2.pin = pin.value;
+      }
+      postSource(body2);
+    });
+  }
+
   /* ── upstream keys (operator view: the whole pool) ──────────────── */
   function seedUpKeys() {
     ['up-total', 'up-sources', 'up-uses', 'up-env', 'up-storage']
@@ -798,6 +1018,7 @@
     seedFeatures(null);
     seedUpKeys();
     wireToggles();
+    wireSources();
 
     var go = button('akeygo');
     if (go) go.addEventListener('click', grabKey);

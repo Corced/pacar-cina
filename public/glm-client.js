@@ -42,7 +42,7 @@
    *   version: string,
    *   uuid: () => string,
    *   mintCaptcha: (scene: Scene) => Promise<any>,
-   *   mintCaptchaSerialized: () => Promise<string>,
+   *   mintCaptchaSerialized: (sceneOverride?: string) => Promise<string>,
    *   mintCaptchaIn: (host: HTMLElement) => Promise<string>,
    *   GLMError: (message: string, code?: number) => Error & { code?: number }
    * }} GlmClient */
@@ -236,9 +236,22 @@
 
   /* ---- public surface (what the minter page calls) ---- */
 
-  /** @returns {Promise<string>} */
-  function mintCaptchaSerialized() {
+  /** @param {string} [sceneOverride] @returns {Promise<string>} */
+  function mintCaptchaSerialized(sceneOverride) {
     return loadConfig().then(function (scene) {
+      // A job may name the scene the hub's chain chose. Only the scene changes:
+      // prefix, region, sdkUrl and appkey belong to the same Aliyun account, so
+      // honouring the scene keeps the widget the hub will verify against.
+      if (scene && sceneOverride && sceneOverride !== scene.scene) {
+        scene = {
+          scene: String(sceneOverride),
+          prefix: scene.prefix,
+          region: scene.region,
+          lang: scene.lang,
+          sdkUrl: scene.sdkUrl,
+          from: 'job',
+        };
+      }
       if (scene && scene.scene && scene.prefix) {
         return mintCaptcha(scene).then(function (param) {
           return JSON.stringify(param);

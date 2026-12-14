@@ -988,26 +988,30 @@
 
     <div class="card">
       <h2>Captcha sources</h2>
-      <div class="tbl-scroll" style="overflow-x:auto">
+      <p class="note" style="margin-top:0;margin-bottom:8px">A source is one Aliyun widget scene on the account above. <b>Live</b> means the operator has not halted it <i>and</i> it has a scene — an unconfigured source is listed as idle, never counted as usable. The chain is tried first-to-last; a manual pin overrides it and stays pinned.</p>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Mode</span><span class="v mono" id="cs-mode-now">—</span>
+        <span class="k">Active source</span><span class="v mono" id="cs-active">—</span>
+        <span class="k">Chain</span><span class="v mono" id="cs-chain">—</span>
+        <span class="k">Pool</span><span class="v mono" id="cs-pool">—</span>
+      </div>
+      <div class="row" style="margin-top:10px;flex-wrap:wrap;gap:8px">
+        <span class="k">Mode</span>
+        <select id="cs-mode" aria-label="captcha chain mode">
+          <option value="auto">auto — first live source</option>
+          <option value="manual">manual — pin one</option>
+        </select>
+        <select id="cs-pin" aria-label="pinned captcha source"></select>
+        <button class="btn" id="cs-apply" type="button">Apply</button>
+      </div>
+      <div class="uk-say" id="cs-say" role="status" aria-live="polite" style="margin-top:8px"></div>
+      <div class="tbl-scroll" style="margin-top:10px;overflow-x:auto">
         <table class="tbl">
-          <thead><tr><th>Upstream</th><th>Captcha</th><th>Evidence</th><th>Watch</th></tr></thead>
-          <tbody>
-            <tr>
-              <td><b>chatglm.cn</b></td>
-              <td>Aliyun</td>
-              <td>The recorded minter drives the Aliyun widget for this family; the same vendor and flow appear in all three reference projects.</td>
-              <td><span class="tag ok">assume yes</span></td>
-            </tr>
-            <tr>
-              <td><b>chat.z.ai</b></td>
-              <td><span class="tag warn">unconfirmed</span></td>
-              <td>The recorded client mints a guest token over a signed POST with no captcha step in the code path — but absence in what was read is not proof there is none.</td>
-              <td><span class="tag warn">watch each run</span></td>
-            </tr>
-          </tbody>
+          <thead><tr><th>Upstream</th><th>Family</th><th>Scene</th><th>State</th><th>Mints</th><th>Checked</th><th>Last</th><th>Order</th></tr></thead>
+          <tbody id="cs-body"><tr><td colspan="8" style="color:var(--mut)">no hub — source list comes from /status</td></tr></tbody>
         </table>
       </div>
-      <p class="note" style="margin-top:8px">Both sources are wanted. "Watch" means: re-check on every run whether the far end presents a challenge, and if one appears, drive it as its own scene rather than assuming the chatglm.cn scene covers it.</p>
+      <p class="note" style="margin-top:8px">Order and halt are memory-only: a restart returns to the declared chain. Existence is not validity — a minted param only becomes <b>valid</b> once Aliyun itself says so.</p>
     </div>
 
     <div class="card">

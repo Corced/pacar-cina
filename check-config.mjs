@@ -259,9 +259,174 @@ try {
       check('and the first still completes once it has its answer',
         firstStatus === 422, 'HTTP ' + firstStatus);
     });
+    /* ── B0b. the source registry: live is not "not halted" ──────────────────
+     * REQ-30 with teeth. One hub has both scenes configured, so both sources are
+     * live and halting one must visibly move the chain; another has z.ai
+     * unconfigured, so it must be listed idle instead of quietly counted. */
+    await withHub(PORT_A, {
+      ...KEYS,
+      GLM_CAPTCHA_VERIFY_URL: 'http://127.0.0.1:' + ALIYUN_PORT + '/verify',
+      GLM_CAPTCHA_ZAI_SCENE: 'zai-scene-1',
+    }, async (base) => {
+      const admin = await signIn(base, 'admin', 'c-admin');
+      const status = await getJson(base, '/status', admin.cookie);
+      const cap = (status.body && status.body.captcha) || {};
+      const sources = Array.isArray(cap.sources) ? cap.sources : [];
+      const byId = Object.fromEntries(sources.map((s) => [s.id, s]));
+
+      check('the registry lists a source per widget scene', sources.length === 2,
+        sources.map((s) => s.id).join(','));
+      check('a configured source is live', byId['aliyun-cn'] && byId['aliyun-cn'].state === 'live',
+        JSON.stringify(byId['aliyun-cn'] && byId['aliyun-cn'].state));
+      check('the chain is the live sources in declared order',
+        JSON.stringify(cap.chain) === JSON.stringify(['aliyun-cn', 'aliyun-zai']),
+        JSON.stringify(cap.chain));
+      check('auto mode answers from the first live source', cap.active === 'aliyun-cn',
+        String(cap.active));
+      check('mode is published, not implied', cap.mode === 'auto', String(cap.mode));
+
+      /** @param {any} body @param {string} [cookie] */
+      const post = async (body, cookie) => {
+        const r = await fetch(base + '/captcha/sources', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+          body: JSON.stringify(body),
+        });
+        return { status: r.status, body: await r.json().catch(() => null) };
+      };
+
+      // A write that changes every browser's mint needs a session, and an admin one.
+      const anon = await post({ action: 'halt', id: 'aliyun-cn', halted: true });
+      check('changing the registry needs a session (401)', anon.status === 401, 'HTTP ' + anon.status);
+      const partner = await signIn(base, 'partner', 'c-partner');
+      const notAdmin = await post({ action: 'halt', id: 'aliyun-cn', halted: true }, partner.cookie);
+      check('and an admin role, not merely any session (403)', notAdmin.status === 403, 'HTTP ' + notAdmin.status);
+      check('an unknown source is a 404, not a silent no-op',
+        (await post({ action: 'halt', id: 'nope' }, admin.cookie)).status === 404);
+      check('an unknown action is a 400',
+        (await post({ action: 'explode' }, admin.cookie)).status === 400);
+
+      const halted = await post({ action: 'halt', id: 'aliyun-cn', halted: true }, admin.cookie);
+      check('halting a source takes it out of the chain',
+        halted.status === 200
+          && JSON.stringify(halted.body.chain) === JSON.stringify(['aliyun-zai'])
+          && halted.body.active === 'aliyun-zai',
+        JSON.stringify(halted.body));
+
+      const afterHalt = await getJson(base, '/status', admin.cookie);
+      const cap2 = (afterHalt.body && afterHalt.body.captcha) || {};
+      const cn2 = (cap2.sources || []).find((s) => s.id === 'aliyun-cn') || {};
+      check('/status calls the halted source idle and says why',
+        cn2.state === 'idle' && /halted by the operator/.test(String(cn2.why)),
+        JSON.stringify({ state: cn2.state, why: cn2.why }));
+
+      // Manual mode: pinning an idle source is refused rather than accepted and
+      // then ignored — the panel must not claim a pin that is not in force.
+      const idlePin = await post({ action: 'mode', mode: 'manual', pin: 'aliyun-cn' }, admin.cookie);
+      check('pinning a halted source is refused (409)', idlePin.status === 409, 'HTTP ' + idlePin.status);
+
+      const pinned = await post({ action: 'mode', mode: 'manual', pin: 'aliyun-zai' }, admin.cookie);
+      check('a live pin is accepted and reported',
+        pinned.status === 200 && pinned.body.mode === 'manual' && pinned.body.pin === 'aliyun-zai',
+        JSON.stringify(pinned.body));
+
+      // The chain is untouched by a pin: manual mode picks a source, it does not
+      // rewrite the priority the operator set.
+      check('pinning does not rewrite the chain',
+        JSON.stringify((pinned.body && pinned.body.order) || []) === JSON.stringify(['aliyun-cn', 'aliyun-zai']),
+        JSON.stringify(pinned.body && pinned.body.order));
+
+      const resumed = await post({ action: 'halt', id: 'aliyun-cn', halted: false }, admin.cookie);
+      check('resuming a source puts it back, but the pin still answers',
+        resumed.status === 200 && resumed.body.active === 'aliyun-zai'
+          && resumed.body.chain.indexOf('aliyun-cn') === 0,
+        JSON.stringify(resumed.body));
+
+      const reordered = await post({ action: 'order', order: ['aliyun-zai', 'aliyun-cn'] }, admin.cookie);
+      check('the chain order is the operator\'s, first tried first',
+        JSON.stringify(reordered.body && reordered.body.order) === JSON.stringify(['aliyun-zai', 'aliyun-cn']),
+        JSON.stringify(reordered.body && reordered.body.order));
+
+      const backToAuto = await post({ action: 'mode', mode: 'auto' }, admin.cookie);
+      check('auto mode clears the pin and answers from the new head',
+        backToAuto.body && backToAuto.body.mode === 'auto' && backToAuto.body.pin === null
+          && backToAuto.body.active === 'aliyun-zai',
+        JSON.stringify(backToAuto.body));
+
+      // A reorder with an unknown id and a duplicate keeps the list whole: the
+      // chain may not lose a source because a caller sent a sloppy list.
+      const sloppy = await post({ action: 'order', order: ['nope', 'aliyun-cn', 'aliyun-cn'] }, admin.cookie);
+      check('a sloppy order keeps every known source exactly once',
+        JSON.stringify(sloppy.body && sloppy.body.order) === JSON.stringify(['aliyun-cn', 'aliyun-zai']),
+        JSON.stringify(sloppy.body && sloppy.body.order));
+
+      // Only Aliyun decides (REQ-33): the exchange records the source that
+      // answered, and a valid answer is only whatever the far end said.
+      const solved = 'SOLVED' + 'z'.repeat(40);
+      const ex = await fetch(base + '/captcha/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: admin.cookie },
+        // The bare param: the route exchanges what it is given, and the stand-in
+        // Aliyun answers code 100 only for a `data=` that starts with SOLVED.
+        body: JSON.stringify({ param: solved }),
+      });
+      const exBody = await ex.json().catch(() => null);
+      check('an exchange names the source that answered',
+        ex.status === 200 && exBody && exBody.source === 'aliyun-cn',
+        'HTTP ' + ex.status + ' ' + JSON.stringify(exBody));
+      check('and the verdict is the far end\'s, not the hub\'s',
+        exBody && exBody.status === 'valid', JSON.stringify(exBody && exBody.status));
+
+      const afterEx = await getJson(base, '/status', admin.cookie);
+      const cn3 = (((afterEx.body || {}).captcha || {}).sources || []).find((s) => s.id === 'aliyun-cn') || {};
+      check('the per-source counters move with the exchange',
+        cn3.valid === 1 && cn3.checked === 1, JSON.stringify(cn3));
+      check('the registry counts minted params as unproven, not valid',
+        cn3.mints === 0, 'mints=' + String(cn3.mints));
+    });
+
+    /* With no z.ai scene there is one live source, and the second is idle for a
+     * reason the panel can repeat, rather than being dropped from the list. */
+    await withHub(PORT_A, KEYS, async (base) => {
+      const admin = await signIn(base, 'admin', 'c-admin');
+      const st = await getJson(base, '/status', admin.cookie);
+      const cap = (st.body && st.body.captcha) || {};
+      const zai = (cap.sources || []).find((s) => s.id === 'aliyun-zai') || {};
+      check('an unconfigured source is listed but not live',
+        zai.state === 'idle' && /no scene configured/.test(String(zai.why)),
+        JSON.stringify({ state: zai.state, why: zai.why }));
+      check('and it is not in the chain', JSON.stringify(cap.chain) === JSON.stringify(['aliyun-cn']),
+        JSON.stringify(cap.chain));
+
+      // Halt the only live source: nothing can be verified, and the hub must say
+      // so instead of asking browsers for widgets it cannot check.
+      const r = await fetch(base + '/captcha/sources', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: admin.cookie },
+        body: JSON.stringify({ action: 'halt', id: 'aliyun-cn', halted: true }),
+      });
+      await r.text();
+      const dead = await getJson(base, '/status', admin.cookie);
+      const cap2 = (dead.body && dead.body.captcha) || {};
+      check('with every source idle the hub reports no live source',
+        cap2.noLiveSource === true && cap2.active === null && (cap2.chain || []).length === 0,
+        JSON.stringify({ noLiveSource: cap2.noLiveSource, active: cap2.active, chain: cap2.chain }));
+
+      // An exchange with no live source is unverified, never invented.
+      const ex = await fetch(base + '/captcha/verify', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie: admin.cookie },
+        body: JSON.stringify({ param: JSON.stringify({ captchaVerifyParam: 'SOLVED' + 'q'.repeat(40) }) }),
+      });
+      const exBody = await ex.json().catch(() => null);
+      check('no live source means "unverified", not a guess',
+        ex.status === 200 && exBody && exBody.status === 'unverified',
+        'HTTP ' + ex.status + ' ' + JSON.stringify(exBody && exBody.status));
+    });
   } finally {
     aliyun.close();
   }
+
 
   /* ── A. nothing configured: the captured defaults must survive ────────── */
   await withHub(PORT_A, KEYS, async (base) => {

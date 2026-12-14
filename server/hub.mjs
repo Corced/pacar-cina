@@ -105,6 +105,40 @@ const CONFIG = {
   },
 };
 
+/* ── the captcha source registry (REQ-29…33a) ──────────────────────────────
+ * A source is one widget scene: Aliyun issues a scene per widget on the same
+ * account, so the verify URL, appkey and prefix are the account's and the
+ * scene is the source's own value. The list is declared here rather than
+ * discovered, because what an upstream challenges you with is not something
+ * this hub can probe without impersonating a consumer.
+ *
+ * z.ai has no scene by default: the recorded client mints a guest token with no
+ * captcha step in its code path, and "not seen in the code" is not proof there
+ * is none. So it is registered with an empty scene, which makes it idle under
+ * REQ-30 instead of quietly claiming to be usable. An operator who observes a
+ * challenge there sets GLM_CAPTCHA_ZAI_SCENE to what the widget reports. */
+const CAPTCHA_SOURCES = [
+  {
+    id: 'aliyun-cn',
+    upstream: 'cn',
+    label: 'chatglm.cn',
+    family: 'Aliyun',
+    scene: CONFIG.captcha.scene,
+    evidence: 'The recorded minter drives the Aliyun widget for this family; the same '
+      + 'vendor and flow appear in all three reference projects.',
+  },
+  {
+    id: 'aliyun-zai',
+    upstream: 'z.ai',
+    label: 'chat.z.ai',
+    family: 'Aliyun (unconfirmed)',
+    scene: String(process.env.GLM_CAPTCHA_ZAI_SCENE || '').trim(),
+    evidence: 'The recorded client mints a guest token over a signed POST with no captcha '
+      + 'step in the code path — but absence in what was read is not proof there is none. '
+      + 'Set GLM_CAPTCHA_ZAI_SCENE to the scene id if a challenge appears.',
+  },
+];
+
 /* The session signing key. Ephemeral unless pinned, so a restart invalidates
  * every session — which is the safe default when there is no key store. */
 const SECRET = process.env.SESSION_SECRET
@@ -511,6 +545,18 @@ const state = {
   people: new Map(),            // person name -> {name, role, key, at, uses}
   chat: { requests: 0, ok: 0, failed: 0, throttled: 0, poolSpent: 0, lastModel: null, lastStatus: null, lastAt: null },
   captchaChecks: [],          // every Aliyun exchange attempted, with its outcome
+  /* The registry's operator state: which sources are halted, the order the chain
+   * tries them in, and whether the chain is automatic or pinned. Memory-only,
+   * like the feature toggles beside it — a restart returns to the declared
+   * order and "nothing halted" rather than to a setting nobody can see. */
+  captchaRegistry: {
+    mode: 'auto',                              // 'auto' | 'manual'
+    pin: null,                                 // source id, manual mode only
+    order: CAPTCHA_SOURCES.map((s) => s.id),
+    halted: new Set(),                         // source ids the operator stopped
+    mints: new Map(),                          // source id -> params minted
+    checks: new Map(),                         // source id -> {checked, valid, invalid, unverified, lastAt, lastStatus}
+  },
   features: {
     // Defaults applied to every chat request; a model suffix can turn one on
     // for a single call. There is deliberately no persist_history here: the
@@ -831,7 +877,8 @@ function loadState() {
       person: t.person || null,
       param: t.param,
       size: Number(t.size) || t.param.length,
-      source: t.source || 'mint',
+      source: t.source || 'unknown',
+      verified: t.verified === 'valid' || t.verified === 'invalid' ? t.verified : null,
     });
   }
   state.expired += expiredOnLoad;
@@ -879,7 +926,10 @@ function saveState() {
     .filter((t) => !t.expiresAt || t.expiresAt > now)
     .map((t) => ({
       id: t.id, at: t.at, expiresAt: t.expiresAt, partnerId: t.partnerId || null,
-      person: t.person || null, param: t.param, size: t.size, source: t.source || 'mint',
+      person: t.person || null, param: t.param, size: t.size, source: t.source || 'unknown',
+      // A proven entry keeps its verdict across a restart; absence (null) is
+      // "never exchanged", which is not the same as "unproven but expired".
+      verified: t.verified || null,
     }));
   const tmp = STATE_FILE + '.tmp';
   try {
@@ -1126,6 +1176,120 @@ async function verifyCaptchaParam(param, sceneId) {
   return out;
 }
 
+/* ── the source registry: what "live" means, and which source answers ──────
+ * REQ-30 is the rule with teeth: live is NOT "not halted". A source whose scene
+ * is empty (or whose account-wide settings are missing) is idle — it can be
+ * listed, it just cannot be used, and the hub says so instead of sending a
+ * widget that Aliyun would reject. Only a live source enters the chain. */
+function captchaSourceById(id) {
+  return CAPTCHA_SOURCES.find((s) => s.id === id) || null;
+}
+
+function sourceProblem(src) {
+  if (!src) return 'no such source';
+  // Halt lives in one place — the operator's set — so the declared list cannot
+  // drift out of step with what /status reports.
+  if (state.captchaRegistry.halted.has(src.id)) return 'halted by the operator';
+  if (!src.scene) {
+    return 'no scene configured for this source (set GLM_CAPTCHA_ZAI_SCENE or the matching variable)';
+  }
+  if (!CONFIG.captcha.appkey || !CAPTCHA_API) return 'the Aliyun account settings are incomplete';
+  return '';
+}
+
+function sourceLive(src) {
+  return sourceProblem(src) === '';
+}
+
+/* The chain in priority order, live sources only: the order is the operator's,
+ * and the halted or unconfigured ones drop out rather than being skipped late. */
+function captchaChain() {
+  const reg = state.captchaRegistry;
+  const ordered = reg.order
+    .map((id) => captchaSourceById(id))
+    .filter(Boolean);
+  // A source declared after the order was built still belongs in the chain.
+  for (const s of CAPTCHA_SOURCES) if (reg.order.indexOf(s.id) < 0) ordered.push(s);
+  return ordered.filter(sourceLive);
+}
+
+/* Which source answers the next exchange. Manual mode pins one and stays pinned
+ * even if the chain has others — an operator debugging a scene needs the answer
+ * to come from what they chose. A pin that has since gone idle falls back to
+ * the chain, and the fallback is reported, not hidden. */
+function activeCaptchaSource() {
+  const reg = state.captchaRegistry;
+  if (reg.mode === 'manual' && reg.pin) {
+    const pinned = captchaSourceById(reg.pin);
+    if (sourceLive(pinned)) return { src: pinned, why: 'manual mode: pinned to ' + pinned.id };
+    return {
+      src: captchaChain()[0] || null,
+      why: 'manual mode pinned ' + reg.pin + ' but it is not live (' + sourceProblem(pinned)
+        + '), so the chain answered',
+    };
+  }
+  const first = captchaChain()[0] || null;
+  return { src: first, why: first ? 'auto mode: first live source is ' + first.id : 'no live source' };
+}
+
+/* One exchange, through the chain. Without an explicit scene the chain picks
+ * the source; with one, an admin is probing a specific widget and that scene is
+ * attributed to whichever source declares it. Whatever Aliyun answers is what
+ * is recorded — this function invents nothing. */
+async function exchangeCaptcha(param, sceneOverride) {
+  const explicit = String(sceneOverride || '').trim();
+  const chosen = explicit
+    ? (CAPTCHA_SOURCES.find((s) => s.scene === explicit) || null)
+    : activeCaptchaSource().src;
+  const why = explicit ? 'explicit scene ' + explicit : activeCaptchaSource().why;
+
+  if (!chosen && !explicit) {
+    return {
+      status: 'unverified',
+      detail: 'no live captcha source: ' + why,
+      checkedAt: Date.now(),
+      scene: CONFIG.captcha.scene,
+      source: null,
+    };
+  }
+  const answer = await verifyCaptchaParam(param, explicit || chosen.scene);
+  answer.source = chosen ? chosen.id : null;
+  if (chosen) {
+    const stat = state.captchaRegistry.checks.get(chosen.id)
+      || { checked: 0, valid: 0, invalid: 0, unverified: 0 };
+    stat.checked++;
+    if (answer.status === 'valid') stat.valid++;
+    else if (answer.status === 'invalid') stat.invalid++;
+    else stat.unverified++;
+    stat.lastAt = answer.checkedAt;
+    stat.lastStatus = answer.status;
+    state.captchaRegistry.checks.set(chosen.id, stat);
+  }
+  // A pool entry that just earned a verdict says so; "exists" and "proven" stay
+  // two different claims (REQ-31).
+  markPoolEntryVerified(param, answer.status);
+  return answer;
+}
+
+/* A pool entry is a param that exists; it is not a param proven good. REQ-31 is
+ * that distinction: minting records presence, and only an exchange records
+ * validity. The verify route calls this so a proven entry says so, and an entry
+ * nobody proved keeps saying "not exchanged". */
+function markPoolEntryVerified(param, status) {
+  if (!param || (status !== 'valid' && status !== 'invalid')) return 0;
+  let marked = 0;
+  for (const t of state.tokens) {
+    if (t.param === param && t.verified !== status) {
+      t.verified = status;
+      t.verifiedAt = Date.now();
+      marked++;
+    }
+  }
+  if (marked) scheduleSaveState();
+  return marked;
+}
+
+
 /* A donated value may be the captchaVerifyParam the minter page returns
  * (wrapped in JSON) or a bare device token. Only the former can be exchanged
  * with Aliyun, so the shape is checked before anything is claimed. */
@@ -1157,7 +1321,7 @@ async function verifyDonation(donation, value) {
   }
   let answer;
   try {
-    answer = await verifyCaptchaParam(param);
+    answer = await exchangeCaptcha(param);
   } catch (e) {
     donation.status = 'unverified';
     donation.detail = 'verify threw: ' + (e && e.message);
@@ -1296,7 +1460,43 @@ function statusPayload(req) {
       checked: state.captchaChecks.length,
       valid: state.captchaChecks.filter((c) => c.status === 'valid').length,
       invalid: state.captchaChecks.filter((c) => c.status === 'invalid').length,
-      note: 'a minted param can be exchanged with Aliyun via POST /captcha/verify; nothing is invented',
+      sources: state.captchaRegistry.order
+        .map((id) => captchaSourceById(id))
+        .filter(Boolean)
+        .map((s) => {
+          const stat = state.captchaRegistry.checks.get(s.id)
+            || { checked: 0, valid: 0, invalid: 0, unverified: 0 };
+          return {
+            id: s.id,
+            label: s.label,
+            upstream: s.upstream,
+            family: s.family,
+            scene: s.scene || null,
+            // REQ-30 in one field: 'live' means not halted AND configured. A
+            // source with no scene is 'idle', and `why` says which rule bit.
+            state: sourceLive(s) ? 'live' : 'idle',
+            why: sourceProblem(s) || null,
+            mints: state.captchaRegistry.mints.get(s.id) || 0,
+            checked: stat.checked,
+            valid: stat.valid,
+            invalid: stat.invalid,
+            unverified: stat.unverified,
+            lastStatus: stat.lastStatus || null,
+            lastAt: stat.lastAt || null,
+            evidence: s.evidence,
+          };
+        }),
+      mode: state.captchaRegistry.mode,
+      pin: state.captchaRegistry.pin,
+      active: (activeCaptchaSource().src || {}).id || null,
+      chain: captchaChain().map((s) => s.id),
+      // Presence vs validity (REQ-31): the pool counts both, separately.
+      poolUnverified: state.tokens.filter((t) => !t.verified).length,
+      poolVerifiedValid: state.tokens.filter((t) => t.verified === 'valid').length,
+      poolVerifiedInvalid: state.tokens.filter((t) => t.verified === 'invalid').length,
+      noLiveSource: captchaChain().length === 0,
+      note: 'a minted param can be exchanged with Aliyun via POST /captcha/verify; nothing is invented. '
+        + 'A param in the pool "exists"; only an exchange makes it "valid" — the hub counts those separately.',
     },
 
     minter: {
@@ -1608,6 +1808,10 @@ function pickPartner() {
 function dispatchJob() {
   const p = pickPartner();
   if (!p) return false;
+  // A chain with no live source means nothing can be verified, so asking a
+  // browser for a widget it cannot legitimately solve would only fill the pool
+  // with params that are dead on arrival. Stop asking and let /status say why.
+  if (!captchaChain().length) return false;
   // Pool full: stop asking. Count in-flight work too, or the last few jobs
   // all land at once and the pool overshoots its target.
   if (state.tokens.length + state.inflight >= TARGET) return false;
@@ -1616,6 +1820,9 @@ function dispatchJob() {
   p.state = 'busy';
   p.lastAsked = Date.now();
   state.inflight++;
+  // The job names the source it was asked for, so the returned param is
+  // attributed to the scene that produced it instead of a generic "mint".
+  const src = activeCaptchaSource().src;
 
   const timer = setTimeout(() => {
     state.jobs.delete(id);
@@ -1625,8 +1832,16 @@ function dispatchJob() {
     log('job ' + id + ' timed out on partner ' + p.id);
   }, JOB_TIMEOUT_MS);
 
-  state.jobs.set(id, { id, partnerId: p.id, sentAt: Date.now(), timer });
-  p.socket.sendJson({ type: 'job', id, payload: { mint: true } });
+  state.jobs.set(id, { id, partnerId: p.id, sentAt: Date.now(), timer, sourceId: src ? src.id : null });
+  // The job carries the scene the chain chose, so the page drives exactly the
+  // widget the hub will verify against. Without it a page that cached /config
+  // before a reorder would keep minting the old scene, and halting a source
+  // would not stop mints from it.
+  p.socket.sendJson({
+    type: 'job',
+    id,
+    payload: { mint: true, source: src ? src.id : null, scene: src ? src.scene : null },
+  });
   return true;
 }
 
@@ -1656,8 +1871,16 @@ function finishJob(id, partner, outcome, detail) {
       person: partner ? partner.person : null,
       param,
       size: param.length,
-      source: 'mint',
+      // The source is the one the hub asked for, so the pool can say which
+      // widget produced an entry. Absent (a hand-written param or an old client
+      // that ignored the job field) is recorded as unknown, not guessed.
+      source: (job && job.sourceId) || 'unknown',
+      // Presence, not validity (REQ-31): nothing has exchanged this param yet.
+      verified: null,
     });
+    const mintedFor = state.captchaRegistry.mints;
+    const key = (job && job.sourceId) || 'unknown';
+    mintedFor.set(key, (mintedFor.get(key) || 0) + 1);
     // Debounce pool writes so a burst of mints doesn't rewrite the file on every frame.
     scheduleSaveState();
     // Over-collected entries age out through expiry, not by being dropped here.
@@ -2286,7 +2509,7 @@ const server = createServer(async (req, res) => {
     loginVerifying.add(who);
     let verdict;
     try {
-      verdict = await verifyCaptchaParam(param);
+      verdict = await exchangeCaptcha(param);
     } finally {
       loginVerifying.delete(who);
     }
@@ -2461,7 +2684,10 @@ const server = createServer(async (req, res) => {
     return json(res, 200, {
       ok: true,
       captcha: {
-        scene: CONFIG.captcha.scene,
+        // The scene the chain would use right now. A page that mints without a
+        // job (the sign-in widget) drives the live source's widget, not a scene
+        // the operator halted or one no source claims.
+        scene: (activeCaptchaSource().src || {}).scene || CONFIG.captcha.scene,
         prefix: CONFIG.captcha.prefix,
         region: CONFIG.captcha.region,
         lang: CONFIG.captcha.lang,
@@ -2795,10 +3021,11 @@ const server = createServer(async (req, res) => {
     if (!param) {
       return json(res, 400, { error: 'nothing to verify: send {param} or {fp, value}' });
     }
-    const answer = await verifyCaptchaParam(param, scene);
+    const answer = await exchangeCaptcha(param, scene);
     record.status = answer.status;
     record.detail = answer.detail;
     record.scene = answer.scene;
+    record.source = answer.source || null;
     if (target) {
       target.status = answer.status === 'unverified' ? 'unverified' : answer.status;
       target.checkedAt = answer.checkedAt;
@@ -2912,6 +3139,84 @@ const server = createServer(async (req, res) => {
     }
     log('features -> ' + JSON.stringify(applied));
     return json(res, 200, { ok: true, features: state.features });
+  }
+
+  /* ── the captcha source registry controls ────────────────────────────────
+   * Admin-only, like the feature toggles beside it: halting a source or
+   * reordering the chain changes what every browser on the hub mints against,
+   * so an anonymous write would let anyone point the pool at a widget they
+   * chose. Three verbs, one route:
+   *   {action:'halt', id, halted}      stop or resume one source
+   *   {action:'order', order:[ids]}    the priority chain, first is tried first
+   *   {action:'mode', mode, pin}       'auto' (chain) or 'manual' (pinned id)
+   * The declared sources cannot be deleted, only halted: a registry an operator
+   * can empty is a registry whose chain can silently become "no source". */
+  if (p === '/captcha/sources' && req.method === 'POST') {
+    if (!session || !isAdminish(session.role)) {
+      return json(res, session ? 403 : 401, {
+        error: session
+          ? 'changing captcha sources needs an admin session; you are ' + session.role
+          : 'changing captcha sources needs an admin session; sign in first',
+      });
+    }
+    const body = await readBody(req);
+    if (!body || typeof body !== 'object') return json(res, 400, { error: 'bad json' });
+    const reg = state.captchaRegistry;
+    const action = String(body.action || '');
+
+    if (action === 'halt') {
+      const src = captchaSourceById(String(body.id || ''));
+      if (!src) return json(res, 404, { error: 'no source with that id' });
+      const nowHalted = body.halted !== false;
+      if (nowHalted) reg.halted.add(src.id); else reg.halted.delete(src.id);
+      log('captcha source ' + src.id + (nowHalted ? ' halted' : ' resumed')
+        + ' (' + (sourceProblem(src) || 'live') + ')');
+    } else if (action === 'order') {
+      // Only ids that exist, each once, then anything the caller left out keeps
+      // its declared place at the back. A chain is a whole list, not a guess.
+      const asked = Array.isArray(body.order) ? body.order.map(String) : [];
+      const known = new Set(CAPTCHA_SOURCES.map((s) => s.id));
+      const next = [];
+      for (const id of asked) if (known.has(id) && next.indexOf(id) < 0) next.push(id);
+      for (const s of CAPTCHA_SOURCES) if (next.indexOf(s.id) < 0) next.push(s.id);
+      reg.order = next;
+      log('captcha chain order -> ' + next.join(' > '));
+    } else if (action === 'mode') {
+      const mode = String(body.mode || '');
+      if (mode !== 'auto' && mode !== 'manual') {
+        return json(res, 400, { error: 'mode must be "auto" or "manual"' });
+      }
+      if (mode === 'manual') {
+        const pin = captchaSourceById(String(body.pin || ''));
+        if (!pin) return json(res, 400, { error: 'manual mode needs a pin naming a known source' });
+        // Pinning an idle source is refused rather than accepted-and-ignored:
+        // the answer would come from somewhere else while the panel claimed
+        // the pin was in force, which is exactly the kind of lie REQ-30 bans.
+        if (!sourceLive(pin)) {
+          return json(res, 409, {
+            error: 'cannot pin ' + pin.id + ': ' + sourceProblem(pin),
+            source: pin.id,
+          });
+        }
+        reg.pin = pin.id;
+      } else {
+        reg.pin = null;
+      }
+      reg.mode = mode;
+      log('captcha mode -> ' + mode + (reg.pin ? ' (pinned ' + reg.pin + ')' : ''));
+    } else {
+      return json(res, 400, { error: 'action must be "halt", "order" or "mode"' });
+    }
+
+    return json(res, 200, {
+      ok: true,
+      mode: reg.mode,
+      pin: reg.pin,
+      order: reg.order,
+      chain: captchaChain().map((s) => s.id),
+      active: (activeCaptchaSource().src || {}).id || null,
+      halted: [...reg.halted],
+    });
   }
 
   if (p === '/admin/session/clear' && req.method === 'POST') {

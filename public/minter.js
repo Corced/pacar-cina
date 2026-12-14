@@ -9,8 +9,9 @@
  *      sends {type:'hello', ip, proto:2} (IP from api.ipify.org), pings every
  *      25s, answers server pings with pong, and reconnects with backoff
  *      800ms growing ×1.7 capped at 15s.
- *   3. mint jobs: on {type:'job', id, payload:{mint:true}} it mints a captcha
- *      (via GLM.mintCaptchaSerialized) and replies {type:'captcha', id, param}
+ *   3. mint jobs: on {type:'job', id, payload:{mint:true, source, scene}} it
+ *      mints a captcha (via GLM.mintCaptchaSerialized, against the scene the hub
+ *      names) and replies {type:'captcha', id, param}
  *      or {type:'error', id, kind:'upstream', detail, code} on failure.
  *      Non-mint jobs are refused — the page is mint-only by design.
  *   4. UI: stats (status / mints / in flight), an activity log capped at 40
@@ -27,10 +28,10 @@
   'use strict';
 
   /** The one call this page makes on glm-client.js's global — the whole surface it reads. */
-  /** @typedef {{ mintCaptchaSerialized: () => Promise<any> }} GlmClient */
+  /** @typedef {{ mintCaptchaSerialized: (sceneOverride?: string) => Promise<any> }} GlmClient */
 
   /** A job payload from the hub: mint-only, and untrusted JSON. */
-  /** @typedef {{ mint?: boolean }} MintJob */
+  /** @typedef {{ mint?: boolean, source?: string | null, scene?: string | null }} MintJob */
 
   /** One message from the hub over the minter socket — untrusted JSON. */
   /** @typedef {{ type?: string, id?: string, payload?: any }} HubMessage */
@@ -166,7 +167,11 @@
     if (!payload || !payload.mint) {
       p = Promise.reject(new Error('minter page: non-mint job refused'));
     } else if (win.GLM && typeof GLM.mintCaptchaSerialized === 'function') {
-      p = Promise.resolve().then(GLM.mintCaptchaSerialized);
+      // The hub names the scene its chain chose. Without it a page holding an
+      // older /config would keep minting a scene the operator just halted.
+      p = Promise.resolve().then(function () {
+        return GLM.mintCaptchaSerialized(payload.scene || undefined);
+      });
     } else {
       p = Promise.reject(new Error('glm-client.js failed to load'));
     }
