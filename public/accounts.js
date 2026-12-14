@@ -1,10 +1,9 @@
 // @ts-check
 /* accounts.js — the dashboard's Accounts tab.
-   Mirrors the old partner.html flow (donations + shared upstream bearer
-   tokens) into the dashboard's Accounts panel. It keeps the same honest
-   behaviour as roles.js: nothing is sent when there is no hub, the token
-   input is cleared the moment the gate answers, and the upstream pool
-   shows metadata only. */
+   The donation flow plus the shared upstream bearer tokens. It keeps the same
+   honest behaviour the old partner page had: nothing is sent when there is no
+   hub, the token input is cleared the moment the gate answers, and the upstream
+   pool shows metadata only. */
 
 (function () {
   'use strict';
@@ -350,5 +349,5 @@
   }
   refreshContrib();
 
-  log('Accounts tab ready — donations and upstream keys, same shape as the old partner page.');
+  log('Accounts tab ready - donations and upstream keys.');
 })();

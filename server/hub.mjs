@@ -1193,7 +1193,7 @@ function refreshEgress() {
   if (!live) e.note += '; every route is dead right now, so calls fall back to direct and say so';
 }
 
-/* The exact shape admin.js reads in fillStatus(). Field names are its. */
+/* The exact shape the Settings tab reads in fillStatus(). Field names are its. */
 function statusPayload(req) {
   const partners = [...state.partners.values()];
   const ips = new Set(partners.map((p) => p.ip).filter(Boolean));
@@ -1779,11 +1779,14 @@ function isGateOpen(rel) {
  *
  * It is a map for finding your way, not a lock. Every route enforces its own
  * role: hiding a link is convenience, and the checks prove the routes refuse. */
+/* Where a role lands after signing in. Every role opens the same 8-tab shell:
+ * it is one page with role-gated tabs, and each tab's own route still enforces
+ * its role, so a shared front page is convenience, not a grant. */
 const ROLE_HOME = {
-  user: { href: '/user.html', label: 'my page' },
-  partner: { href: '/partner.html', label: 'my page' },
-  admin: { href: '/admin.html', label: 'panel' },
-  superadmin: { href: '/admin.html', label: 'panel' },
+  user: { href: '/dashboard.html', label: 'dashboard' },
+  partner: { href: '/dashboard.html', label: 'dashboard' },
+  admin: { href: '/dashboard.html', label: 'dashboard' },
+  superadmin: { href: '/dashboard.html', label: 'dashboard' },
 };
 
 /* Pages that are nobody's "home" but that some roles may legitimately open. */
@@ -1795,7 +1798,7 @@ const SHARED_LINKS = {
 };
 
 /* What one role may see. Deliberately exclusive: admin and superadmin are the
- * operator side and get no partner form; users and partners get no panel. */
+ * operator side and get no reference page from a partner's bar. */
 function navFor(role) {
   const items = [];
   const home = ROLE_HOME[role];
@@ -1803,9 +1806,6 @@ function navFor(role) {
   // Chat is for every signed-in role: it is the one thing the hub exists to
   // serve, and the route behind it is open anyway.
   if (role) items.push(SHARED_LINKS.chat);
-  if (role === 'partner') {
-    items.push({ href: '/user.html', label: 'IP lending' });
-  }
   if (role === 'user' || role === 'partner') {
     items.push(SHARED_LINKS.minter);
   }
@@ -1852,26 +1852,9 @@ function withNav(html, role, currentPath, name) {
  * signs in, so nothing faithful was thrown away — only the front door moved. */
 const LANDING = '/login.html';
 
-/* A signed-in visitor who opens a page that belongs to another role is sent to
- * their own, with a note saying why, rather than shown a page that will only
- * refuse its data and look broken. */
-const PAGE_ROLE = {
-  '/admin.html': 'operator',
-  '/partner.html': 'partner',
-  '/user.html': 'lender',
-};
-function pageRoleFor(rel) {
-  return PAGE_ROLE[rel] || null;
-}
-function roleFitsPage(role, needs) {
-  if (!needs) return true;
-  // Strict on purpose: the operator side and the partner side keep to their own
-  // pages, which is the whole point of a bar that shows only your own links.
-  if (needs === 'operator') return isAdminish(role);
-  if (needs === 'partner') return role === 'partner';
-  if (needs === 'lender') return role === 'user' || role === 'partner';
-  return true;
-}
+/* A signed-in visitor who opens a page that is gone is sent to the dashboard
+ * with a note, rather than shown a 404 for a page the nav no longer offers. */
+const RETIRED_PAGES = { '/admin.html': 1, '/partner.html': 1, '/user.html': 1 };
 
 async function serveStatic(req, res, pathname, session) {
   let rel = decodeURIComponent(pathname);
@@ -1893,22 +1876,18 @@ async function serveStatic(req, res, pathname, session) {
   const file = normalize(join(PUBLIC, rel));
   if (!file.startsWith(PUBLIC)) { res.writeHead(403).end('forbidden'); return; }
 
-  if (!session && !isGateOpen(rel)) {
-    res.writeHead(302, {
-      location: '/login.html?next=' + encodeURIComponent(pathname || '/'),
-      'cache-control': 'no-store',
-    });
+  // A page whose content moved into a dashboard tab: send the visitor there
+  // rather than a bare 404 for a URL the nav no longer offers. Checked before
+  // the gate, so a stale bookmark works signed out too.
+  if (RETIRED_PAGES[rel]) {
+    res.writeHead(302, { location: ROLE_HOME.user.href, 'cache-control': 'no-store' });
     res.end();
     return;
   }
 
-  // Signed in, but this page belongs to another role: send them to their own
-  // rather than show a page that will refuse its data and read as broken.
-  const needs = pageRoleFor(rel);
-  if (session && needs && !roleFitsPage(session.role, needs)) {
-    const home = ROLE_HOME[session.role] || ROLE_HOME.user;
+  if (!session && !isGateOpen(rel)) {
     res.writeHead(302, {
-      location: home.href + '?wrongrole=' + encodeURIComponent(session.role),
+      location: '/login.html?next=' + encodeURIComponent(pathname || '/'),
       'cache-control': 'no-store',
     });
     res.end();
@@ -2507,7 +2486,7 @@ const server = createServer(async (req, res) => {
     });
   }
 
-  /* ── partner donations: the endpoint partner.html's form posts to ─────────
+  /* ── partner donations: the endpoint the Accounts tab's form posts to ─────
    * A donation is a device token or a signed-in session pasted by a partner.
    * The hub stores only what it must: the kind, the person who sent it, a
    * SHA-256 fingerprint (so the same value can be recognised and counted

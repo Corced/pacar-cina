@@ -37,7 +37,7 @@
   function log(text) {
     LINES.unshift(new Date().toLocaleTimeString() + ' — ' + text);
     if (LINES.length > 40) LINES.pop();
-    var el = $('dlog');
+    var el = $('log');
     if (!el) return;
     el.innerHTML = LINES.map(function (l) { return '<div>' + l + '</div>'; }).join('');
   }
@@ -102,11 +102,13 @@
     }
   }
 
-  // Restore the last tab on load, falling back to overview.
+  // Restore the last tab on load, falling back to overview. The saved value is
+  // a panel id (`tab-settings`), which is what pick() takes; the check is that
+  // such a panel exists, not that another element is named after it.
   function restoreTab() {
     try {
       var saved = localStorage.getItem('glm2api.dash.tab');
-      if (saved && $('tab-' + saved)) pick(saved);
+      if (saved && document.querySelector('.tab-panel[data-tab="' + saved + '"]')) pick(saved);
     } catch { /* private mode: safe */ }
   }
 

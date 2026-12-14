@@ -101,10 +101,9 @@
   }
 
   /* ── shared upstream bearer tokens ──────────────────────────────
-   * The same compact block partner.html carries, so the two pages read as one
-   * feature. The hub answers with metadata only, so nothing here may echo a
-   * token: the input is cleared when the gate answers and the notice area
-   * prints the gate's own lines, verbatim, instead of a sentence of ours. */
+   * The Accounts tab carries the form; this tab is the operator view of the
+   * whole pool. The hub answers with metadata only, so nothing here may echo a
+   * token. */
 
   /* ok / unverified / dead / refused are the whole vocabulary. `unverified` is
    * blue with a tooltip on purpose: not yet proven, never "valid". */

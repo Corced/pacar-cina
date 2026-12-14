@@ -1,15 +1,13 @@
 // @ts-check
-/* settings.js — the dashboard's Settings tab.
-   Reuses admin.js's panel logic, re-skinned to the dashboard's Settings ids.
-   It keeps the same honest behaviour as admin.js: 5 s /status polling, admin
-   sign-in first then superadmin, feature toggles that post when a hub is here
-   and flip locally when it is not, people CRUD, upstream-key contribute/revoke,
-   and the drop-partners control. */
+/* settings.js — the dashboard's Settings tab: the operator panel.
+   5 s /status polling, admin sign-in first then superadmin, feature toggles
+   that post when a hub is here and flip locally when it is not, people CRUD,
+   upstream-key revoke, and the drop-partners control. */
 
 (function () {
   'use strict';
 
-  /** GET /status as this panel reads it — same shape as admin.js. */
+  /** GET /status as this panel reads it. */
   /** @typedef {{
    *   mode?: string, port?: number | string,
    *   deploy?: { apiBase?: string, wsBase?: string, source?: string, note?: string },
@@ -116,7 +114,16 @@
         });
       })
       .then(function (o) {
-        if (o.s !== 200) throw new Error(o.d.error || ('HTTP ' + o.s));
+        if (o.s !== 200) {
+          // The hub may want a solved captcha before it will sign anyone in.
+          // This panel has no widget, so it says where the widget is rather
+          // than reporting a good key as a bad one.
+          if (o.d && o.d.captcha === 'required') {
+            throw new Error('this hub needs a solved captcha: sign in on /login.html first, '
+              + 'then come back — the session is shared');
+          }
+          throw new Error(o.d.error || ('HTTP ' + o.s));
+        }
         authState = 'ok';
         if (box) box.hidden = true;
         if (f) f.value = '';
@@ -644,27 +651,14 @@
     });
   }
 
-  /* ── upstream keys ─────────────────────────────────────────────── */
+  /* ── upstream keys (operator view: the whole pool) ──────────────── */
   function seedUpKeys() {
-    var counts = $('uk-total');
-    var sources = $('uk-sources');
-    var uses = $('uk-uses');
-    var env = $('uk-env');
-    var storage = $('uk-storage');
-    var ok = $('uk-ok');
-    var unverified = $('uk-unverified');
-    var dead = $('uk-dead');
-    var refused = $('uk-refused');
-    if (counts) counts.textContent = '—';
-    if (sources) sources.textContent = '—';
-    if (uses) uses.textContent = '—';
-    if (env) env.textContent = '—';
-    if (storage) storage.textContent = '—';
-    if (ok) ok.textContent = 'ok —';
-    if (unverified) unverified.textContent = 'unverified —';
-    if (dead) dead.textContent = 'dead —';
-    if (refused) refused.textContent = 'refused —';
-    var body = $('uk-body');
+    ['up-total', 'up-sources', 'up-uses', 'up-env', 'up-storage']
+      .forEach(function (id) { setText(id, '—'); });
+    ['up-ok', 'up-unverified', 'up-dead', 'up-refused'].forEach(function (id) {
+      setText(id, id.slice(3) + ' —');
+    });
+    var body = $('up-body');
     if (body) {
       body.textContent = '';
       var tr = document.createElement('tr');
@@ -679,16 +673,16 @@
 
   /** @param {UpKeyStats} k */
   function fillUpKeys(k) {
-    setText('uk-total', k.total != null ? k.total : '—');
+    setText('up-total', k.total != null ? k.total : '—');
     var by = k.bySource || {};
-    setText('uk-sources', (by['z.ai'] || 0) + ' z.ai · ' + (by.cn || 0) + ' cn');
-    setText('uk-uses', k.uses != null ? k.uses : '—');
-    setText('uk-env', k.envKey);
-    setText('uk-storage', k.storage);
-    setText('uk-ok', 'ok ' + (k.healthy || 0));
-    setText('uk-unverified', 'unverified ' + (k.unverified || 0));
-    setText('uk-dead', 'dead ' + (k.dead || 0));
-    setText('uk-refused', 'refused ' + (k.refused || 0));
+    setText('up-sources', (by['z.ai'] || 0) + ' z.ai · ' + (by.cn || 0) + ' cn');
+    setText('up-uses', k.uses != null ? k.uses : '—');
+    setText('up-env', k.envKey);
+    setText('up-storage', k.storage);
+    setText('up-ok', 'ok ' + (k.healthy || 0));
+    setText('up-unverified', 'unverified ' + (k.unverified || 0));
+    setText('up-dead', 'dead ' + (k.dead || 0));
+    setText('up-refused', 'refused ' + (k.refused || 0));
     if (Array.isArray(k.rows)) fillUpRows(k.rows);
   }
 
@@ -703,7 +697,7 @@
 
   /** @param {UpKey[]} rows */
   function fillUpRows(rows) {
-    var body = $('uk-body');
+    var body = $('up-body');
     if (!body) return;
     var tbody = body;
     body.textContent = '';
@@ -750,7 +744,7 @@
 
   /** @param {string[]} lines @param {string} kind */
   function upSay(lines, kind) {
-    var box = $('uk-say');
+    var box = $('up-say');
     if (!box) return;
     box.textContent = '';
     var color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : 'var(--mut)';
@@ -762,17 +756,6 @@
     }
   }
 
-  /** @param {any} d @returns {string[]} */
-  function checksOf(d) {
-    if (!d || !Array.isArray(d.checks)) return [];
-    var out = [];
-    for (var i = 0; i < d.checks.length; i++) {
-      var x = d.checks[i];
-      if (typeof x === 'string') out.push(x);
-    }
-    return out;
-  }
-
   /** @param {number} status @param {any} d @returns {string} */
   function keysReason(status, d) {
     var e = d && d.error;
@@ -781,37 +764,6 @@
       return why + (d && d.id ? ' (id ' + d.id + ', health ' + d.health + ')' : '');
     }
     return why || ('HTTP ' + status);
-  }
-
-  function contributeUpKey() {
-    var src = select('uk-source');
-    var box = input('uk-key');
-    var source = src ? src.value : 'z.ai';
-    var key = box ? box.value.trim() : '';
-    if (!key) { upSay(['nothing to send — paste a token first'], 'bad'); return; }
-    fetch(HUB + '/upstream/keys', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ source: source, key: key }),
-    })
-      .then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); })
-      .then(function (o) {
-        var d = o.d || {};
-        if (o.s === 200 && d.ok) {
-          if (box) box.value = '';
-          upSay(['held as ' + d.id + ' for ' + d.source + ' — health: ' + d.health].concat(checksOf(d)), '');
-          log('upstream key ' + d.id + ' (' + d.source + ') held, health ' + d.health);
-          refresh();
-          return;
-        }
-        upSay([keysReason(o.s, d)].concat(checksOf(d)), 'bad');
-        log('upstream key refused (HTTP ' + o.s + '): ' + keysReason(o.s, d));
-      })
-      .catch(function (e) {
-        upSay(['no hub answered — nothing was sent (' + (e instanceof Error ? e.message : String(e)) + ')'], 'bad');
-        log('upstream key not sent: no hub answered');
-      });
   }
 
   /** @param {string} id */
@@ -876,11 +828,6 @@
     if (addPerson) addPerson.addEventListener('click', createPerson);
     var nameIn = input('pp-name');
     if (nameIn) nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') createPerson(); });
-
-    var ukForm = $('uk-form');
-    if (ukForm) ukForm.addEventListener('submit', function (e) { e.preventDefault(); contributeUpKey(); });
-    var ukAdd = button('uk-add');
-    if (ukAdd) ukAdd.addEventListener('click', contributeUpKey);
 
     log('Settings tab ready — admin panel, polling ' + HUB + '/status every ' + STATUS_POLL_MS / 1000 + ' s.');
     refresh();

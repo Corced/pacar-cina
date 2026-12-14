@@ -104,42 +104,10 @@
       });
   }
 
-  // ── /status (admin) + /status/self (any) ─────────────────────────────
-  /** @param {any} d */
-  function fillSelf(d) {
-    var you = d.you || null;
-    var pool = d.poolNow || null;
-
-    set('d-s-self-role', d.role || null);
-    set('d-s-self-name', you ? (you.name || null) : null);
-    set('d-s-self-addr', you ? you.address : null);
-    var off = (you && typeof you.offered === 'boolean') ? you.offered : null;
-    var pill = $('d-s-self-offered');
-    if (pill) {
-      pill.className = 'pill' + (off === true ? ' ok' : off === null ? ' warn' : '');
-      pill.textContent = off === true ? 'offered' : off === false ? 'not offered' : 'not reported';
-    }
-    set('d-s-self-sockets', num(you, 'sockets'));
-    set('d-s-self-mints', num(you, 'mints'));
-    var since = num(you, 'since');
-    set('d-s-self-since', since ? new Date(since).toLocaleString() : null);
-
-    set('d-s-self-tokens', num(pool, 'tokens'));
-    set('d-s-self-target', num(pool, 'target'));
-    set('d-s-self-low', num(pool, 'lowwater'));
-    set('d-s-self-inflight', num(pool, 'inflight'));
-    set('d-s-self-online', num(pool, 'online'));
-    set('d-s-self-minted', num(pool, 'minted'));
-    set('d-s-self-failed', num(pool, 'failed'));
-  }
-
-  /** @param {any} obj @param {string} key @returns {number | null} */
-  function num(obj, key) {
-    if (!obj) return null;
-    var v = obj[key];
-    return (typeof v === 'number' && isFinite(v)) ? v : null;
-  }
-
+  // ── /status (admin) ──────────────────────────────────────────────────
+  // The per-address self block lives on the Stats tab (user.js). This tab is
+  // the operator mirror only, so there is nothing here to fill from
+  // /status/self.
   /** @param {any} d */
   function fillStatus(d) {
     if (!d || typeof d !== 'object') return;
@@ -304,29 +272,6 @@
       .catch(function (e) {
         log('Debug: /status not readable — ' + (e && e.message ? e.message : 'unreachable'));
       });
-
-    fetch(HUB + '/status/self', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } })
-      .then(function (r) {
-        return r.text().then(function (t) {
-          var d = null;
-          try { d = JSON.parse(t); } catch { /* static host */ }
-          return { status: r.status, d: d };
-        });
-      })
-      .then(function (o) {
-        if (!o.d || typeof o.d !== 'object') {
-          log('Debug: /status/self did not answer JSON — self block stays dashes.');
-          return;
-        }
-        if (o.status !== 200 || !o.d.ok) {
-          log('Debug: /status/self returned HTTP ' + o.status + ' — self block stays dashes.');
-          return;
-        }
-        fillSelf(o.d);
-      })
-      .catch(function () {
-        log('Debug: /status/self not reachable — self block stays dashes.');
-      });
   }
 
   if (win.registerDashEnter) {
@@ -340,5 +285,5 @@
   refresh();
   setInterval(refresh, POLL_MS);
 
-  log('Debug tab ready — reads /status and /status/self every 5 s, admin-only panels are dashes without an admin session.');
+  log('Debug tab ready — reads /status every 5 s, admin-only panels are dashes without an admin session.');
 })();

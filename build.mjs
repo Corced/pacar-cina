@@ -27,8 +27,10 @@ for (const f of files) {
   console.log(`dist/${relative(out, f).replaceAll('\\', '/')} (${statSync(f).size} bytes)`);
 }
 
-// Guard: the published site must stay self-contained static files.
-const required = ['index.html', 'login.html', 'user.html', 'partner.html', 'admin.html', 'chat.html', 'repos.html'];
+// Guard: the published site must stay self-contained static files. The three
+// single-purpose role pages were retired into dashboard tabs; a build that
+// still expects them would fail on a correct tree.
+const required = ['index.html', 'login.html', 'chat.html', 'dashboard.html', 'repos.html'];
 for (const r of required) {
   if (!files.some((f) => relative(out, f).replaceAll('\\', '/') === r)) {
     throw new Error(`build output is missing ${r}`);
