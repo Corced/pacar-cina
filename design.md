@@ -68,23 +68,37 @@ State: browser-local only; the hub holds the real state.
 
 ### 2.5 Captcha module
 
-Name: [MISSING — AUTHOR INPUT NEEDED] exact file location in the active build.
-Purpose: source architecture, lifecycle, priority chain, auto/manual mode, and the validity-vs-existence distinction described in the handoff §10.
+Name: `server/hub.mjs` — `CAPTCHA_SOURCES` (the declared list), `state.captchaRegistry` (mode, pin, order, halted), `captchaChain` / `activeCaptchaSource` / `sourceProblem` / `sourceLive`, `verifyCaptchaParam`, and `POST /captcha/sources`. Folded into the hub rather than a separate file, matching how every other module in this build is settled (`OPEN-01` closed for this module).
+Purpose: source architecture, lifecycle, priority chain, auto/manual mode, and the validity-vs-existence distinction (`REQ-29`…`REQ-33`).
 Inputs: Aliyun widget config, source states, donation values, verification exchange.
-Outputs: minted params into the pool, verified/invalid/unverified statuses, source status.
+Outputs: minted params into the pool, verified/invalid/unverified statuses, per-source status and counters.
 Dependencies: hub pool, Aliyun verify endpoint, browser widget in the active flow.
-State: per-source state, verification counters, priority order.
+State: per-source state (`live`/`idle` + `why`), per-source counters (`mints`, `checked`, `valid`, `invalid`, `unverified`), the priority order, the mode, the pin, and the halted set.
 
-#### 2.5.1 Sign-in captcha gate
+#### 2.5.1 Source model
+
+A source is one Aliyun widget **scene** on the shared account: the verify URL, appkey and prefix belong to the account, the scene belongs to the source. The list is declared (`CAPTCHA_SOURCES`), never discovered — a hub cannot probe what an upstream challenges you with without impersonating a consumer — and it cannot be deleted, only halted, so a chain can never silently become "no source".
+
+`aliyun-cn` takes its scene from `GLM_CAPTCHA_SCENE`. `aliyun-zai` takes its scene from `GLM_CAPTCHA_ZAI_SCENE`, which is empty by default: the recorded client mints a guest token with no captcha step in its code path, and absence in what was read is not proof there is none. Empty means **idle** with a reason, not usable.
+
+- `live` = not halted **and** has a valid configuration (`REQ-30`). "Not halted" is not enough.
+- `idle` = listed, out of the chain, and carrying the reason it is out (halted by the operator / no scene configured).
+- The chain is the live sources in the operator's order. `auto` answers from the head; `manual` answers from the pin. Pinning an idle source is **409**, not accepted-and-ignored — a panel must not claim a pin that is not in force.
+- An exchange records the source that answered it. Only Aliyun's `code 100` makes a param `valid` (`REQ-33`); a mint is recorded and enters the pool as unproven, never as valid (`REQ-31`).
+- Registry state is deliberately memory-only: a restart returns to the declared order and nothing halted.
+
+The mint chain carries the scene end to end: `dispatchJob` sends `payload.{mint, source, scene}` → `minter.js handleJob` → `GLM.mintCaptchaSerialized(scene)`. Prefix, region and SDK URL stay the account's.
+
+#### 2.5.2 Sign-in captcha gate
 
 Purpose: put a human in front of every role's sign-in, and in front of a re-auth after a session is interrupted, without giving the hub a second credential model.
 
 Shape in the active build:
 - `GLM_LOGIN_CAPTCHA=1` turns it on for `admin`, `partner`, and `user` alike. Off by default, so a checkout, a check suite, and an air-gapped deploy keep the current key-only sign-in.
-- `POST /captcha/login/verify` (public; the sign-in page has no session) takes `{param}` from the solved widget and runs the same `verifyCaptchaParam` exchange the donation path uses. `code 100` mints a ticket; anything else is **422**, an unreachable Aliyun is **503**. No route of this shape ever mints a ticket from a claim. One exchange per address at a time, **429** + `retry-after` beyond that — the route is public, so it is capped for the same reason donations are.
+- `POST /captcha/login/verify` (public; the sign-in page has no session) takes `{param}` from the solved widget and runs the same `verifyCaptchaParam` exchange the donation path uses. `code 100` mints a ticket; anything else is **422**, an unreachable Aliyun is **503**. No route of this shape ever mints a ticket from a claim (`REQ-33a`). One exchange per address at a time, **429** + `retry-after` beyond that — the route is public, so it is capped for the same reason donations are.
 - A ticket is single-use, lives 3 minutes, and is bound to `addrOf(req)`. Loopback is treated as one address so a browser and hub on the same machine can sign in.
 - `POST /session` checks the gate once, before the key is read, so no role and no open door bypasses it. Missing, spent, expired, or foreign-address ticket → **401** with `captcha: "required"`, which is the signal the page uses to open the widget.
-- `GET /config` publishes `captcha.loginRequired`, so the page can say the gate is on before anyone types a key.
+- `GET /config` publishes `captcha.loginRequired` and resolves `captcha.scene` through `activeCaptchaSource()`, so the page builds the widget for the scene the hub would actually exchange.
 
 Re-auth after an interruption takes the same path: a bounced page redirects to `/login.html?next=…`, the key-only POST comes back 401 `captcha: required`, the page solves the widget, and the same POST is replayed once with `captchaTicket`.
 

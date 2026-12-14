@@ -121,8 +121,8 @@ OOS-05: A UI polish pass that does not change the 8-tab structure is out of scop
 
 ## 4. Open requirements
 
-OPEN-01: The exact file layout for the captcha module, egress module, and 8-tab dashboard in the active build — new files or folded into existing `server/` and `public/` files — is not yet decided.
+OPEN-01: The exact file layout for the egress module in the active build — new file or folded into `server/hub.mjs` — is not yet decided. (Settled for the other two: the 8-tab dashboard is `public/dashboard.html` with one script per tab, and the captcha module is folded into `server/hub.mjs`.)
 OPEN-02: The exact upstream pool model shape — session tokens from a developer console, email+password per source, or both; which sources; which are default vs overridable — is not yet decided.
-OPEN-03: Whether the 8-tab dashboard reuses the existing hub's static-serving and `<!--nav-->` mechanism or introduces a different mounting model is not yet decided.
+OPEN-03: Settled: the 8-tab dashboard reuses the hub's static serving and its `<!--nav-->` slot, filled server-side by `withNav`. Recorded here rather than deleted, so the decision is not quietly reopened.
 OPEN-04: Whether the upstream pool model includes captcha re-login and minted-token pooling, or only the upstream credential pool already present in the existing hub, is not yet decided.
 OPEN-05: For the Python target, the exact file tree and whether `DATABASE_URL` + `/data` fallback is in scope as the specified Python story or only recorded as the handoff's option is not yet decided.

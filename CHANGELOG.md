@@ -55,12 +55,18 @@ See the `0.1.0` entry below.
 - Upstream boundary requirement added: the adapter must only use upstream access the operator is authorized to add to the pool, and must not impersonate the upstream's consumer web product.
 - Python 3.12 + FastAPI + uvicorn recorded as a documented alternative target, per the handoff §4.
 - Human-captcha sign-in gate (`TASK-02b`): `GLM_LOGIN_CAPTCHA=1` requires a solved Aliyun widget on `POST /session` for `admin`, `partner`, and `user` alike, and on a re-auth after an interrupted session. `POST /captcha/login/verify` trades a solved param for a single-use, 3-minute, address-bound ticket; only an Aliyun `code 100` mints one. Off by default, so a bare `{key}` sign-in is unchanged. `GET /config` publishes `captcha.loginRequired` and `check-config.mjs` proves both modes against a stand-in Aliyun.
+- Captcha source registry (`TASK-02`): `CAPTCHA_SOURCES` declares one source per Aliyun widget scene — `aliyun-cn` from `GLM_CAPTCHA_SCENE`, `aliyun-zai` from the new `GLM_CAPTCHA_ZAI_SCENE` (empty by default, so it is listed idle with the reason rather than counted as usable). A source is `live` only when it is neither halted nor misconfigured. `auto` answers from the head of the chain, `manual` from the pin; pinning an idle source is a 409, not an accepted-and-ignored setting.
+- `POST /captcha/sources` (admin session): `halt`, `order`, and `mode` verbs for the registry. Unknown id is 404, unknown action is 400, and a sloppy `order` is repaired to every known source exactly once so a chain can never lose a source. Registry state is memory-only; a restart returns to the declared order and nothing halted.
+- `/status.captcha` now publishes `sources[]` (id, label, scene, state, why, per-source `mints`/`checked`/`valid`/`invalid`/`unverified`), `mode`, `pin`, `order`, `chain`, `active`, `noLiveSource`, and the pool split `poolUnverified` / `poolVerifiedValid` / `poolVerifiedInvalid`. Pool entries carry `source` and `verified`, so a mint is recorded as unproven instead of being implied good.
 
 ### Changed
 - The 8-tab dashboard is now the signed-in home for every role: `ROLE_HOME` in `server/hub.mjs` and `ROLES.HOME` in `public/roles.js` both send `user`, `partner`, `admin` and `superadmin` to `/dashboard.html`, and `/` follows the same map.
 - `public/settings.js` says why a sign-in was refused when the hub answers `captcha: "required"`, pointing at `/login.html` rather than reporting a good key as a bad one.
 - The Settings tab's upstream-token card reads `up-*` ids of its own: it and the Accounts form had both been declared with `uk-*`, so a page could only ever bind the first one.
 - Active build persistence stays on `GLM_STATE_FILE` for people and unexpired minted params.
+- The Settings tab's static "Captcha sources" table is now live wiring: it reads `/status.captcha.sources` and drives `POST /captcha/sources` (halt/resume and ↑/↓ per row, a mode + pin apply). No row is drawn for a source the hub does not list, and an idle row repeats the hub's reason instead of a generic "off".
+- A mint job carries the source's scene end to end: `dispatchJob` sends `payload.{mint, source, scene}`, `minter.js` passes it to `GLM.mintCaptchaSerialized(scene)`, so a minted param belongs to the scene the hub will exchange it against. Prefix, region and SDK URL stay account-level.
+- `GET /config`'s `captcha.scene` resolves through `activeCaptchaSource()`, so the widget a page builds is the scene the hub would actually verify.
 - Active build stays on the existing Node.js stack and zero-runtime-dependency constraint.
 
 ### Fixed

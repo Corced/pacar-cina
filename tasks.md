@@ -11,14 +11,15 @@ Status legend: NOT STARTED, IN PROGRESS, BLOCKED, DONE.
 
 Spec-and-reorg phase complete for the active build: the 8-tab dashboard is every
 role's home, the three single-purpose pages are retired, the sign-in captcha gate
-ships behind `GLM_LOGIN_CAPTCHA`, and the doc set matches the code. Three modules
-from the handoff remain unimplemented and are recorded honestly below — the
-captcha source registry (TASK-02), the error-rate egress module (TASK-03), and
-telemetry attribution (TASK-04). The Python target is recorded as a documented
-alternative and is not started.
+ships behind `GLM_LOGIN_CAPTCHA`, the captcha source registry is live behind the
+Settings tab, and the doc set matches the code. Two modules from the handoff
+remain unimplemented and are recorded honestly below — the error-rate egress
+module (TASK-03) and telemetry attribution (TASK-04). The Python target is
+recorded as a documented alternative and is not started.
 
-Open decisions, not defects: the module file layout (`OPEN-01`), the upstream
-pool shape (`OPEN-02`, `OPEN-04`), and the Python target's file tree (`OPEN-05`).
+Open decisions, not defects: the egress module's file layout (`OPEN-01`, settled
+for the dashboard and the captcha module), the upstream pool shape (`OPEN-02`,
+`OPEN-04`), and the Python target's file tree (`OPEN-05`).
 
 ---
 
@@ -38,17 +39,17 @@ Acceptance criteria:
 Notes: **Done.** `check-config.mjs` asserts the gate, the 8 tabs in order, a panel per tab, every tab script, the nav slot, the per-role bars on the one page, and that the plain-words gap text still ships. The Settings tab's upstream-token card was given its own `up-*` ids while porting: it and the Accounts form had both been declared `uk-*`, so only the first form could ever be bound.
 
 TASK-02
-Status: NOT STARTED
+Status: DONE
 Priority: P1
 Depends on: NONE
 Description: Add the captcha module from the handoff §10: source architecture, lifecycle, priority chain, auto/manual mode, and the token-validity-vs-existence distinction.
 Acceptance criteria:
-1. Each captcha source has a clear live/idle/halted state.
-2. A source is "live" only if it is not halted and has a valid configuration.
-3. Token validity is distinguished from "a token exists."
-4. The priority chain is reorderable and haltable.
-5. The module does not trust a param because a browser said so.
-Notes: what exists today is not this module. `/status.captcha` reports verification counters (`checked`, `valid`, `invalid`) from `POST /captcha/verify`, and `TASK-02b` shipped the sign-in gate on the same exchange — so criterion 3 and 5 hold for the verify path. There is no source registry, no per-source state, no priority chain and no auto/manual switch; the dashboard's "Captcha sources" table is a static plan, not wiring. The module's file location stays an open question (OPEN-01).
+1. Each captcha source has a clear live/idle/halted state. — Met: `/status.captcha.sources[]` carries `state` (`live` or `idle`) and, when idle, the `why` that put it there; a halted source reads idle with "halted by the operator", an unconfigured one with "no scene configured". The halt set itself is published as the `halted[]` list on every `POST /captcha/sources` answer.
+2. A source is "live" only if it is not halted and has a valid configuration. — Met: `sourceLive()` is `!halted && !sourceProblem()`; `sourceProblem()` names the missing scene per source.
+3. Token validity is distinguished from "a token exists." — Met: a mint is recorded as `verified: null` and counted in `poolUnverified`; only an Aliyun `code 100` at exchange time makes an entry `valid`, and `/status.captcha` publishes `poolUnverified` / `poolVerifiedValid` / `poolVerifiedInvalid` separately.
+4. The priority chain is reorderable and haltable. — Met: `POST /captcha/sources` takes `halt`, `order` and `mode` verbs, and the Settings tab drives them (halt/resume per row, ↑/↓ per row, a mode + pin apply). A sloppy `order` (unknown ids, duplicates) is repaired to every known source exactly once rather than dropping one.
+5. The module does not trust a param because a browser said so. — Met: the exchange is the only verdict; a job's scene rides the mint request, and `/config.captcha.scene` now resolves through `activeCaptchaSource()` so the widget the page builds is the source the hub would exchange.
+Notes: **Done.** The module is folded into `server/hub.mjs` (`CAPTCHA_SOURCES`, `state.captchaRegistry`, `captchaChain`/`activeCaptchaSource`/`exchangeCaptcha`, `POST /captcha/sources`) — settled that way for `OPEN-01`, and recorded in `design.md` §2.5. State is memory-only by design: a restart returns to the declared order with nothing halted. `aliyun-zai` ships idle because the recorded client has no captcha step in its path, and "not seen in the code" is not proof there is none; `GLM_CAPTCHA_ZAI_SCENE` turns it live. Covered by the B0b section of `check-config.mjs` (26 assertions) against a stand-in Aliyun: halted source leaves the chain, unconfigured source is idle not live, order honoured, pin overrides the chain, 409 on pinning an idle source, no live source means `noLiveSource` and an `unverified` exchange.
 
 TASK-02b
 Status: DONE
@@ -167,15 +168,16 @@ Notes: this was the stale-doc fix, not new work. `maintain.md` had claimed a sou
 BLOCKED-01
 Status: BLOCKED
 Priority: P1
-Blocking reason: The exact file layout for the captcha module and the egress module in the active build is not decided. The dashboard half is settled — the 8 tabs live in `public/dashboard.html` with one script per tab and the hub's existing static serving.
-Affected: TASK-02, TASK-03.
+Blocking reason: The exact file layout for the egress module in the active build is not decided — a new `server/egress.mjs`, or folded into `server/hub.mjs` beside the captcha module.
+Affected: TASK-03.
+Notes: the other two halves are settled — the 8 tabs live in `public/dashboard.html` with one script per tab and the hub's existing static serving, and the captcha module is folded into `server/hub.mjs` (TASK-02).
 
 BLOCKED-02
 Status: BLOCKED
 Priority: P1
 Blocking reason: The upstream pool model shape is not decided.
-Affected: TASK-02, TASK-05.
-Notes: TASK-05 is DONE against the boundary only — what the adapter must not do is stated, but the pool's shape (OPEN-02, OPEN-04) still blocks TASK-02's source registry.
+Affected: TASK-05's follow-on adapter work; no open task is waiting on it.
+Notes: TASK-05 is DONE against the boundary only — what the adapter must not do is stated, but the pool's shape (OPEN-02, OPEN-04) is still undecided. TASK-02 no longer waits on it: the source registry declares its scenes rather than deriving them from a pool, so the registry shipped without that answer.
 
 BLOCKED-03
 Status: BLOCKED

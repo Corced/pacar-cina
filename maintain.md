@@ -23,9 +23,12 @@ upstream answer.
   and `x-glm-key`.
 - Donation statuses: `verifying`, `valid`, `invalid`, `unverified` — where
   `unverified` means "never proven", not "proven good".
-- Captcha is reported as **verification counts** (`captcha.checked`, `.valid`,
-  `.invalid`) out of `POST /captcha/verify`. There is no source registry with a
-  live/idle/halted state in the active build, so none is claimed here.
+- Captcha: `captcha.checked` / `.valid` / `.invalid` (verification counts out of
+  `POST /captcha/verify`), plus the source registry — `captcha.sources[]` (each
+  with `id`, `state` live/idle, and `why` when idle), `mode`, `pin`, `order`,
+  `chain`, `active`, `noLiveSource`, and the pool split
+  `poolUnverified` / `poolVerifiedValid` / `poolVerifiedInvalid`. An idle source
+  always says why; `noLiveSource` means no page can be asked to mint.
 - Egress is one flat route list: `egress.mode`, `egress.routes`, `egress.dead`,
   `egress.lastError` and the hub's own `egress.note`. There are no pools, no
   per-candidate error rates and no "removed candidates"; a route is in rotation
