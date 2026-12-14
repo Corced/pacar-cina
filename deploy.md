@@ -116,7 +116,8 @@ Any of:
 
 - `GET /v1/models` must answer with the catalog; this route is open.
 - `GET /` must redirect to the login page when signed out.
-- A signed-in session must reach its role page.
+- A signed-in session must reach `/dashboard.html` — every role's home — and the
+  tab scripts must fill their panels without a claim the hub did not make.
 - The mint socket must open only with a session unless `GLM_WS_AUTH=open`.
 - With an upstream configured, a chat call must forward and spend a pool entry; without one, it must answer 501 honestly.
 - The dashboard panels must not claim a mint or a verified upstream answer when none has happened.

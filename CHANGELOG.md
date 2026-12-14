@@ -6,9 +6,42 @@ This file carries the existing project history and adds the current spec-driven 
 
 ## Existing history
 
-[CARRIED FROM EXISTING PROJECT HISTORY — to be merged from the project's prior changelog rather than rewritten here. If the project has no prior changelog file, start the history from the project's documented milestones and gap closures, not from invented entries.]
+No prior `CHANGELOG.md` exists in this repository's git history, so this section
+is built from the project's own commits and the evidence ledger in
+[`docs/archive/HANDOFF.md`](docs/archive/HANDOFF.md) — not from invented entries.
+Dates are the commit dates; each line names a change that is in the tree.
 
-If there is an existing changelog to carry, paste it above this section before committing. If there is none, replace this paragraph with the earliest verifiable milestones from the project, each tied to a real change or a real record in `docs/archive/HANDOFF.md`.
+**2026-11-21 — the minter page and its first backend.**
+The captcha minter page, a doctor script, donation concurrency limits and the
+first check suites. Donations were proven against a stand-in Aliyun exchange
+rather than assumed.
+
+**2026-11-22 — the shape the project still has.**
+Environment configuration with a documented `.env.example`; chat continuation
+with a kept-turn ledger; JSDoc `@ts-check` typing on the browser scripts;
+hand-written SOCKS5 client and the upstream-credential pool; Docker support and
+`START-HERE.md`. Login was reworked in the same day: the hub resolves a role from
+the key rather than taking the caller's word for it.
+
+**2026-11-27 → 2026-11-29 — documentation.**
+Free-tier deployment research, `DEPLOYMENT_QUICKSTART.md`,
+`DEPLOYMENT_HUGGINGFACE.md`, and the `docs/` restructure into `start/`, `guides/`,
+`reference/`, `research/`, `archive/`.
+
+**2026-12-01 — the hub becomes the backend.**
+`server/hub.mjs` takes over: routes, role gates, the mint job board, the pool, the
+people directory, and the hand-written WebSocket server in `server/ws.mjs`.
+`server/socks5.mjs` routes chat calls.
+
+**2026-12-11 — repo hygiene.**
+Community health files, issue templates, and `maintain.md`.
+
+**2026-12-12 — the spec document set.**
+`requirements.md`, `design.md`, `tasks.md`, `deploy.md`, `maintain.md`, and the
+SD1-shaped `AGENTS.md` for the active build.
+
+**2026-12-14 — the dashboard, the sign-in captcha, and the retired pages.**
+See the `0.1.0` entry below.
 
 ---
 

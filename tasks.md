@@ -9,7 +9,16 @@ Status legend: NOT STARTED, IN PROGRESS, BLOCKED, DONE.
 
 ## Current phase
 
-This is the spec-and-reorg phase for the active build, with the Python target recorded as a documented alternative.
+Spec-and-reorg phase complete for the active build: the 8-tab dashboard is every
+role's home, the three single-purpose pages are retired, the sign-in captcha gate
+ships behind `GLM_LOGIN_CAPTCHA`, and the doc set matches the code. Three modules
+from the handoff remain unimplemented and are recorded honestly below — the
+captcha source registry (TASK-02), the error-rate egress module (TASK-03), and
+telemetry attribution (TASK-04). The Python target is recorded as a documented
+alternative and is not started.
+
+Open decisions, not defects: the module file layout (`OPEN-01`), the upstream
+pool shape (`OPEN-02`, `OPEN-04`), and the Python target's file tree (`OPEN-05`).
 
 ---
 
@@ -39,7 +48,7 @@ Acceptance criteria:
 3. Token validity is distinguished from "a token exists."
 4. The priority chain is reorderable and haltable.
 5. The module does not trust a param because a browser said so.
-Notes: exact file location for the captcha module in the active build is [MISSING — AUTHOR INPUT NEEDED]. The upstream pool model shape that feeds it is [MISSING — AUTHOR INPUT NEEDED].
+Notes: what exists today is not this module. `/status.captcha` reports verification counters (`checked`, `valid`, `invalid`) from `POST /captcha/verify`, and `TASK-02b` shipped the sign-in gate on the same exchange — so criterion 3 and 5 hold for the verify path. There is no source registry, no per-source state, no priority chain and no auto/manual switch; the dashboard's "Captcha sources" table is a static plan, not wiring. The module's file location stays an open question (OPEN-01).
 
 TASK-02b
 Status: DONE
@@ -66,7 +75,7 @@ Acceptance criteria:
 3. A candidate above the error threshold is removed from rotation.
 4. Cooldown timers are enforced unless explicitly disabled.
 5. The egress status has one source of truth across the dashboard and the settings surface.
-Notes: exact file location for the egress module in the active build is [MISSING — AUTHOR INPUT NEEDED].
+Notes: what exists is a single flat route list with round-robin and a dead-window cooldown — criteria 1 (one pool), 4 and 5 hold; criteria 2 and 3 do not. `pickEgress()` in `server/hub.mjs` skips a route whose handshake failed for `GLM_EGRESS_DEAD_MS` and retries once, and `x-glm-egress` labels every reply. Nothing counts errors per route, so a route that connects and then fails every call stays in rotation. Recorded as closed for round-robin in `HANDOFF.md`.
 
 TASK-04
 Status: NOT STARTED
@@ -74,24 +83,24 @@ Priority: P1
 Depends on: NONE
 Description: Apply the telemetry integrity fixes from the handoff §13: per-model error attribution, tool-call counters, zero-token flagging, and health-from-error-rate.
 Acceptance criteria:
-1. Per-model error counters sum to the total.
-2. Tool-call counters are wired to the tool-calling bridge.
-3. Zero-token successes are counted and flagged.
-4. Telemetry copy is a single source of truth; contradictions are resolved in favor of observed behavior.
-5. Existing check suites still pass or are reconciled explicitly when a behavior changes.
-Notes: some of these behaviors are already asserted by existing `check-*` suites; the task is to reconcile the spec and tests, not to assume the existing code is incomplete.
+1. Per-model error counters sum to the total. — Not met: `state.chat` is one flat counter set (`requests`, `ok`, `failed`, `throttled`, `poolSpent`, `lastModel`, `lastStatus`, `lastAt`). Nothing is keyed by model.
+2. Tool-call counters are wired to the tool-calling bridge. — Not met, and the premise is wrong for this hub: `replyOf()` extracts `choices[0].message.content` only. The hub has no tool-calling bridge to wire counters to — it relays whatever the upstream returns and reads no `tool_calls` field.
+3. Zero-token successes are counted and flagged. — Not met: the hub never reads a `usage` block, so it cannot tell a zero-token success from any other.
+4. Telemetry copy is a single source of truth; contradictions are resolved in favor of observed behavior. — Not met as a whole; `maintain.md` §1.4 now states plainly what is not measured, which is the honest half.
+5. Existing check suites still pass or are reconciled explicitly when a behavior changes. — Met today (green), and it must stay that way as the counters land.
+Notes: the largest real gap in the board. Criteria 2 and 3 need a capability the hub does not have (tool-call relay, usage parsing), so this is new behavior rather than a counter rename. Split it before starting: counters first, tool-calling bridge only if the hub is meant to be a tool relay.
 
 TASK-05
-Status: NOT STARTED
+Status: DONE
 Priority: P2
 Depends on: TASK-01
 Description: Reconcile the upstream pool model from the handoff with the existing hub's auth model.
 Acceptance criteria:
-1. The requirements state what the adapter must not do: impersonate the upstream's consumer web product.
-2. The requirements state what "authorized" upstream access means as an open requirement until the author decides.
-3. The design separates the existing hub's role-key + contributed-bearer-token model from the handoff's upstream pool model.
-4. The dashboard and docs do not claim the existing hub already has captcha re-login and minted-token pooling unless that is explicitly in scope.
-Notes: upstream pool model shape is [MISSING — AUTHOR INPUT NEEDED].
+1. The requirements state what the adapter must not do: impersonate the upstream's consumer web product. — Met: OOS-04.
+2. The requirements state what "authorized" upstream access means as an open requirement until the author decides. — Met: REQ-42 states the boundary, OPEN-02/OPEN-04 carry the undecided shape.
+3. The design separates the existing hub's role-key + contributed-bearer-token model from the handoff's upstream pool model. — Met: DECISION-03, and `design.md` §2.1's state line lists "upstream keys: memory only".
+4. The dashboard and docs do not claim the existing hub already has captcha re-login and minted-token pooling unless that is explicitly in scope. — Met: `maintain.md` §1.4 and the `upstreamKeys` note in `/status` both say the pool holds contracted bearer tokens, not re-logged-in accounts.
+Notes: the pool's *shape* stays open by design (OPEN-02, OPEN-04); this task reconciled the statement, not the feature.
 
 TASK-06
 Status: NOT STARTED
@@ -99,58 +108,57 @@ Priority: P2
 Depends on: NONE
 Description: Record the Python target as a documented alternative with its own file tree and persistence story.
 Acceptance criteria:
-1. The design and deploy docs name Python 3.12 + FastAPI + uvicorn as the documented alternative.
-2. The Python target's file tree is stated as the handoff §14 shape, for that target only.
-3. The Python target's persistence is stated as `DATABASE_URL` primary with a `/data` fallback, for that target only.
-4. The Python target is clearly marked as not the active build.
-Notes: whether the Python target is actually started later is a later decision; this task only records it.
+1. The design and deploy docs name Python 3.12 + FastAPI + uvicorn as the documented alternative. — Met (`design.md` L4/L27, `deploy.md` L4/L17-22).
+2. The Python target's file tree is stated as the handoff §14 shape, for that target only. — Not met: `design.md` says only "a different file tree". No tree is written anywhere.
+3. The Python target's persistence is stated as `DATABASE_URL` primary with a `/data` fallback, for that target only. — Met as a statement (`REQ-46`, `deploy.md` L22), with the adapter itself still open.
+4. The Python target is clearly marked as not the active build. — Met everywhere it is named.
+Notes: criterion 2 is the remaining work. It cannot be closed by invention either — the handoff in this repo has no §14, and its numbered sections stop at 5. Writing a tree means choosing one, which is an author decision, not a doc edit. Recorded as OPEN-05.
 
 TASK-07
-Status: NOT STARTED
+Status: DONE
 Priority: P2
 Depends on: TASK-01, TASK-02, TASK-03
 Description: Update `AGENTS.md` to the SD1 AI instruction file shape for this project.
 Acceptance criteria:
-1. `AGENTS.md` states what the project is in one paragraph.
-2. `AGENTS.md` states how to work on it, where to look first, and what not to touch.
-3. `AGENTS.md` states the critical constraints, including zero runtime dependencies and the existing check suite.
-4. `AGENTS.md` points at `requirements.md`, `design.md`, and `tasks.md` for the relevant questions.
-5. The existing repo-map-only `AGENTS.md` is replaced by this SD1 version.
-Notes: the existing `AGENTS.md` is a repo map; this task overwrites it.
+1. `AGENTS.md` states what the project is in one paragraph. — Met: "What this project is".
+2. `AGENTS.md` states how to work on it, where to look first, and what not to touch. — Met: "How to work on this project".
+3. `AGENTS.md` states the critical constraints, including zero runtime dependencies and the existing check suite. — Met: "Critical constraints".
+4. `AGENTS.md` points at `requirements.md`, `design.md`, and `tasks.md` for the relevant questions. — Met: "How to get help".
+5. The existing repo-map-only `AGENTS.md` is replaced by this SD1 version. — Met.
+Notes: done on 2026-12-12 and still accurate after the page retirement; the repo map it opens with now names `dashboard.html` and the 8 tab scripts.
 
 TASK-08
-Status: NOT STARTED
+Status: DONE
 Priority: P3
 Depends on: TASK-01, TASK-02, TASK-03, TASK-04, TASK-05, TASK-07
 Description: Add a rebuild entry to `CHANGELOG.md` and carry the existing history.
 Acceptance criteria:
-1. The existing changelog history is preserved.
-2. A rebuild entry is added describing the active-build reorg and the module work in scope.
-3. The entry does not claim closed gaps that are still open.
-Notes: exact wording of the entry is [MISSING — AUTHOR INPUT NEEDED] until the scope is final.
+1. The existing changelog history is preserved. — Met: no prior `CHANGELOG.md` exists in git history, so the "Existing history" section is built from the repository's own commits and `HANDOFF.md` milestones, each dated and named.
+2. A rebuild entry is added describing the active-build reorg and the module work in scope. — Met: the `0.1.0 — spec-driven reorg` entry.
+3. The entry does not claim closed gaps that are still open. — Met: captcha, egress and telemetry are written as scope and as what shipped (the sign-in gate, round-robin egress), never as completed modules. The captcha-source registry and error-rate health are named as absent in `tasks.md` TASK-02/TASK-03.
 
 TASK-09
-Status: NOT STARTED
+Status: DONE
 Priority: P3
 Depends on: TASK-07
 Description: Update `deploy.md` to cover both targets without confusing them.
 Acceptance criteria:
-1. The active build deploy steps use the existing repo's deploy shape and `GLM_STATE_FILE`.
-2. The Python target deploy steps are stated as the handoff shape, for that target only.
-3. The Hugging Face Space steps are consistent with the existing `DEPLOYMENT_HUGGINGFACE.md` pattern.
-4. The two targets are not conflated in the same runbook.
-Notes: the existing `DEPLOYMENT_HUGGINGFACE.md` already covers the active build's Space shape.
+1. The active build deploy steps use the existing repo's deploy shape and `GLM_STATE_FILE`. — Met: §3.1/§3.2 both set `GLM_STATE_FILE`.
+2. The Python target deploy steps are stated as the handoff shape, for that target only. — Met: §3.3, headed "when it exists".
+3. The Hugging Face Space steps are consistent with the existing `DEPLOYMENT_HUGGINGFACE.md` pattern. — Met: Docker SDK, port 7860, `/data` mount.
+4. The two targets are not conflated in the same runbook. — Met: §6 is the explicit rule, and every step is headed with its target.
+Notes: §5.1's health check now says `/dashboard.html` rather than "its role page".
 
 TASK-10
-Status: NOT STARTED
+Status: DONE
 Priority: P3
 Depends on: TASK-07
 Description: Update `maintain.md` to match the actual monitoring, dependency, and lifecycle story once the build settles.
 Acceptance criteria:
-1. Monitoring items match what the hub actually exposes.
-2. The dependency update protocol respects the zero-runtime-dependency constraint for the active build.
-3. The breaking-change and deprecation protocols do not assert a monitoring setup that does not exist yet.
-Notes: this task is placeholder-grade until the build settles; it must not invent monitoring that is not present.
+1. Monitoring items match what the hub actually exposes. — Met: §1.1 now lists only `/status` and `/status/self` fields that exist, and strips the invented captcha live/idle/halted state and per-pool egress health.
+2. The dependency update protocol respects the zero-runtime-dependency constraint for the active build. — Met: §2.1.
+3. The breaking-change and deprecation protocols do not assert a monitoring setup that does not exist yet. — Met: §1.4 now states what is *not* monitored (no supervisor, no `/health`, no error-rate history, no time series).
+Notes: this was the stale-doc fix, not new work. `maintain.md` had claimed a source registry and per-candidate health that `server/hub.mjs` never had.
 
 ---
 
@@ -159,14 +167,15 @@ Notes: this task is placeholder-grade until the build settles; it must not inven
 BLOCKED-01
 Status: BLOCKED
 Priority: P1
-Blocking reason: The exact file layout for the captcha module, egress module, and 8-tab dashboard in the active build is not decided.
-Affected: TASK-01, TASK-02, TASK-03.
+Blocking reason: The exact file layout for the captcha module and the egress module in the active build is not decided. The dashboard half is settled — the 8 tabs live in `public/dashboard.html` with one script per tab and the hub's existing static serving.
+Affected: TASK-02, TASK-03.
 
 BLOCKED-02
 Status: BLOCKED
 Priority: P1
 Blocking reason: The upstream pool model shape is not decided.
 Affected: TASK-02, TASK-05.
+Notes: TASK-05 is DONE against the boundary only — what the adapter must not do is stated, but the pool's shape (OPEN-02, OPEN-04) still blocks TASK-02's source registry.
 
 BLOCKED-03
 Status: BLOCKED
@@ -175,7 +184,14 @@ Blocking reason: Persistence scope for the active build is partly decided (`GLM_
 Affected: TASK-06, and any later adapter work.
 
 BLOCKED-04
+Status: RESOLVED
+Priority: P2
+Blocking reason: Was: whether the 8-tab dashboard reuses the existing static-serving and nav-slot mechanism.
+Resolution: It does. `dashboard.html` carries one `<div class="nav" id="d-nav">` slot filled by `hub.mjs`'s `withNav`, the same mechanism the other pages use, and the tab scripts mount through `registerDashEnter`. Settled when TASK-01 landed.
+Affected: TASK-01 (done), TASK-07 (done).
+
+BLOCKED-05
 Status: BLOCKED
 Priority: P2
-Blocking reason: Whether the 8-tab dashboard reuses the existing static-serving and nav-slot mechanism is not decided.
-Affected: TASK-01, TASK-07.
+Blocking reason: The docs cite `handoff §4/§6/§7/§10/§11/§13/§14`, but the handoff in this repository has no numbered sections — its headings stop at "5. Only one token source is modelled end to end". The citations point at a document that is not in the tree, so the Python target's file tree (`TASK-06` criterion 2) cannot be copied from it.
+Affected: TASK-06, and any doc that cites a section number.

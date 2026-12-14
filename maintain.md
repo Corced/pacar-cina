@@ -9,17 +9,33 @@ Documented alternative target: Python 3.12 + FastAPI + uvicorn, per the handoff 
 
 ### 1.1 What to watch
 
-- `GET /status` for the operator view: partners, pool, features, egress, upstream keys, donations.
-- `GET /status/self` for the signed-in caller view.
-- `/v1/chat/completions` responses: status, pool label, egress label, key label.
-- Donation verification statuses: valid, invalid, unverified.
-- Captcha source status: live, idle, halted, and whether "live" means what the design says it means.
-- Egress status: per-pool and per-candidate health, cooldown timers, removed candidates.
+Only what `/status` and `/status/self` actually publish. Do not add a line here
+for a number the hub does not compute — that is the same rule as not faking an
+upstream answer.
+
+- `GET /status` (adminish) — the operator view: `partners`, `pool`, `minter`,
+  `chat`, `chatLimit`, `chatLedger`, `donationLimit`, `upstream`, `upstreamKeys`,
+  `people`, `superadmin`, `captcha`, `egress`, `features`, `models`, `deploy`,
+  `authMode`, `wsAuth`, session counters, `uptimeSec`.
+- `GET /status/self` (any session) — the caller view: `you` (address as the hub
+  observed it, a minter socket from it, captchas it returned) and `poolNow`.
+- `/v1/chat/completions` responses: status, plus `x-glm-pool`, `x-glm-egress`
+  and `x-glm-key`.
+- Donation statuses: `verifying`, `valid`, `invalid`, `unverified` — where
+  `unverified` means "never proven", not "proven good".
+- Captcha is reported as **verification counts** (`captcha.checked`, `.valid`,
+  `.invalid`) out of `POST /captcha/verify`. There is no source registry with a
+  live/idle/halted state in the active build, so none is claimed here.
+- Egress is one flat route list: `egress.mode`, `egress.routes`, `egress.dead`,
+  `egress.lastError` and the hub's own `egress.note`. There are no pools, no
+  per-candidate error rates and no "removed candidates"; a route is in rotation
+  or it is inside its `GLM_EGRESS_DEAD_MS` window.
 
 ### 1.2 How to watch it
 
-- The admin dashboard polls `/status` every 5 seconds.
-- The user page polls `/status/self` every 5 seconds.
+- The dashboard's **Settings** and **Debug** tabs each poll `/status` every 5 s
+  (`settings.js refresh()`, `debug.js refresh()`).
+- The dashboard's **Stats** tab polls `/status/self` every 5 s (`user.js`).
 - The chat page polls `/v1/models` for the catalog.
 - The minter page connects to `/minter/ws` and logs activity.
 
@@ -27,12 +43,27 @@ Documented alternative target: Python 3.12 + FastAPI + uvicorn, per the handoff 
 
 - Pool target and low-water are set by `TOKEN_TARGET` and `TOKEN_LOWWATER`.
 - Session lifetime is set by `GLM_SESSION_TTL_MS`.
-- Chat concurrency is set by `GLM_CHAT_CONCURRENCY`.
+- Chat concurrency and cooldown are set by `GLM_CHAT_CONCURRENCY` and
+  `GLM_CHAT_COOLDOWN_MS`.
 - Donation verification concurrency is set by `GLM_DONATE_CONCURRENCY`.
 - Route dead time is set by `GLM_EGRESS_DEAD_MS`.
 - Minted param lifetime is set by `GLM_TOKEN_TTL_MS`.
+- Sign-in attempts are limited per address by `GLM_LOGIN_LIMIT` per
+  `GLM_LOGIN_WINDOW_MS`.
 
-Thresholds live in environment. The maintain document must not assert numeric alerts that are not actually wired up.
+Thresholds live in environment. The hub emits no alerts and keeps no metrics
+store: it logs a line and refuses with a status code. The maintain document must
+not assert numeric alerting that is not wired up.
+
+### 1.4 What is not monitored
+
+- No process supervisor, heartbeat or `/health` endpoint ships. A dead process
+  is noticed by whatever runs it, not by this project.
+- No error-rate history, no per-model counters, no time-series retention.
+  `state.chat` holds counters since start and a 20-row ledger; nothing samples
+  them over time.
+- No disk-size or state-file corruption check beyond `loadState`'s own guard,
+  which starts fresh and logs when the file cannot be parsed.
 
 ---
 
@@ -68,7 +99,7 @@ Thresholds live in environment. The maintain document must not assert numeric al
 
 - Deprecate a feature by stating what is deprecated, what replaces it, and what the migration path is.
 - Do not remove a route or a dashboard item without updating `requirements.md`, `design.md`, `tasks.md`, and `CHANGELOG.md`.
-- For the active build, the 8-tab dashboard replaces the existing `public/` pages; that is a replacement, not a silent removal.
+- For the active build, the 8-tab dashboard has already replaced the three single-purpose pages (`user.html`, `partner.html`, `admin.html`). That is a completed replacement, not a silent removal: content moved to the Accounts, Stats and Settings tabs, and a request for a retired path is a 302 to `/dashboard.html`, not a 404.
 - For the Python target, the same discipline applies once it exists.
 
 ---
