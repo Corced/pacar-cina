@@ -570,7 +570,7 @@ const state = {
   verifying: new Map(),         // chatKey -> count of Aliyun exchanges in flight
   chats: new Map(),             // chat_id -> {id, who, tag, model, at, status}: the tracer
   people: new Map(),            // person name -> {name, role, key, at, uses}
-  chat: { requests: 0, ok: 0, failed: 0, throttled: 0, poolSpent: 0, lastModel: null, lastStatus: null, lastAt: null },
+  chat: { requests: 0, ok: 0, failed: 0, throttled: 0, poolSpent: 0, lastModel: null, lastStatus: null, lastAt: null, byModel: {}, toolCalls: 0, zeroToken: 0 },
   captchaChecks: [],          // every Aliyun exchange attempted, with its outcome
   /* The registry's operator state: which sources are halted, the order the chain
    * tries them in, and whether the chain is automatic or pinned. Memory-only,
@@ -1496,7 +1496,19 @@ function statusPayload(req) {
       note: 'any signed-in role may contribute a token; the gate probes it once, and a chat call '
         + 'spends a live one in place of GLM_UPSTREAM_KEY',
     }),
-    chat: state.chat,
+    chat: Object.assign({}, state.chat, {
+      byModel: Object.keys(state.chat.byModel).sort().map((id) => {
+        const b = state.chat.byModel[id];
+        return Object.assign({ id }, b);
+      }),
+      note: 'byModel buckets one row per model id; their requests/ok/failed/throttled sum to the '
+        + 'flat counters (ok + failed = requests, always — a 502 counts as failed too, and a '
+        + 'throttled call never becomes a request). toolCalls counts tool calls the upstream '
+        + 'ANSWERED with, relayed verbatim — the hub carries them, it does not execute them. '
+        + 'zeroToken counts 200 answers whose usage.total_tokens was 0 and that carried no tool '
+        + 'call — the shape an upstream emits when a reply was silently dropped; a tool-call turn '
+        + 'is work to do, not silence.',
+    }),
     chatLimit: {
       concurrency: CHAT_CONCURRENCY,
       cooldownMs: CHAT_COOLDOWN_MS,
@@ -1716,30 +1728,61 @@ function continuesOwnHistory(stored, incoming) {
   return Boolean(a && b) && a.role === b.role && textOf(a) === textOf(b);
 }
 
-/* The assistant's words, out of either response shape. The hub already buffers
- * the whole upstream body (it re-sends it verbatim), so a streamed reply can be
- * read here too — one bad frame must not lose the rest of the answer. */
-function replyOf(text, streaming) {
+
+/* One chat call's per-model tally: which model id it rode, and what came of
+ * it. The buckets live in state.chat.byModel and the invariant is the sum:
+ * every model's ok plus failed equals the calls this hub forwarded, and the
+ * buckets' totals equal the flat counters — the check suite asserts that, so
+ * a counter that drifts is a failing run, not a plausible panel. */
+function modelBucket(id) {
+  const key = String(id || 'unknown');
+  let b = state.chat.byModel[key];
+  if (!b) {
+    b = { requests: 0, ok: 0, failed: 0, throttled: 0, toolCalls: 0, zeroToken: 0 };
+    state.chat.byModel[key] = b;
+  }
+  return b;
+}
+
+/* What one upstream answer carried, out of either reply shape. The hub already
+ * buffers the whole body (it re-sends it verbatim), so the conversation reply
+ * and the integrity counters read this one pass: content for the history,
+ * tool_calls for the relay counters, usage for the zero-token flag. */
+function replyMeta(text, streaming) {
+  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false };
+  const readObject = (d) => {
+    if (!d || typeof d !== 'object') return;
+    // Both shapes land here: a whole answer ({choices:[{message}]}), one SSE
+    // frame ({choices:[{delta}]}) — descend into choices[0] first.
+    const c0 = (Array.isArray(d.choices) && d.choices[0]) || d;
+    const msg = c0.message || c0.delta || {};
+    const c = msg.content;
+    if (typeof c === 'string') out.content += c;
+    const calls = msg.tool_calls;
+    if (Array.isArray(calls) && calls.length) {
+      // Counted per frame that carries one; the hub relays verbatim and never
+      // reassembles upstream-specific fragments.
+      out.toolCalls += calls.length;
+      out.sawToolCalls = true;
+    }
+    const u = d.usage || c0.usage || msg.usage;
+    if (u && typeof u === 'object' && Number.isFinite(Number(u.total_tokens))) {
+      if (Number(u.total_tokens) === 0) out.zeroToken = true;
+    }
+  };
   if (streaming) {
-    let out = '';
     for (const line of String(text).split(/\r?\n/)) {
       if (!line.startsWith('data:')) continue;
       const chunk = line.slice(5).trim();
       if (!chunk || chunk === '[DONE]') continue;
-      try {
-        const d = (JSON.parse(chunk).choices || [])[0] || {};
-        const piece = (d.delta && d.delta.content) || (d.message && d.message.content) || '';
-        if (typeof piece === 'string') out += piece;
-      } catch { /* keep reading */ }
+      try { readObject(JSON.parse(chunk)); } catch { /* keep reading */ }
     }
     return out;
   }
-  try {
-    const d = (JSON.parse(text).choices || [])[0] || {};
-    const c = d.message && d.message.content;
-    return typeof c === 'string' ? c : '';
-  } catch { return ''; }
+  try { readObject(JSON.parse(text)); } catch { /* keep it empty */ }
+  return out;
 }
+
 
 /* Every bucket one chat call must hold. An anonymous caller has nothing but an
  * address, so that is its whole identity. A signed-in caller holds its own
@@ -3508,6 +3551,7 @@ const server = createServer(async (req, res) => {
     const slot = takeChatSlot(chatSlotKeys(req, effectiveSession));
     if (!slot.ok) {
       state.chat.throttled++;
+      modelBucket(entry.id).throttled++;
       const secs = String(Math.max(1, slot.retryAfter));
       res.setHeader('retry-after', secs);
       return json(res, 429, {
@@ -3640,6 +3684,7 @@ const server = createServer(async (req, res) => {
     let cred = creds[0];
 
     state.chat.requests++;
+    modelBucket(entry.id).requests++;
     state.chat.lastModel = entry.id;
     if (spent) state.chat.poolSpent++;
     /* Where this call actually went. 'direct' until a route is picked; every
@@ -3719,20 +3764,36 @@ const server = createServer(async (req, res) => {
       });
       res.end(text);
       if (up.ok) {
-        // Remember what was actually relayed, so the next turn can be a single
-        // new message. A reply the hub could not read (an upstream shape it does
-        // not know) is not remembered as an empty answer.
-        const reply = replyOf(text, Boolean(body.stream));
+        // What the answer carried: the reply for the conversation, tool_calls
+        // and usage for the integrity counters. The relay is pass-through —
+        // the hub never executes a tool — but it counts what it carried, and
+        // an answer that called tools is not flagged as a zero-token success:
+        // it answered with work to do, which is not silence.
+        const meta = replyMeta(text, Boolean(body.stream));
+        const reply = meta.content;
         if (reply) chatRow.turns.push({ role: 'assistant', content: reply });
         trimChat(chatRow);
         state.chat.ok++;
-        log('chat ' + chatId + ' (' + who + ') -> ' + entry.id + ' ok, '
-          + chatRow.turns.length + ' turn(s) kept');
+        const bucket = modelBucket(entry.id);
+        bucket.ok++;
+        if (meta.toolCalls) {
+          state.chat.toolCalls += meta.toolCalls;
+          bucket.toolCalls += meta.toolCalls;
+        }
+        if (meta.zeroToken && !meta.sawToolCalls) {
+          state.chat.zeroToken++;
+          bucket.zeroToken++;
+        }
+        log('chat ' + chatId + (' (' + who + ')') + ' -> ' + entry.id + ' ok, '
+          + chatRow.turns.length + ' turn(s) kept'
+          + (meta.toolCalls ? ', ' + meta.toolCalls + ' tool call(s) relayed' : '')
+          + (meta.zeroToken && !meta.sawToolCalls ? ', ZERO-TOKEN SUCCESS' : ''));
       } else {
         // Nothing was answered, so the unanswered turn must not be remembered:
         // a retry would otherwise see it twice.
         chatRow.turns = before || [];
         state.chat.failed++;
+        modelBucket(entry.id).failed++;
         log('chat ' + chatId + ' (' + who + ') -> ' + entry.id + ' HTTP ' + up.status);
       }
       // The response is already sent: returning falls through to the static
@@ -3748,6 +3809,7 @@ const server = createServer(async (req, res) => {
         scheduleSaveState();      // the entry never left; the file must say so too
       }
       state.chat.failed++;
+      modelBucket(entry.id).failed++;
       state.chat.lastStatus = 'error';
       state.chat.lastAt = Date.now();
       chatRow.status = 'error';

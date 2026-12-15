@@ -36,6 +36,7 @@ function check(name, ok, extra = '') {
 /* ── the stub upstream: records what it was sent, answers what it is told ── */
 const seen = [];
 let stubStatus = 200;
+let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
 const stub = createServer((req, res) => {
@@ -56,7 +57,7 @@ const stub = createServer((req, res) => {
         return;
       }
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ message: { role: 'assistant', content: 'pong' } }] }));
+      res.end(JSON.stringify(stubBody || { choices: [{ message: { role: 'assistant', content: 'pong' } }] }));
       return;
     }
     res.writeHead(stubStatus, { 'content-type': 'application/json' });
@@ -366,7 +367,79 @@ try {
     seen[0] && seen[0].body.features && seen[0].body.features.enable_thinking === false,
     JSON.stringify(seen[0] && seen[0].body.features));
 
-  /* ── 4. one caller holds four requests, then waits ──
+  /* ── 4a. telemetry integrity: per-model buckets, tool-call relay, zero-token ──
+   * The counters are only honest if they are per-model and their sums reconcile
+   * against the flat totals: a panel that shows 1 call for the model while the
+   * total says 5 is a plausible lie. The stub's canned answers are overridden
+   * here so the shapes being counted are the ones an upstream really sends. */
+  const preTel = await status(adminCookie);
+  const telModel = 'cn/glm-5.3';       // a bucket distinct from the z.ai ones above
+
+  // A tool-call answer: counted as relayed, and NOT flagged zero-token even
+  // though its usage says 0 — work to do is not silence.
+  stubBody = {
+    choices: [{
+      message: {
+        role: 'assistant', content: null,
+        tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"paris"}' } }],
+      },
+    }],
+    usage: { total_tokens: 0 },
+  };
+  const toolRes = await chat(telModel);
+  check('a tool-call answer is forwarded with HTTP 200', toolRes.status === 200, 'HTTP ' + toolRes.status);
+  // The relay is verbatim: what the caller gets back is what the stub sent.
+  check('the tool_calls block reaches the caller verbatim',
+    toolRes.body && toolRes.body.choices && toolRes.body.choices[0].message
+      && Array.isArray(toolRes.body.choices[0].message.tool_calls)
+      && toolRes.body.choices[0].message.tool_calls[0].function.name === 'get_weather',
+    JSON.stringify(toolRes.body));
+
+  // A zero-token answer with no tool call: the silently-dropped shape.
+  stubBody = { choices: [{ message: { role: 'assistant', content: '' } }], usage: { total_tokens: 0 } };
+  const zeroRes = await chat(telModel);
+  check('a zero-token answer is still a 200 for its caller', zeroRes.status === 200, 'HTTP ' + zeroRes.status);
+
+  // A normal answer with a real usage block: neither flag.
+  stubBody = { choices: [{ message: { role: 'assistant', content: 'pong' } }], usage: { total_tokens: 42 } };
+  const normRes = await chat(telModel);
+  check('a normal answer with usage is untouched by the flags', normRes.status === 200, 'HTTP ' + normRes.status);
+  stubBody = null;
+
+  const afterTel = await status(adminCookie);
+  const telRow = (afterTel.chat.byModel || []).find((b) => b.id === telModel) || {};
+  check('the model bucket counts every admitted call for its id',
+    telRow.requests === 3 && telRow.ok === 3, JSON.stringify(telRow));
+  check('the tool-call counter counts what was relayed, once, for the model',
+    telRow.toolCalls === 1 && afterTel.chat.toolCalls - (preTel.chat.toolCalls || 0) === 1,
+    'bucket=' + telRow.toolCalls + ' total Δ=' + (afterTel.chat.toolCalls - (preTel.chat.toolCalls || 0)));
+  check('a tool-call turn is not flagged zero-token; a bare one is; a token-ful one is not',
+    telRow.zeroToken === 1 && afterTel.chat.zeroToken - (preTel.chat.zeroToken || 0) === 1,
+    'bucket=' + telRow.zeroToken + ' total Δ=' + (afterTel.chat.zeroToken - (preTel.chat.zeroToken || 0)));
+
+  // The failed call above (§2, HTTP 401 from the stub) landed on the bucket for
+  // the model it asked for, not just the flat counter: per-model error
+  // attribution, which is the actual handoff complaint.
+  const failedRows = (afterTel.chat.byModel || []).filter((b) => b.failed > 0);
+  check('per-model error attribution: the 401 went to the bucket of the model that asked',
+    failedRows.length === 1 && failedRows[0].id === 'z.ai/glm-5.3' && failedRows[0].failed === 1,
+    JSON.stringify(failedRows));
+
+  // The sum rule (criterion 1): the buckets reconcile to the flat counters.
+  const sum = (k) => (afterTel.chat.byModel || []).reduce((a, b) => a + (b[k] || 0), 0);
+  check('per-model ok + failed sums to the flat total, and requests does too',
+    sum('ok') === afterTel.chat.ok && sum('failed') === afterTel.chat.failed
+      && sum('requests') === afterTel.chat.requests,
+    'ok ' + sum('ok') + '/' + afterTel.chat.ok + ', failed ' + sum('failed') + '/' + afterTel.chat.failed
+      + ', requests ' + sum('requests') + '/' + afterTel.chat.requests);
+
+  // Criterion 4, teeth: the /status copy must be a single honest source.
+  check('/status.chat states what it counts and what it must sum to',
+    typeof afterTel.chat.note === 'string' && /byModel/.test(afterTel.chat.note)
+      && /tool/i.test(afterTel.chat.note) && /zero/i.test(afterTel.chat.note),
+    String(afterTel.chat.note).slice(0, 60) + '…');
+
+  /* ── 4b. one caller holds four requests, then waits ──
    * The pool is the scarce resource: four open requests are a quarter of what
    * this hub will do for one caller. The fifth is refused with a retry-after,
    * and a retry inside that wait is refused too, so a client that ignores the
