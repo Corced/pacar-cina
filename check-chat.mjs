@@ -980,6 +980,184 @@ try {
     if (!hub3.killed) hub3.kill('SIGKILL');
     if (!hub4.killed) hub4.kill('SIGKILL');
   }
+  /* ── 8. egress health: removed on error rate, pools tried in order ────────
+   * REQ-34…REQ-38 with teeth. The cooldown is disabled on the first hub
+   * (GLM_EGRESS_DEAD_MS=0) precisely so the dead-window timers cannot produce
+   * the effect being claimed: without removal, a route that fails every call
+   * would be retried on every call. The second hub has two named pools, so the
+   * pool order is observable rather than implied. Ports +7/+8. */
+  const PORT5 = PORT + 7;
+  const PORT6 = PORT + 8;
+  const BASE5 = 'http://127.0.0.1:' + PORT5;
+  const BASE6 = 'http://127.0.0.1:' + PORT6;
+  const healthEnv = (port, routes, extra) => ({
+    ...process.env,
+    PORT: String(port),
+    HOST: '127.0.0.1',
+    GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
+    GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
+    GLM_UPSTREAM_KEY: 'test-upstream-key',
+    GLM_UPSTREAM_TIMEOUT: '4000',
+    GLM_CHAT_COOLDOWN_MS: '0',
+    GLM_CHAT_AUTH: 'open',
+    GLM_EGRESS_ROUTES: routes,
+    ...extra,
+  });
+  let hub5Out = '';
+  let hub6Out = '';
+  const hub5 = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+    env: healthEnv(PORT5, '127.0.0.1:' + DEAD_PORT, {
+      GLM_EGRESS_DEAD_MS: '0',
+      GLM_EGRESS_MIN_SAMPLES: '3',
+      GLM_EGRESS_ERROR_RATE: '0.5',
+    }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  const hub6 = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+    env: healthEnv(PORT6, 'tor@127.0.0.1:' + SOCKS_PORT + ',proxy@127.0.0.1:' + DEAD_PORT, {
+      GLM_EGRESS_MODE: 'tor',
+    }),
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  hub5.stdout.on('data', (d) => { hub5Out += d.toString(); });
+  hub5.stderr.on('data', (d) => { hub5Out += d.toString(); });
+  hub6.stdout.on('data', (d) => { hub6Out += d.toString(); });
+  hub6.stderr.on('data', (d) => { hub6Out += d.toString(); });
+
+  const chatAt6 = async (base, model) => {
+    const r = await fetch(base + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model, messages: [{ role: 'user', content: 'hello there' }] }),
+    });
+    await r.text();
+    return { status: r.status, headers: r.headers };
+  };
+  const statusAt = async (base, cookie) =>
+    (await fetch(base + '/status', { headers: { cookie } })).json();
+
+  try {
+    const up5 = await waitFor(BASE5);
+    const up6 = await waitFor(BASE6);
+    check('a fifth hub starts with the cooldown disabled', up5, hub5Out.trim().split('\n').join(' | '));
+    check('a sixth hub starts with two named pools', up6, hub6Out.trim().split('\n').join(' | '));
+    if (!up5 || !up6) throw new Error('health hubs never came up:\n' + hub5Out + '\n' + hub6Out);
+
+    const admin5 = await signInAt(BASE5, 'admin', 'test-admin-key');
+    const waitForHealth = async () => {
+      const st = await statusAt(BASE5, admin5);
+      return st;
+    };
+
+    // One failing call is not a verdict: with three samples required the route
+    // must still be live, so one unlucky call cannot remove an exit.
+    const before = deadConnects;
+    const first = await chatAt6(BASE5, 'z.ai/glm-5.3');
+    const afterOne = await waitForHealth();
+    const c1 = (afterOne.egress.candidates || [])[0] || {};
+    check('one failed call is unproven, not a removal',
+      first.status === 200 && afterOne.egress.removed === 0 && c1.health === 'unproven'
+        && c1.state === 'live' && c1.outcomes === 1,
+      'HTTP ' + first.status + ' ' + JSON.stringify(c1));
+
+    // With the cooldown disabled the route is dialled again on the next call —
+    // which is the whole point of proving removal separately from the timer.
+    await chatAt6(BASE5, 'z.ai/glm-5.3');
+    const second = await chatAt6(BASE5, 'z.ai/glm-5.3');
+    const afterThree = await waitForHealth();
+    const c3 = (afterThree.egress.candidates || [])[0] || {};
+    check('a cooldown of 0 really does re-dial the failing route',
+      deadConnects - before >= 3 && second.status === 200,
+      'dead-route dials=' + (deadConnects - before));
+    check('the third failing call removes the route from rotation',
+      afterThree.egress.removed === 1 && c3.state === 'removed' && c3.health === 'failing'
+        && /removed/i.test(String(c3.why || '')),
+      JSON.stringify(c3));
+
+    // Removed means not dialled: the next call must not touch it, and must
+    // still answer by falling back direct rather than failing.
+    const beforeRemoved = deadConnects;
+    const afterRemoval = await chatAt6(BASE5, 'z.ai/glm-5.3');
+    check('a removed route is not dialled again and the call still goes direct',
+      deadConnects === beforeRemoved && afterRemoval.status === 200
+        && afterRemoval.headers.get('x-glm-egress') === 'direct-fallback',
+      'dials=' + (deadConnects - beforeRemoved)
+        + ' x-glm-egress=' + String(afterRemoval.headers.get('x-glm-egress')));
+
+    /** @param {any} body @param {string} [cookie] */
+    const postEgress = async (base, body, cookie) => {
+      const r = await fetch(base + '/egress/routes', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', ...(cookie ? { cookie } : {}) },
+        body: JSON.stringify(body),
+      });
+      return { status: r.status, body: await r.json().catch(() => null) };
+    };
+
+    const routeId = '127.0.0.1:' + DEAD_PORT;
+    check('reinstate needs a session (401)',
+      (await postEgress(BASE5, { action: 'reinstate', id: routeId })).status === 401);
+    const partner5 = await signInAt(BASE5, 'partner', 'test-partner-key');
+    check('and an admin role, not merely any session (403)',
+      (await postEgress(BASE5, { action: 'reinstate', id: routeId }, partner5)).status === 403);
+    check('an unknown route id is a 404',
+      (await postEgress(BASE5, { action: 'reinstate', id: '10.9.9.9:1' }, admin5)).status === 404);
+    check('an unknown action is a 400',
+      (await postEgress(BASE5, { action: 'explode' }, admin5)).status === 400);
+
+    const back = await postEgress(BASE5, { action: 'reinstate', id: routeId }, admin5);
+    const cBack = back.body && back.body.egress && (back.body.egress.candidates || [])[0] || {};
+    check('an operator reinstate puts the route back and clears its history',
+      back.status === 200 && back.body.egress.removed === 0
+        && cBack.state === 'live' && cBack.health === 'unproven' && cBack.outcomes === 0,
+      'HTTP ' + back.status + ' ' + JSON.stringify(cBack));
+    check('reinstate on a route that is not removed is a 409',
+      (await postEgress(BASE5, { action: 'reinstate', id: routeId }, admin5)).status === 409);
+
+    // The reinstated route is dialled again, so the reprieve is real rather
+    // than a status field that changed while rotation stayed put.
+    const beforeBack = deadConnects;
+    await chatAt6(BASE5, 'z.ai/glm-5.3');
+    check('a reinstated route is back in rotation',
+      deadConnects > beforeBack, 'dials=' + (deadConnects - beforeBack));
+
+    // The single published shape (REQ-38): the POST answer and /status agree,
+    // because both come from egressView().
+    const st5 = await statusAt(BASE5, admin5);
+    check('/status.egress and the admin answer are the same shape',
+      st5.egress && typeof st5.egress.removed === 'number'
+        && Array.isArray(st5.egress.candidates)
+        && st5.egress.candidates[0].id === routeId
+        && typeof st5.egress.note === 'string' && /route\(s\)/.test(st5.egress.note),
+      JSON.stringify(st5.egress));
+
+    // Pools: the Tor pool is tried before the proxy pool, so a route in the
+    // second pool is never dialled while the first has a live route.
+    socksConnects.length = 0;
+    const beforePool = deadConnects;
+    const pooled = await chatAt6(BASE6, 'z.ai/glm-5.3');
+    const st6 = await statusAt(BASE6, (await signInAt(BASE6, 'admin', 'test-admin-key')));
+    const cands = st6.egress.candidates || [];
+    check('a pooled route really goes through its pool\'s route',
+      pooled.status === 200 && socksConnects.length === 1
+        && pooled.headers.get('x-glm-egress') === 'tor',
+      'HTTP ' + pooled.status + ' connects=' + socksConnects.length
+        + ' x-glm-egress=' + String(pooled.headers.get('x-glm-egress')));
+    check('the later pool is not dialled while the first has a live route',
+      deadConnects === beforePool, 'second-pool dials=' + (deadConnects - beforePool));
+    check('every candidate names its pool',
+      cands.length === 2 && cands[0].pool === 'tor' && cands[1].pool === 'proxy'
+        && cands[0].state === 'live',
+      JSON.stringify(cands.map((c) => ({ pool: c.pool, state: c.state }))));
+    check('the note counts the pools it is spreading across',
+      /2 pool\(s\)/.test(String(st6.egress.note)), st6.egress.note);
+  } finally {
+    hub5.kill('SIGTERM');
+    hub6.kill('SIGTERM');
+    await sleep(200);
+    if (!hub5.killed) hub5.kill('SIGKILL');
+    if (!hub6.killed) hub6.kill('SIGKILL');
+  }
 } catch (e) {
   console.log('FAIL (exception) ' + (e && e.message));
   console.log(hubOut);

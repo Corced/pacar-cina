@@ -23,7 +23,8 @@
    *   chat?: { requests?: number, ok?: number, failed?: number, lastModel?: string,
    *     lastStatus?: number, poolSpent?: number, throttled?: number },
    *   chatLimit?: { inFlight: number, concurrency: number },
-   *   egress?: { mode?: string, routes?: number, dead?: number, lastError?: string | null, note?: string },
+   *   egress?: { mode?: string, routes?: number, dead?: number, removed?: number,
+ *     lastError?: string | null, note?: string, candidates?: EgressCandidate[] },
    *   donationLimit?: { verifying: number, concurrency: number, throttled?: number },
    *   chatLedger?: { recent?: { id: string, who?: string, turns?: number }[] },
    *   captcha?: {
@@ -45,6 +46,8 @@
    *   invalid?: number, unverified?: number, lastStatus?: string | null, lastAt?: number | null,
    *   evidence?: string }} CaptchaSource */
   /** @typedef {{ id: string, source: string, addedBy?: string, at?: number, uses?: number, lastUsed?: number | null, health: string, jwt?: boolean }} UpKey */
+  /** @typedef {{ id: string, state: string, health: string, outcomes?: number, window?: number,
+   *   deadForMs?: number, removedAt?: number | null, why?: string | null }} EgressCandidate */
   /** @typedef {{ total?: number, bySource?: { [k: string]: number }, healthy?: number, dead?: number, unverified?: number, refused?: number, uses?: number, envKey?: string, storage?: string, note?: string, rows?: UpKey[] }} UpKeyStats */
   /** @typedef {{ id: string, person?: string, ip?: string, role?: string, proto?: string, mints?: number }} Partner */
 
@@ -282,6 +285,7 @@
       }
       setText('e-routes', eg.routes);
       setText('e-dead', eg.dead);
+      setText('e-removed', eg.removed == null ? '—' : eg.removed);
       var noteEl = $('e-note');
       if (noteEl) noteEl.textContent = eg.note || '';
       var errBox = $('e-err');
@@ -289,6 +293,7 @@
         errBox.textContent = eg.lastError ? 'Last egress error: ' + eg.lastError : '';
         errBox.hidden = !eg.lastError;
       }
+      fillEgressCandidates(eg);
     }
     if (d.donationLimit) {
       setText('d-verifying', d.donationLimit.verifying + ' / ' + d.donationLimit.concurrency);
@@ -869,6 +874,113 @@
       }
       postSource(body2);
     });
+  }
+
+  /* ── egress routes ────────────────────────────────────────────────
+   * Filled from /status only: a route the hub does not report does not appear.
+   * State and health are two different facts — a route can be live and failing,
+   * or dead for a window and unproven — so the row says both. */
+  /** @param {any} eg */
+  function fillEgressCandidates(eg) {
+    var body = $('e-body');
+    if (!body) return;
+    var tbody = /** @type {HTMLElement} */ (body);
+    /** @type {any[]} */
+    var rows = Array.isArray(eg.candidates) ? eg.candidates : [];
+    tbody.textContent = '';
+    if (!rows.length) {
+      var tr0 = document.createElement('tr');
+      var td0 = document.createElement('td');
+      td0.colSpan = 5;
+      td0.style.color = 'var(--mut)';
+      td0.textContent = 'no egress routes configured (GLM_EGRESS_ROUTES is empty)';
+      tr0.appendChild(td0);
+      tbody.appendChild(tr0);
+      return;
+    }
+    rows.forEach(function (/** @type {any} */ r) {
+      var tr = document.createElement('tr');
+
+      var cell = document.createElement('td');
+      cell.className = 'mono';
+      cell.textContent = r.id;
+      tr.appendChild(cell);
+
+      cell = document.createElement('td');
+      var pill = document.createElement('span');
+      pill.className = 'pill ' + (r.state === 'live' ? 'ok' : r.state === 'dead' ? 'warn' : 'bad');
+      pill.textContent = r.state;
+      if (r.why) pill.title = r.why;
+      cell.appendChild(pill);
+      tr.appendChild(cell);
+
+      cell = document.createElement('td');
+      var hp = document.createElement('span');
+      hp.className = 'pill ' + (r.health === 'ok' ? 'ok' : r.health === 'failing' ? 'bad' : '');
+      hp.textContent = r.health;
+      if (r.why) hp.title = r.why;
+      cell.appendChild(hp);
+      tr.appendChild(cell);
+
+      cell = document.createElement('td');
+      cell.className = 'mono';
+      cell.textContent = String(r.outcomes || 0) + ' / ' + String(r.window || 0);
+      tr.appendChild(cell);
+
+      var acts = document.createElement('td');
+      acts.style.whiteSpace = 'nowrap';
+      if (r.state === 'removed') {
+        var btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'btn';
+        btn.textContent = 'Reinstate';
+        btn.title = 'put this route back in rotation with a cleared history';
+        btn.addEventListener('click', function () { reinstateRoute(r.id); });
+        acts.appendChild(btn);
+      }
+      tr.appendChild(acts);
+      tbody.appendChild(tr);
+    });
+  }
+
+  /** @param {string} id */
+  function reinstateRoute(id) {
+    if (!hasHub) { sayEgress(['no hub — egress routes are read from /status only'], 'note'); return; }
+    fetch(HUB + '/egress/routes', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ action: 'reinstate', id: id })
+    }).then(function (r) {
+      return r.json().then(function (d) { return { status: r.status, d: d }; });
+    }).then(function (res) {
+      if (res.status === 401 || res.status === 403) {
+        sayEgress(['refused (HTTP ' + res.status + '): an admin session is needed'], 'bad');
+        return;
+      }
+      if (res.status !== 200) {
+        sayEgress([(res.d && res.d.error) || 'HTTP ' + res.status], 'bad');
+        return;
+      }
+      sayEgress([id + ' is back in rotation; its history is cleared so it starts unproven'], 'ok');
+      refresh();
+    }).catch(function (e) {
+      sayEgress(['post failed: ' + (e instanceof Error ? e.message : String(e))], 'bad');
+    });
+  }
+
+  /** @param {string[]} lines @param {string} kind */
+  function sayEgress(lines, kind) {
+    var box = $('e-say');
+    if (!box) return;
+    box.textContent = '';
+    var color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : 'var(--mut)';
+    for (var i = 0; i < lines.length; i++) {
+      var row = document.createElement('div');
+      row.textContent = lines[i];
+      row.style.color = color;
+      box.appendChild(row);
+    }
   }
 
   /* ── upstream keys (operator view: the whole pool) ──────────────── */

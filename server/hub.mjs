@@ -272,17 +272,44 @@ const UPSTREAM = {
  * here speaks the Tor control protocol, so claiming more would be a lie.
  *
  * A route whose handshake fails is skipped for GLM_EGRESS_DEAD_MS (60 s), the
- * same dead-proxy bookkeeping the reference projects use, then retried.
+ * same dead-proxy bookkeeping the reference projects use, then retried. Set
+ * GLM_EGRESS_DEAD_MS=0 to disable the cooldown entirely.
+ *
+ * Error-rate health on top of the dead window (REQ-35/36): every call through a
+ * route is recorded as an outcome — a response came back through the tunnel, or
+ * it did not (handshake failed, request timed out, socket died). A route whose
+ * recent outcomes fail at least GLM_EGRESS_ERROR_RATE of the last
+ * GLM_EGRESS_MIN_SAMPLES is removed from rotation outright, because a route the
+ * tunnel opens but that delivers nothing would otherwise sit in rotation
+ * forever, merely "reachable". An upstream HTTP status is the upstream's
+ * answer, not the route's: switching exits does not fix a 400. Removal is
+ * memory-only — POST /egress/routes {action:"reinstate"} brings a route back,
+ * and a restart clears every removal.
  */
 const EGRESS_DEAD_MS = Math.max(0, Number(process.env.GLM_EGRESS_DEAD_MS || 60000) || 0);
+/* Removal thresholds. GLM_EGRESS_ERROR_RATE is the share of recent calls a
+ * route must fail (0 or less disables removal); GLM_EGRESS_MIN_SAMPLES is the
+ * floor below which no verdict is made, so one unlucky call cannot remove a
+ * route. */
+const EGRESS_ERROR_RATE = Number(process.env.GLM_EGRESS_ERROR_RATE || 0.5);
+const EGRESS_MIN_SAMPLES = Math.max(1, Number(process.env.GLM_EGRESS_MIN_SAMPLES || 8) || 8);
+const EGRESS_WINDOW = 20;         // outcomes remembered per route
+/* `pool@host:port` groups a route into a named pool; a plain `host:port` is in
+ * `default`. Pools are tried in the order they first appear, round-robin inside
+ * each — so a `tor@…,tor@…,proxy@…` list drains the Tor pool before the proxy
+ * one, and a single unnamed list behaves exactly as it always did. There is no
+ * SOCKS5 user/password in this client, so `@` is unambiguous. */
 const EGRESS_ROUTES = String(process.env.GLM_EGRESS_ROUTES || '')
   .split(',').map((s) => s.trim()).filter(Boolean)
   .map((entry) => {
-    const cut = entry.lastIndexOf(':');
-    const host = cut > 0 ? entry.slice(0, cut).replace(/^\[|\]$/g, '').trim() : '';
-    const port = Number(cut > 0 ? entry.slice(cut + 1) : '');
-    return host && Number.isInteger(port) && port > 0 && port < 65536
-      ? { host, port, deadUntil: 0 }
+    const at = entry.indexOf('@');
+    const pool = at > 0 ? entry.slice(0, at).trim() : 'default';
+    const target = (at > 0 ? entry.slice(at + 1) : entry).trim();
+    const cut = target.lastIndexOf(':');
+    const host = cut > 0 ? target.slice(0, cut).replace(/^\[|\]$/g, '').trim() : '';
+    const port = Number(cut > 0 ? target.slice(cut + 1) : '');
+    return pool && host && Number.isInteger(port) && port > 0 && port < 65536
+      ? { pool, host, port, deadUntil: 0, removedAt: null, recent: [] }
       : null;
   })
   .filter(Boolean);
@@ -569,11 +596,12 @@ const state = {
   /* Where outbound chat traffic goes, and the single object /status and the
    * panel read. `mode` is the whole truth: 'direct' means nothing is routed
    * (no routes, or GLM_EGRESS_MODE=direct); 'proxy'/'tor' mean each chat call
-   * picks a live route in turn. `routes`/`dead` are counts, `lastError` is the
-   * last routing failure, and `note` says in words what routes and what stays
-   * direct. Never claim routing a call did not get: the per-response label is
-   * x-glm-egress, not this object. */
-  egress: { mode: EGRESS_MODE, routes: EGRESS_ROUTES.length, dead: 0, lastError: null, note: '' },
+   * picks a live route in turn. `routes`/`dead`/`removed` are counts, the
+   * candidates detail comes from egressView(), `lastError` is the last routing
+   * failure, and `note` says in words what routes and what stays direct. Never
+   * claim routing a call did not get: the per-response label is x-glm-egress,
+   * not this object. */
+  egress: { mode: EGRESS_MODE, routes: EGRESS_ROUTES.length, dead: 0, removed: 0, lastError: null, note: '' },
   models: ['glm-4.7', 'glm-4.6', 'glm-5v-turbo'],
   sessions: new Map(),          // sid -> {role, created, lastSeen}
   expiredSessions: 0,           // sign-ins that aged out, counted not dropped
@@ -1339,6 +1367,7 @@ async function verifyDonation(donation, value) {
 function refreshEgress() {
   const e = state.egress;
   e.dead = egressDeadCount();
+  e.removed = egressRemovedCount();
   if (!EGRESS_ROUTES.length) {
     e.note = 'GLM_EGRESS_ROUTES is empty: no egress routes are configured, so every '
       + 'outbound call goes direct';
@@ -1349,12 +1378,52 @@ function refreshEgress() {
       + 'nothing is routed, every outbound call goes direct';
     return;
   }
-  const live = EGRESS_ROUTES.length - e.dead;
+  const live = EGRESS_ROUTES.length - e.dead - e.removed;
+  const poolCount = new Set(EGRESS_ROUTES.map((r) => r.pool)).size;
   e.note = 'chat forwards and the upstream-key probe go through ' + live + ' of '
-    + EGRESS_ROUTES.length + ' ' + (e.mode === 'tor' ? 'Tor' : 'SOCKS5') + ' route(s), round-robin; '
+    + EGRESS_ROUTES.length + ' ' + (e.mode === 'tor' ? 'Tor' : 'SOCKS5') + ' route(s)'
+    + (poolCount > 1 ? ' in ' + poolCount + ' pool(s), pool by pool' : '')
+    + ', round-robin; '
     + 'POST /captcha/verify and the donation exchange stay direct because the captcha widget '
     + 'breaks behind a proxy, and /status-style calls never leave this process';
-  if (!live) e.note += '; every route is dead right now, so calls fall back to direct and say so';
+  if (!live) e.note += '; no route is in rotation right now, so calls fall back to direct and say so';
+  else if (e.removed) e.note += '; ' + e.removed + ' route(s) removed for error rate';
+}
+
+/* The one egress shape (REQ-38): /status and the POST /egress/routes answer
+ * both read this, so the dashboard and the admin surface cannot disagree.
+ * Per-route health is what the outcomes showed, in words: unproven until
+ * GLM_EGRESS_MIN_SAMPLES calls have landed, then ok or failing at the
+ * configured rate. */
+function egressView() {
+  refreshEgress();
+  const now = Date.now();
+  return {
+    mode: state.egress.mode,
+    routes: EGRESS_ROUTES.length,
+    dead: state.egress.dead,
+    removed: state.egress.removed,
+    lastError: state.egress.lastError,
+    note: state.egress.note,
+    candidates: EGRESS_ROUTES.map((r) => {
+      const rec = routeRecord(r);
+      const health = routeHealth(r);
+      return {
+        id: r.host + ':' + r.port,
+        pool: r.pool,
+        state: routeRemoved(r) ? 'removed' : r.deadUntil > now ? 'dead' : 'live',
+        health,
+        outcomes: rec.length,
+        window: EGRESS_WINDOW,
+        deadForMs: r.deadUntil > now ? r.deadUntil - now : 0,
+        removedAt: r.removedAt || null,
+        why: routeRemoved(r)
+          ? 'removed: error rate over the last ' + EGRESS_MIN_SAMPLES + ' calls is at or above '
+            + EGRESS_ERROR_RATE
+          : null,
+      };
+    }),
+  };
 }
 
 /* The exact shape the Settings tab reads in fillStatus(). Field names are its. */
@@ -1531,7 +1600,7 @@ function statusPayload(req) {
     },
 
     features: state.features,
-    egress: state.egress,
+    egress: egressView(),
     models: state.models,
 
     partners: partners.map((p) => ({
@@ -2203,22 +2272,65 @@ function inspectUpstreamKey(key) {
 let egressNext = 0;              // round-robin cursor over EGRESS_ROUTES
 let egressFallbackLogged = false;
 
-function pickEgress() {
-  const e = state.egress;
-  if (e.mode === 'direct' || !EGRESS_ROUTES.length) return null;
-  const now = Date.now();
-  for (let i = 0; i < EGRESS_ROUTES.length; i++) {
-    const route = EGRESS_ROUTES[(egressNext + i) % EGRESS_ROUTES.length];
-    if (route.deadUntil > now) continue;
-    egressNext = (egressNext + i + 1) % EGRESS_ROUTES.length;
-    return route;
-  }
-  return null;                    // every route is dead
+/* The outcome window per route: what this hub observed, not what a route
+ * claims. Recent-first; shift when full. */
+function routeRecord(route) {
+  if (!route.recent) route.recent = [];
+  return route.recent;
+}
+
+function noteEgressOutcome(route, ok) {
+  if (!route) return;
+  const rec = routeRecord(route);
+  rec.unshift({ ok, at: Date.now() });
+  if (rec.length > EGRESS_WINDOW) rec.length = EGRESS_WINDOW;
+}
+
+/* Health from the recorded outcomes, never from reachability alone: a route
+ * the tunnel opens but that delivers nothing fails here, not just one that
+ * refuses the handshake (REQ-35). */
+function routeHealth(route) {
+  const rec = routeRecord(route);
+  const n = Math.min(rec.length, EGRESS_MIN_SAMPLES);
+  if (n < EGRESS_MIN_SAMPLES) return 'unproven';
+  let fails = 0;
+  for (let i = 0; i < n; i++) if (!rec[i].ok) fails++;
+  return fails / n >= EGRESS_ERROR_RATE ? 'failing' : 'ok';
+}
+
+function routeRemoved(route) {
+  return route.removedAt != null;
 }
 
 function egressDeadCount() {
   const now = Date.now();
   return EGRESS_ROUTES.filter((r) => r.deadUntil > now).length;
+}
+
+function egressRemovedCount() {
+  return EGRESS_ROUTES.filter(routeRemoved).length;
+}
+
+function pickEgress(exclude) {
+  const e = state.egress;
+  if (e.mode === 'direct' || !EGRESS_ROUTES.length) return null;
+  const now = Date.now();
+  // Pools in declared order, round-robin inside each: the first pool with a
+  // usable route wins. With one pool this is exactly the old flat rotation.
+  const pools = [];
+  for (const r of EGRESS_ROUTES) if (pools.indexOf(r.pool) < 0) pools.push(r.pool);
+  for (const pool of pools) {
+    const inPool = EGRESS_ROUTES.filter((r) => r.pool === pool);
+    for (let i = 0; i < inPool.length; i++) {
+      const route = inPool[(egressNext + i) % inPool.length];
+      if (route === exclude) continue;     // never retry onto the one that just failed
+      if (route.deadUntil > now) continue;
+      if (routeRemoved(route)) continue;   // removed on error rate, not time
+      egressNext = (egressNext + i + 1) % inPool.length;
+      return route;
+    }
+  }
+  return null;                    // every route is dead or removed
 }
 
 function markEgressDead(route, why) {
@@ -2229,6 +2341,21 @@ function markEgressDead(route, why) {
   log('egress route ' + route.host + ':' + route.port + ' marked dead for '
     + Math.round(EGRESS_DEAD_MS / 1000) + 's: ' + state.egress.lastError
     + ' (' + state.egress.dead + '/' + EGRESS_ROUTES.length + ' dead)');
+}
+
+/* A route whose recent outcomes are mostly failures is taken out of rotation
+ * outright. The dead window would bring it back on a timer no matter how it
+ * was behaving; removal waits for an operator or a restart. There is no
+ * automatic way back — a removed route is never picked again, so it can never
+ * earn its own reprieve. */
+function recheckEgressRemoval(route) {
+  if (EGRESS_ERROR_RATE <= 0) return;
+  if (routeHealth(route) !== 'failing' || routeRemoved(route)) return;
+  route.removedAt = Date.now();
+  state.egress.removed = egressRemovedCount();
+  log('egress route ' + route.host + ':' + route.port + ' removed from rotation: '
+    + 'error rate over the last ' + EGRESS_MIN_SAMPLES + ' calls is above '
+    + EGRESS_ERROR_RATE + ' (POST /egress/routes {action:"reinstate"} to bring it back)');
 }
 
 /* One line when a call has to go direct because nothing is alive — never one
@@ -2243,7 +2370,9 @@ function noteEgressFallback() {
 /* Route one request and label it in `egress.label`. A handshake failure marks
  * that route dead and retries once on the next live one; with none left the
  * call goes direct and says so. Anything else (an upstream refusing, a reset
- * after the tunnel is up) is the upstream's answer, not the route's fault. */
+ * after the tunnel is up) is the upstream's answer, not the route's fault —
+ * but "the route answered" is the route's credit, so the outcome an exit
+ * earns is: a response came back through it, or it did not. */
 async function egressForward(origin, path, request, egress) {
   const mode = state.egress.mode;
   let route = pickEgress();
@@ -2258,18 +2387,35 @@ async function egressForward(origin, path, request, egress) {
   try {
     up = await forward(origin, path, Object.assign({}, request, { route }));
   } catch (e) {
+    if (route) {
+      // The route the call rode delivered nothing. Whether the tunnel refused
+      // or the request died on the way back, it did not deliver.
+      noteEgressOutcome(route, false);
+      recheckEgressRemoval(route);
+    }
     if (!e || !e.tunnel || !route) throw e;
     markEgressDead(route, e);
-    const next = pickEgress();
+    const next = pickEgress(route);
     if (next) {
       egress.label = mode;
-      up = await forward(origin, path, Object.assign({}, request, { route: next }));
+      route = next;               // the retry rides this one; credit follows
+      try {
+        up = await forward(origin, path, Object.assign({}, request, { route: next }));
+      } catch (e2) {
+        noteEgressOutcome(next, false);
+        recheckEgressRemoval(next);
+        throw e2;
+      }
     } else {
       egress.label = 'direct-fallback';
       noteEgressFallback();
+      route = null;               // no route rode this call; nothing to credit
       up = await forward(origin, path, Object.assign({}, request, { route: null }));
     }
   }
+  // A response that came back through the route is the route's credit — the
+  // HTTP status it carried is the upstream's answer, not the route's health.
+  if (route && egress.label !== 'direct-fallback') noteEgressOutcome(route, true);
   if (route && egress.label !== 'direct-fallback' && !egressDeadCount()) {
     // Nothing is dead any more, so the last routing error is history rather
     // than a standing warning.
@@ -3217,6 +3363,44 @@ const server = createServer(async (req, res) => {
       active: (activeCaptchaSource().src || {}).id || null,
       halted: [...reg.halted],
     });
+  }
+
+  /* The egress control (REQ-36/37): a route removed for error rate comes back
+   * only on an operator's word or a restart. Reinstate clears the outcome
+   * window too, so the route starts unproven rather than being re-judged by
+   * the very history that removed it. The declared routes cannot be added or
+   * deleted here — GLM_EGRESS_ROUTES is the operator's declaration, and a
+   * runtime edit to it would make /status describe a deployment that does not
+   * exist. */
+  if (p === '/egress/routes' && req.method === 'POST') {
+    if (!session || !isAdminish(session.role)) {
+      return json(res, session ? 403 : 401, {
+        error: session
+          ? 'changing egress routes needs an admin session; you are ' + session.role
+          : 'changing egress routes needs an admin session; sign in first',
+      });
+    }
+    const body = await readBody(req);
+    const action = body && String(body.action || '');
+    if (action !== 'reinstate') {
+      return json(res, 400, { error: 'action must be "reinstate"' });
+    }
+    const target = EGRESS_ROUTES.find((r) => r.host + ':' + r.port === String(body.id || ''));
+    if (!target) {
+      return json(res, 404, { error: 'no route with that id' });
+    }
+    if (!routeRemoved(target)) {
+      return json(res, 409, {
+        error: target.host + ':' + target.port + ' is not removed; nothing to reinstate',
+        id: target.host + ':' + target.port,
+      });
+    }
+    delete target.removedAt;
+    target.recent = [];
+    state.egress.removed = egressRemovedCount();
+    log('egress route ' + target.host + ':' + target.port + ' reinstated by the operator; '
+      + 'its outcome window is cleared and it starts unproven');
+    return json(res, 200, { ok: true, egress: egressView() });
   }
 
   if (p === '/admin/session/clear' && req.method === 'POST') {

@@ -793,10 +793,16 @@
         <span class="k">Mode</span><span class="v"><span class="pill" id="e-mode">—</span></span>
         <span class="k">Routes</span><span class="v mono" id="e-routes">—</span>
         <span class="k">Dead</span><span class="v mono" id="e-dead">—</span>
+        <span class="k">Removed</span><span class="v mono" id="e-removed">—</span>
         <span class="k">Note</span><span class="v" id="e-note">—</span>
         <span class="k">Last error</span><span class="v mono" id="e-err">—</span>
       </div>
-      <p class="note" style="margin-top:8px">Read-only on purpose. The mode and the routes are the hub's environment — nothing on this page can change them, so nothing here pretends to. proxy/tor read as active, direct as neutral ordinary state.</p>
+      <table style="margin-top:10px">
+        <thead><tr><th>Route</th><th>State</th><th>Health</th><th>Calls kept</th><th></th></tr></thead>
+        <tbody id="e-body"></tbody>
+      </table>
+      <div class="uk-say" id="e-say" role="status" aria-live="polite" style="margin-top:8px"></div>
+      <p class="note" style="margin-top:8px">A route the tunnel opens but that keeps failing calls is removed from rotation, not merely timed out: it comes back on an operator's word (the button) or a restart, never on a timer. A dead window is the shorter punishment — the route is skipped for GLM_EGRESS_DEAD_MS and retried after. The mode and the route list are the hub's environment — nothing on this page can change those, so nothing here pretends to.</p>
     </div>
 
     <div class="card">
@@ -975,10 +981,14 @@
           thing that would spend one is a working upstream, which is the first gap. <b>Close it by</b>
           closing that one.</li>
           <li><b>Egress routing</b> — a hand-written SOCKS5 client tunnels the chat forward and the
-          upstream-key probe through the routes in <b>GLM_EGRESS_ROUTES</b>, round-robin, and each chat
-          response says which one carried it in <b>x-glm-egress</b>. Captcha verification and the donation
-          exchange stay direct, because the widget breaks behind a proxy. <b>Watch it by</b> reading the
-          egress panel: a route that fails a handshake is held dead for <b>GLM_EGRESS_DEAD_MS</b>.</li>
+          upstream-key probe through the routes in <b>GLM_EGRESS_ROUTES</b> (plain or
+          <b>pool@host:port</b>, pools tried in order), round-robin, and each chat
+          response says which one carried it in <b>x-glm-egress</b>. A route that fails a handshake is
+          held dead for <b>GLM_EGRESS_DEAD_MS</b>; one that keeps failing calls is removed from
+          rotation until an operator reinstates it. Captcha verification and the donation
+          exchange stay direct, because the widget breaks behind a proxy. <b>Watch it by</b> reading
+          the egress panel's route table: state and health per route, with the reinstate button on
+          a removed one.</li>
         </ul>
         Everything else on this tab — keys, sessions, the page gate, the mint socket, the even
         spread, expiry and refill, donation verification, the model catalog — is exercised by
