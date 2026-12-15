@@ -248,6 +248,32 @@
     </div>
 
     <div class="card">
+      <h2>Lend an email+password account</h2>
+      <p class="note" style="margin-top:0;margin-bottom:10px">The account kind of the pool: a throwaway address works. The hub proves the credentials by <b>really logging in</b> through the operator-declared exchange for the source — a login that answers no token stores nothing. Afterwards it re-logs in by itself when the upstream refuses the session. What you cannot bring is the login contract: that stays the operator's declaration, so a pasted URL would be ignored. The password is kept in memory only, never written, shown or logged.</p>
+      <form class="uk-form" id="ua-form" autocomplete="off">
+        <div class="row">
+          <select class="in uk-src" id="ua-source" aria-label="which upstream the account is for">
+            <option value="z.ai">z.ai</option>
+            <option value="cn">cn</option>
+          </select>
+          <input class="in" id="ua-email" type="email" autocomplete="off" spellcheck="false"
+            placeholder="email (a throwaway address works)" style="max-width:220px">
+          <input class="in" id="ua-password" type="password" autocomplete="new-password" spellcheck="false"
+            placeholder="password — it is never displayed again">
+          <button class="btn go" type="submit">Contribute</button>
+        </div>
+      </form>
+      <div class="uk-say" id="ua-say" role="status" aria-live="polite"></div>
+      <div class="tbl-scroll" style="margin-top:12px;overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Account</th><th>Source</th><th>Health</th><th>Re-logins</th><th></th></tr></thead>
+          <tbody id="ua-my-body"><tr><td colspan="5" style="color:var(--mut)">not read yet</td></tr></tbody>
+        </table>
+      </div>
+      <p class="note">The row's id is the hub's handle for it — the email stays between you and the login. <b>ok</b> means the login answered and the session token is held; <b>failing</b> with a cooldown means the re-login was refused and will be retried after the wait. Revoking a row drops the account and its live session from the hub's memory.</p>
+    </div>
+
+    <div class="card">
       <h2>What accounts adds over user</h2>
       <ul class="privacy">
         <li class="has"><b>Add tokens and sessions</b> — the account-pool unlock</li>

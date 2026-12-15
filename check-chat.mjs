@@ -961,10 +961,11 @@ try {
     req.on('end', () => {
       let body = null;
       try { body = JSON.parse(raw); } catch { /* keep raw */ }
-      logins.push({ headers: req.headers, body });
+      logins.push({ url: req.url, headers: req.headers, body, tok: null });
       if (loginStatus === 200) {
         loginCounter++;
         const tok = 'acct-token-' + loginCounter + '-' + '0'.repeat(20);
+        logins[logins.length - 1].tok = tok;
         accountTokens.add(tok);
         stubTokenGate.add(tok);
         res.writeHead(200, { 'content-type': 'application/json' });
@@ -1164,6 +1165,174 @@ try {
       plain.kill('SIGTERM');
       await sleep(150);
     }
+
+    /* ── 6c. contributed accounts: the token pool's open door, for the
+     * email+password kind ──────────────────────────────────────────────────
+     * Every signed-in role may hand the hub an account the way they may hand
+     * it a bearer token — a throwaway address included. What a visitor may NOT
+     * bring is a login CONTRACT: the exchange stays the operator's env
+     * declaration, and the probe is that declared login, for real. A login
+     * that answers no token stores nothing; a source with no declared exchange
+     * is refused, not guessed at. And a refusal on the operator's own account
+     * falls through to a contributed one — that is the capacity they add. */
+    const user7 = await signIn7('', '');
+    const partner7 = await signIn7('partner', 'test-partner-key');
+    const contrib = async (cookie, body) => {
+      const r = await fetch(BASE7 + '/upstream/accounts', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify(body),
+      });
+      const text = await r.text();
+      let parsed = null; try { parsed = JSON.parse(text); } catch { /* keep text */ }
+      return { status: r.status, body: parsed, text };
+    };
+    const listContrib = async (cookie) => {
+      const r = await fetch(BASE7 + '/upstream/accounts', { headers: { cookie } });
+      const text = await r.text();
+      let parsed = null; try { parsed = JSON.parse(text); } catch { /* keep text */ }
+      return { status: r.status, body: parsed, text };
+    };
+    const revokeContrib = async (cookie, id) => {
+      const r = await fetch(BASE7 + '/upstream/accounts/revoke', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', cookie },
+        body: JSON.stringify({ id }),
+      });
+      const text = await r.text();
+      let parsed = null; try { parsed = JSON.parse(text); } catch { /* keep text */ }
+      return { status: r.status, body: parsed, text };
+    };
+
+    const loginsBefore = logins.length;
+    seen.length = 0;
+    // The body carries a loginUrl on purpose: it must be ignored. If the hub
+    // honoured a contributor's URL it would be a credential relay, not a pool.
+    const gaveA = await contrib(user7, {
+      source: 'z.ai',
+      email: 'throwaway-a@example.com',
+      password: 'pw-contrib-a',
+      loginUrl: 'http://127.0.0.1:' + LOGIN_PORT + '/attacker/login',
+    });
+    const tokenA = logins[logins.length - 1].tok;
+    check('any signed-in role may contribute an account, and the probe is a real login',
+      gaveA.status === 200 && gaveA.body && gaveA.body.ok === true
+        && typeof gaveA.body.id === 'string' && /^[0-9a-f]{8}$/.test(gaveA.body.id)
+        && logins.length === loginsBefore + 1,
+      'HTTP ' + gaveA.status + ' body=' + JSON.stringify(gaveA.body).slice(0, 300)
+        + ' logins=' + logins.length);
+
+    const probeHit = logins[logins.length - 1] || {};
+    check("a contributor cannot bring a login contract — the operator's declared URL is what was called",
+      probeHit.url === '/auth/login'
+        && (probeHit.body || {}).email === 'throwaway-a@example.com'
+        && (probeHit.body || {}).password === 'pw-contrib-a'
+        && probeHit.body.loginUrl === undefined,
+      'the login stub saw ' + probeHit.url + ' for '
+        + JSON.stringify((probeHit.body || {}).email));
+
+    const dupA = await contrib(partner7, {
+      source: 'z.ai', email: 'throwaway-a@example.com', password: 'pw-contrib-a',
+    });
+    check('the same credentials are one row, not two',
+      dupA.status === 409 && dupA.body && dupA.body.id === gaveA.body.id,
+      'HTTP ' + dupA.status + ' body=' + JSON.stringify(dupA.body).slice(0, 200));
+
+    const listedAfter = await status7(admin7);
+    const selfListed = await fetch(BASE7 + '/status/self', { headers: { cookie: admin7 } })
+      .then((r) => r.text());
+    const contributedRows = (((listedAfter.body || {}).contributedAccounts || {}).rows) || [];
+    check('the contributed account is listed as state only — no password, no token',
+      contributedRows.length === 1
+        && contributedRows[0].email === undefined
+        && contributedRows[0].password === undefined
+        && !listedAfter.text.includes('pw-contrib-a')
+        && !listedAfter.text.includes('throwaway-a@example.com')
+        && !selfListed.includes('pw-contrib-a')
+        && !selfListed.includes('acct-token'),
+      'rows=' + JSON.stringify(contributedRows).slice(0, 300));
+
+    const asUser = await listContrib(user7);
+    const asAdmin = await listContrib(admin7);
+    check('a contributor sees their own row, an admin sees every row',
+      asUser.status === 200 && asUser.body.accounts.length === 1
+        && asAdmin.status === 200 && asAdmin.body.accounts.length === 1
+        && asUser.body.scope !== asAdmin.body.scope
+        && !asUser.text.includes('pw-contrib-a'),
+      'user=' + asUser.body.accounts.length + ' scope=' + asUser.body.scope
+        + ' | admin=' + asAdmin.body.accounts.length + ' scope=' + asAdmin.body.scope);
+
+    // The declared login refuses these credentials: no token, no row.
+    loginStatus = 401;
+    const loginsBeforeBad = logins.length;
+    const denied = await contrib(user7, {
+      source: 'z.ai', email: 'throwaway-b@example.com', password: 'pw-contrib-b',
+    });
+    const afterDenied = await listContrib(admin7);
+    check('a login that answers no token refuses the contribution and stores nothing',
+      denied.status === 400 && logins.length === loginsBeforeBad + 1
+        && afterDenied.body.accounts.length === 1,
+      'HTTP ' + denied.status + ' body=' + JSON.stringify(denied.body).slice(0, 260)
+        + ' rows=' + afterDenied.body.accounts.length);
+    loginStatus = 200;
+
+    // A source with no declared exchange: refused with the reason, never a guess.
+    const noExchange = await contrib(user7, {
+      source: 'cn', email: 'throwaway-c@example.com', password: 'pw-contrib-c',
+    });
+    check('a source with no declared login exchange is refused instead of invented',
+      noExchange.status === 501 && /GLM_CN_LOGIN_URL/.test(noExchange.text),
+      'HTTP ' + noExchange.status + ' body=' + JSON.stringify(noExchange.body).slice(0, 260));
+
+    // A second contributor, so ownership is real and not a formality.
+    const gaveB = await contrib(partner7, {
+      source: 'z.ai', email: 'throwaway-d@example.com', password: 'pw-contrib-d',
+    });
+    const stealB = await revokeContrib(user7, gaveB.body && gaveB.body.id);
+    check("another visitor cannot revoke somebody else's contributed account",
+      gaveB.status === 200 && stealB.status === 403,
+      'contribute HTTP ' + gaveB.status + ' revoke HTTP ' + stealB.status);
+
+    // The capacity contributed accounts add: with the operator's login dead, a
+    // refused operator token falls through to a contributed account and the
+    // call still answers. The two-attempt cap still holds — one fall-through
+    // per call, so the first contributed row is what the retry reaches.
+    loginStatus = 401;
+    stubTokenGate.clear();
+    stubTokenGate.add(tokenA);
+    seen.length = 0;
+    const viaContrib = await chat7();
+    check('a contributed account covers the operator login being dead — the call still answers',
+      viaContrib.status === 200 && viaContrib.headers.get('x-glm-key') === 'account'
+        && seen.some((s) => String(s.headers.authorization) === 'Bearer ' + tokenA),
+      'HTTP ' + viaContrib.status + ' key=' + viaContrib.headers.get('x-glm-key')
+        + ' auths=' + JSON.stringify(seen.map((s) => String(s.headers.authorization).slice(0, 22))));
+    loginStatus = 200;
+
+    // Revoke: the owner drops their own, an admin drops anyone's.
+    const dropA = await revokeContrib(user7, gaveA.body.id);
+    const dropB = await revokeContrib(admin7, gaveB.body.id);
+    const afterDrop = await listContrib(admin7);
+    check('a revoked account leaves the pool, and the owner may revoke their own',
+      dropA.status === 200 && dropB.status === 200 && afterDrop.body.accounts.length === 0,
+      'dropA=' + dropA.status + ' dropB=' + dropB.status
+        + ' left=' + afterDrop.body.accounts.length);
+
+    const gone = await revokeContrib(admin7, gaveA.body.id);
+    check('a revoked account is gone for good, not merely hidden',
+      gone.status === 404, 'HTTP ' + gone.status);
+
+    // A visitor with no session is refused on every account route — the tab
+    // never gets to send credentials anonymously.
+    const anonPost = await fetch(BASE7 + '/upstream/accounts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: 'z.ai', email: 'x@example.com', password: 'pw-anon-1' }),
+    });
+    const anonGet = await fetch(BASE7 + '/upstream/accounts');
+    check('the account routes need a session, like the token pool they mirror',
+      anonPost.status === 401 && anonGet.status === 401,
+      'POST ' + anonPost.status + ' GET ' + anonGet.status);
   } finally {
     hub7.kill('SIGTERM');
     await sleep(150);

@@ -354,6 +354,10 @@ const ACCOUNT_RELOGIN_COOLDOWN_MS = Math.max(
   1000,
   Number(process.env.GLM_ACCOUNT_RELOGIN_COOLDOWN_MS || 5 * 60 * 1000) || 5 * 60 * 1000
 );
+/* Why the last login probe failed — module-level because accountRelogin sets
+ * it and the contribute route reads it back for the visitor's checks list. */
+let probeNote = '';
+let probeStatus = 0;
 /* How long a token the upstream refused is held before it is tried again: long
  * enough that a refusal is not re-spent on every poll, short enough that a
  * token that was only throttled comes back on its own. */
@@ -599,6 +603,13 @@ const state = {
    * Memory is where the run's live token lives; the email and password are
    * env-only and are never written down by the hub. */
   upstreamAccounts: new Map(),
+  /* The same kind, contributed by any signed-in visitor (the token pool's
+   * open door, for accounts): keyed by a hash of email+password, many per
+   * source, memory only — the password exists to be re-logged with and is
+   * therefore never serialised, never shown, never logged. The login
+   * exchange is still the operator's env declaration per source; a
+   * contributor brings credentials, never a contract. */
+  contributedAccounts: new Map(),
   donated: [],                  // partner-donated tokens/sessions, with verification status
   donatedSeq: 0,
   donateThrottled: 0,           // donations refused because that caller was already verifying
@@ -1661,6 +1672,26 @@ function statusPayload(req) {
         + 'A chat refusal on the account kind tries it once (cooldown-gated); until a token is '
         + 'held, calls fall through to the other credential kinds',
     },
+    // Accounts visitors contributed: the same kind, the same metadata-only rule.
+    // Only the STATE is here — no email, no password, no token. One row per
+    // contributed account, whichever source.
+    contributedAccounts: {
+      rows: [...state.contributedAccounts.values()].map((a) => ({
+        id: a.id,
+        source: a.source,
+        addedBy: a.addedBy,
+        health: a.health,
+        hasToken: Boolean(a.token),
+        relogins: a.relogins,
+        coolingUntil: a.reloginUntil > Date.now() ? a.reloginUntil : null,
+        at: a.at,
+      })),
+      note: 'accounts any signed-in visitor contributed (the token pool\'s open door, for email+'
+        + 'password). Held in memory only, one row per account, many per source; the password is '
+        + 'never listed, written, shown or logged. A row exists only because the operator-declared '
+        + 'login answered those credentials with a token. Spent after the operator\'s own account '
+        + 'and before GLM_UPSTREAM_KEY',
+    },
     chat: Object.assign({}, state.chat, {
       byModel: Object.keys(state.chat.byModel).sort().map((id) => {
         const b = state.chat.byModel[id];
@@ -2698,6 +2729,19 @@ async function probeWithKey(source, key, tag, egress) {
  * 'ok' first, then 'unverified'), then GLM_UPSTREAM_KEY, then nothing. A dead
  * token is skipped until its hold expires; after that it is a candidate again,
  * relabelled 'unverified' because nothing re-proved it. */
+/* The operator's declared login contract for a source, from the env block
+ * above: the URL and the response field. Contributors inherit these — they
+ * bring credentials, never a contract. */
+function operatorLoginUrl(source) {
+  const a = UPSTREAM_ACCOUNTS.find((x) => x.id === source);
+  return a ? a.loginUrl : '';
+}
+
+function operatorTokenField(source) {
+  const a = UPSTREAM_ACCOUNTS.find((x) => x.id === source);
+  return (a && a.tokenField) || 'token';
+}
+
 function upstreamCredentials(source) {
   const now = Date.now();
   const pool = [...state.upstreamKeys.values()]
@@ -2723,6 +2767,15 @@ function upstreamCredentials(source) {
   if (acct && acct.configured && (acct.token || !(acct.reloginUntil > now))) {
     out.push({ key: acct.token || '', kind: 'account', entry: null, account: acct });
   }
+  // Contributed accounts (the token pool's open door, for the email+password
+  // kind): after the operator's own account, before the env key. Same shape,
+  // same rules — a healthy token first, a cooled-down login not retried.
+  const contrib = [...state.contributedAccounts.values()]
+    .filter((a) => a.source === source && (a.token || !(a.reloginUntil > now)));
+  contrib.sort((a, b) => (a.health === 'ok' ? 0 : 1) - (b.health === 'ok' ? 0 : 1));
+  for (const a of contrib) {
+    out.push({ key: a.token || '', kind: 'account', entry: null, account: a });
+  }
   if (UPSTREAM.key) out.push({ key: UPSTREAM.key, kind: 'env', entry: null });
   if (!out.length) out.push({ key: '', kind: 'none', entry: null });
   return out;
@@ -2739,8 +2792,13 @@ function upstreamCredentials(source) {
 async function accountRelogin(acct, cause) {
   const src = acct.source;
   if (!acct.loginUrl) {
-    acct.note = 'no login URL is declared (GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN')
-      + '_LOGIN_URL), so a dead session cannot be re-logged';
+    // The env account names the env knob that would fix it; a contributed row
+    // already carries the operator's declared URL per source, so it only says
+    // no exchange is declared for its source.
+    acct.note = acct.contributed
+      ? 'no login URL is declared for ' + src + ', so a dead session cannot be re-logged'
+      : 'no login URL is declared (GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN')
+        + '_LOGIN_URL), so a dead session cannot be re-logged';
     log('account ' + src + ' cannot re-login: ' + acct.note);
     return false;
   }
@@ -2770,9 +2828,10 @@ async function accountRelogin(acct, cause) {
       acct.lastStatus = r.status;
       acct.reloginUntil = 0;
       acct.note = 're-logged after ' + cause + ' (' + r.status + ')';
+      probeNote = ''; probeStatus = r.status;
       log('account ' + src + ' re-logged in (HTTP ' + r.status + '), a fresh session token is held');
       scheduleSaveState();
-      return true;
+      return acct;                      // truthy for the callers; token fields for the contribute probe
     }
     acct.health = 'failing';
     acct.lastStatus = r.status;
@@ -2780,6 +2839,7 @@ async function accountRelogin(acct, cause) {
     acct.note = 'the declared login answered HTTP ' + r.status
       + (answer && !token ? ' without a "' + acct.tokenField + '" field' : '')
       + '; token unchanged';
+    probeNote = acct.note; probeStatus = r.status;   // surfaced by the contribute probe
     log('account ' + src + ' re-login refused: HTTP ' + r.status + '; keeping the old token');
     return false;
   } catch (e) {
@@ -2787,6 +2847,7 @@ async function accountRelogin(acct, cause) {
     acct.reloginUntil = now + ACCOUNT_RELOGIN_COOLDOWN_MS;
     acct.note = 'the declared login is unreachable ('
       + (e && e.name === 'AbortError' ? 'timed out' : 'could not connect') + ')';
+    probeNote = acct.note; probeStatus = 0;
     log('account ' + src + ' re-login failed: ' + acct.note);
     return false;
   }
@@ -2922,6 +2983,19 @@ const server = createServer(async (req, res) => {
       myKeys: [...state.upstreamKeys.values()]
         .filter((k) => k.addedBy === contributorOf(session))
         .map(upstreamKeyRow),
+      // The accounts this person contributed: state only, never the email or
+      // the password — not even their own.
+      myAccounts: [...state.contributedAccounts.values()]
+        .filter((a) => a.addedBy === contributorOf(session))
+        .map((a) => ({
+          id: a.id,
+          source: a.source,
+          health: a.health,
+          hasToken: Boolean(a.token),
+          relogins: a.relogins,
+          coolingUntil: a.reloginUntil > Date.now() ? a.reloginUntil : null,
+          at: a.at,
+        })),
     });
   }
 
@@ -3422,6 +3496,157 @@ const server = createServer(async (req, res) => {
     state.upstreamKeys.delete(hash);
     log('upstream key ' + id + ' revoked by ' + contributorOf(session)
       + ' (' + state.upstreamKeys.size + ' held)');
+    return json(res, 200, { ok: true, id, removed: true });
+  }
+
+  /* ── contributed accounts: the token pool's open door, for the email+
+   * password kind. Any signed-in role may hand the hub an account the way
+   * they may hand it a bearer token — a throwaway address included — because
+   * a credential freely given is the pool's whole model (DECISION-09). What a
+   * contributor may NOT bring is a login contract: the exchange is the
+   * operator's env declaration per source (GLM_<SRC>_LOGIN_URL), and the
+   * probe below IS that declared login. A login that answers no usable token
+   * is a refused contribution — nothing is stored. The password is kept in
+   * memory only, because re-login is the point of the kind; it is never
+   * serialised, shown or logged. */
+  if (p === '/upstream/accounts' && req.method === 'POST') {
+    if (!session) {
+      return json(res, 401, { error: 'a session is required to contribute an account; sign in first' });
+    }
+    const body = await readBody(req);
+    if (!body || typeof body !== 'object') return json(res, 400, { error: 'bad json' });
+
+    const source = String(body.source || '');
+    if (!UPSTREAM_KEY_SOURCES.includes(source)) {
+      return json(res, 400, { error: 'source must be one of: ' + UPSTREAM_KEY_SOURCES.join(', ') });
+    }
+    const email = String(body.email || '').trim();
+    const password = String(body.password || '');
+    const checks = [];
+    if (!/^[^\s@]+@[^\s@]+$/.test(email) || email.length > 254) {
+      return json(res, 400, { error: 'send the account email as {source, email, password}', source, checks });
+    }
+    if (password.length < 6 || password.length > 4096 || /[\x00-\x1f\x7f]/.test(password)) {
+      return json(res, 400, {
+        error: 'password must be 6 to 4096 characters without control characters',
+        source, checks,
+      });
+    }
+    checks.push('shape: an email and a password, no control characters');
+
+    const hash = upstreamKeyHash(source, email + '\0' + password);
+    if (state.contributedAccounts.has(hash)) {
+      const row = state.contributedAccounts.get(hash);
+      return json(res, 409, {
+        error: 'this ' + source + ' account is already contributed',
+        id: row.id,
+        source,
+        note: 'one account is one row; revoke it first if it must be replaced',
+      });
+    }
+    checks.push('duplicate: no row for these credentials');
+
+    const loginUrl = operatorLoginUrl(source);
+    if (!loginUrl) {
+      return json(res, 501, {
+        error: 'no login exchange is declared for ' + source
+          + ' (the operator sets GLM_' + (source === 'z.ai' ? 'ZAI' : 'CN') + '_LOGIN_URL)',
+        source,
+        checks: checks.concat('login: not attempted — the hub knows no exchange for this source, and invents none'),
+      });
+    }
+
+    // The probe is the declared login, for real: the only proof these
+    // credentials can hold a session is the exchange answering one.
+    const probe = await accountRelogin({
+      source, email, password, loginUrl,
+      tokenField: operatorTokenField(source),
+      token: '', tokenAt: null, health: 'unverified', relogins: 0,
+      lastStatus: null, reloginUntil: 0, note: '',
+    }, 'contribution check');
+    if (!probe) {
+      return json(res, 400, {
+        error: 'the declared login did not answer these credentials with a token',
+        source,
+        checks: checks.concat('login: ' + (probeNote || 'no token came back')),
+      });
+    }
+    checks.push('login: answered HTTP ' + (probeStatus || 200) + ' with a token');
+
+    const row = {
+      id: hash.slice(0, 8),
+      source,
+      email,
+      password,                         // memory only, never serialised
+      loginUrl,
+      tokenField: operatorTokenField(source),
+      contributed: true,
+      token: probe.token || '',
+      tokenAt: probe.tokenAt || null,
+      health: 'ok',
+      relogins: probe.relogins || 0,
+      lastStatus: probeStatus || 200,
+      reloginUntil: 0,
+      note: 'contributed by ' + contributorOf(session) + '; the declared login answered it with a token',
+      addedBy: contributorOf(session),
+      at: Date.now(),
+    };
+    state.contributedAccounts.set(hash, row);
+    log('account ' + row.id + ' (' + source + ') contributed by ' + row.addedBy
+      + ' — the declared login answered it; held in memory only');
+    return json(res, 200, {
+      ok: true,
+      id: row.id,
+      source,
+      health: row.health,
+      checks,
+      note: 'memory only: the password is never written down, shown or logged; the login exchange stays the operator-declared one',
+    });
+  }
+
+  // Metadata only — the password and token never leave the store. A
+  // contributor sees their own rows; an admin sees every row.
+  if (p === '/upstream/accounts' && req.method === 'GET') {
+    if (!session) return json(res, 401, { error: 'a session is required to read contributed accounts; sign in first' });
+    const rows = [...state.contributedAccounts.values()]
+      .filter((a) => isAdminish(session.role) || a.addedBy === contributorOf(session))
+      .map((a) => ({
+        id: a.id,
+        source: a.source,
+        email: a.email,
+        addedBy: a.addedBy,
+        at: a.at,
+        health: a.health,
+        hasToken: Boolean(a.token),
+        relogins: a.relogins,
+        coolingUntil: a.reloginUntil > Date.now() ? a.reloginUntil : null,
+      }));
+    return json(res, 200, {
+      ok: true,
+      total: rows.length,
+      accounts: rows,
+      scope: isAdminish(session.role) ? 'every contributed account' : 'your contributions only',
+      note: 'metadata only — the password and the live token are never listed',
+    });
+  }
+
+  if (p === '/upstream/accounts/revoke' && req.method === 'POST') {
+    if (!session) return json(res, 401, { error: 'a session is required to revoke an account; sign in first' });
+    const body = await readBody(req);
+    const id = String((body && body.id) || '').trim();
+    if (!id) return json(res, 400, { error: 'send {id} (the id GET /upstream/accounts lists)' });
+    let hash = null;
+    for (const [h, a] of state.contributedAccounts) if (a.id === id) { hash = h; break; }
+    if (!hash) return json(res, 404, { error: 'no contributed account with id ' + id });
+    const row = state.contributedAccounts.get(hash);
+    if (row.addedBy !== contributorOf(session) && !isAdminish(session.role)) {
+      return json(res, 403, {
+        error: 'only the contributor (' + row.addedBy + ') or an admin may revoke this account',
+      });
+    }
+    state.contributedAccounts.delete(hash);
+    log('account ' + id + ' (' + row.source + ') revoked by ' + contributorOf(session)
+      + ' (' + state.contributedAccounts.size + ' held)');
     return json(res, 200, { ok: true, id, removed: true });
   }
 

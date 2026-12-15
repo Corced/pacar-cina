@@ -262,6 +262,133 @@
   if (ukForm) ukForm.addEventListener('submit', function (e) { e.preventDefault(); contributeKey(); });
   refreshKeys();
 
+  /* ── contributed accounts: the same open door, for the email+password kind ── */
+  /** @typedef {{ id: string, source: string, health: string, hasToken?: boolean,
+   *   relogins?: number, coolingUntil?: number | null }} MyAccount */
+
+  var uaStatus = $('ua-say');
+  /** @param {string} text @param {string} kind */
+  function uaSay(text, kind) {
+    if (!uaStatus) return;
+    uaStatus.textContent = text;
+    uaStatus.style.color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : 'var(--mut)';
+  }
+
+  /** @param {MyAccount[]} rows */
+  function fillMyAccounts(rows) {
+    var body = $('ua-my-body');
+    if (!body) return;
+    body.textContent = '';
+    if (!rows || !rows.length) {
+      var tr = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 5;
+      td.style.color = 'var(--mut)';
+      td.textContent = 'no contributed account of yours is held';
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    for (var i = 0; i < rows.length; i++) {
+      var a = rows[i];
+      var tr = document.createElement('tr');
+      var id = document.createElement('td');
+      id.className = 'mono';
+      id.textContent = a.id;
+      tr.appendChild(id);
+      var src = document.createElement('td');
+      src.textContent = a.source;
+      tr.appendChild(src);
+      var health = document.createElement('td');
+      health.appendChild(healthTag(a.health));
+      tr.appendChild(health);
+      var rel = document.createElement('td');
+      rel.textContent = String(a.relogins == null ? '—' : a.relogins);
+      tr.appendChild(rel);
+      var acts = document.createElement('td');
+      var b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'btn';
+      b.textContent = 'Revoke';
+      (function (id) { b.addEventListener('click', function () { revokeAccount(id); }); })(a.id);
+      acts.appendChild(b);
+      tr.appendChild(acts);
+      body.appendChild(tr);
+    }
+  }
+
+  function refreshMyAccounts() {
+    fetch(HUB + '/status/self', { credentials: 'same-origin', cache: 'no-store', headers: { accept: 'application/json' } })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d || !Array.isArray(d.myAccounts)) return;
+        fillMyAccounts(d.myAccounts);
+      })
+      .catch(function () { /* no hub: leave the placeholder */ });
+  }
+
+  /** @param {string} id */
+  function revokeAccount(id) {
+    if (!window.confirm('Revoke contributed account ' + id + '? Its live session is dropped from the hub at once.')) return;
+    fetch(HUB + '/upstream/accounts/revoke', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: id }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }); })
+      .then(function (o) {
+        if (o.status !== 200) {
+          uaSay('revoke refused: ' + keysReason(o.status, o.d), 'bad');
+          log('Contributed account ' + id + ' was not revoked (HTTP ' + o.status + ').');
+          return;
+        }
+        uaSay('revoked ' + id + ' — the hub dropped the account and its session', 'ok');
+        log('Revoked contributed account ' + id + '.');
+        refreshMyAccounts();
+      })
+      .catch(function () { uaSay('No hub answered — nothing was revoked.', 'bad'); });
+  }
+
+  function contributeAccount() {
+    var sel = select('ua-source');
+    var mail = input('ua-email');
+    var pass = input('ua-password');
+    var email = mail ? mail.value.trim() : '';
+    var password = pass ? pass.value : '';
+    if (!email || !password) { uaSay('nothing to send — the hub needs both the email and the password', 'bad'); return; }
+    fetch(HUB + '/upstream/accounts', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: sel ? sel.value : 'z.ai', email: email, password: password }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }); })
+      .then(function (o) {
+        var d = o.d || {};
+        if (pass) pass.value = '';
+        if (o.status === 200 && d && d.ok) {
+          if (mail) mail.value = '';
+          uaSay('held as ' + d.id + ' for ' + d.source + ' — the login answered, health: ' + d.health
+            + (checksOf(d).length ? ' — ' + checksOf(d).join(' · ') : ''), 'ok');
+          log('Contributed an account for ' + d.source + ': held as ' + d.id + '.');
+          refreshMyAccounts();
+          return;
+        }
+        uaSay(keysReason(o.status, d) + (checksOf(d).length ? ' — ' + checksOf(d).join(' · ') : ''), 'bad');
+        log('The hub refused a contributed account: ' + keysReason(o.status, d) + ' (nothing was stored).');
+      })
+      .catch(function () {
+        uaSay('No hub on this origin — nothing was sent, and the credentials were not read anywhere.', 'bad');
+        log('No hub listening: the account credentials were not sent anywhere.');
+        if (pass) pass.value = '';
+      });
+  }
+
+  var uaForm = $('ua-form');
+  if (uaForm) uaForm.addEventListener('submit', function (e) { e.preventDefault(); contributeAccount(); });
+  refreshMyAccounts();
+
   /* ── donations ─────────────────────────────────────────────────── */
   var donateStatus = $('donate-status');
   /** @param {string} text @param {string} kind */
