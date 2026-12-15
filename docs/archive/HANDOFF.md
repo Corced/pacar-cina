@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (422 assertions: 73 hub,
-157 config, 9 multi-partner, 126 chat, 57 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (434 assertions: 73 hub,
+157 config, 9 multi-partner, 126 chat, 69 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -709,7 +709,7 @@ Nine suites and the doctor's self-test, all must exit 0:
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
 | `check-config.mjs`    | 157                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, server-side session expiry, a pool that survives a restart |
 | `check-chat.mjs`      | 126                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
-| `check-people.mjs`    | 57                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded |
+| `check-people.mjs`    | 69                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink: same document as the file, recovery from the DB alone, newest-wins without merging |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |
 

@@ -138,12 +138,19 @@ Shape in the active build:
 
 ### 2.8 Persistence
 
-Name: `GLM_STATE_FILE` in the active build.
-Purpose: keep the people directory and unexpired minted captcha params across restarts.
+Name: `GLM_STATE_FILE` and `GLM_STATE_DB` in the active build — `saveState()` / `buildStateDoc()` / `readStateDoc()` / `openStateDb()` in `server/hub.mjs`.
+Purpose: keep the people directory and unexpired minted captcha params across restarts (`REQ-44`, `REQ-51`).
 Inputs: changes to people, minted params, revoke/rotate events.
-Outputs: JSON file written on every change, reloaded on start.
-Dependencies: `server/hub.mjs` state write path.
-State: names, salts, scrypt hashes, minted params inside their TTL, seeded superadmin.
+Outputs: one JSON document, written on every change; to the file, to the SQLite row, or both, depending on what is configured.
+Dependencies: `server/hub.mjs` state write path; `node:sqlite` (built in, Node 22.5+) for the DB sink only.
+State: names, salts, scrypt hashes, minted params inside their TTL, seeded superadmin — and nothing else: sessions, jobs, chat and the ledger die with the process on purpose.
+
+Shape in the active build:
+- One document, one builder. `buildStateDoc()` composes it; the JSON file and the SQLite row both receive that exact object, so two configured sinks cannot disagree about what the state is.
+- Reads prefer the newer. `readStateDoc()` reads the file and the DB, compares `savedAt`, and returns the newer. Never merges: a merge would resurrect a person one store deliberately revoked. A recovering hub rewrites the other sink on its next save, so the pair re-converges without anyone copying files.
+- The DB is a local file, not a server. `GLM_STATE_DB` takes a path; `node:sqlite` opens it and creates one `state` table with one row. A `DATABASE_URL` server database stays out of scope for the active build (`OOS-03`); that story belongs to the Python target.
+- Failure is logged, not fatal. A sink that cannot be written says so and the hub keeps serving from memory — refusing the whole site over a persistence error loses more than a stale file does. The one exception is `GLM_STATE_DB` on a Node without `node:sqlite`: that exits at startup with the reason, because running silently without the store it was told to use is the failure worth refusing.
+- Neither sink holds a credential. A person's key is a scrypt hash with a per-person salt; a pool `param` is a single-use Aliyun answer, not an upstream key. Contributed upstream tokens are never written to either store.
 
 ---
 
@@ -183,7 +190,39 @@ Python target (documented alternative):
 
 ### 4.2 Python target
 
-- [MISSING — AUTHOR INPUT NEEDED] exact persistence adapter for the Python target. The handoff §6 specifies `DATABASE_URL` primary with a `/data` SQLite fallback; the active build does not use that story.
+- Persistence follows the handoff §6: `DATABASE_URL` primary, with a `/data` SQLite file as the fallback when no URL is configured. The active build's `GLM_STATE_FILE` story is not reused there; the state document is the same shape so a migration is a copy, not a rewrite.
+- The target is not started. The adapter is named here so the shape is decided, not so it can be claimed as built.
+- File tree (this target only; the active build does not have it):
+  ```
+  glm2api/
+    app/
+      main.py            FastAPI app, startup/shutdown, router includes
+      config.py          environment -> settings, no behaviour
+      deps.py            session dependency, role gates (partner/admin/superadmin)
+      models.py          pydantic request/response shapes
+      routers/
+        session.py       POST/GET /session, the captcha sign-in gate
+        status.py        GET /status, /status/self
+        pool.py          the mint socket, jobs, pool spend/refund
+        chat.py          /v1/models, /v1/chat/completions, the conversation ledger
+        captcha.py       /captcha/verify, /captcha/login/verify, /captcha/sources
+        egress.py        /egress/routes, route health
+        people.py        /people, revoke, rotate
+        upstream.py      /upstream/keys, donations
+      services/
+        captcha/         sources.py (registry, chain), verify.py (Aliyun exchange)
+        egress/          client.py (SOCKS5), health.py (outcome window), routes.py
+        telemetry.py     per-model counters, tool-call relay, zero-token flag
+        state.py         persistence: DATABASE_URL primary, /data SQLite fallback
+        ws.py            the mint socket (one websockets server, same protocol)
+    static/              the same `public/` tree, served as-is
+    tests/               the check suite, ported from the .mjs files
+    requirements.txt     fastapi, uvicorn, httpx, pydantic, websockets, sqlalchemy
+    Dockerfile           python:3.12-slim, port 7860
+  ```
+
+  The split is by route group and by the module boundaries the active build already has, so the two targets can be read side by side: `routers/` is what `hub.mjs`'s route chain is, `services/captcha` and `services/egress` are the two modules the active build folded into `hub.mjs`.
+- What is deliberately not decided here: the exact `DATABASE_URL` dialect support (SQLite and Postgres both? one only?), and whether `requirements.txt` pins versions. Both wait for the target to actually be started.
 
 ---
 
@@ -233,4 +272,16 @@ Tradeoff: that would hide the conflict between "authorized pool" and "do not imp
 DECISION-07: Mark several module-layout and upstream-shape questions as missing rather than invent them.
 Reason: the handoff gives intent, not the exact active-build wiring.
 Alternative considered: invent a concrete layout and upstream model.
-Tradeoff: that would make the doc set assert decisions the author has not made.
+Tradeoff: that would make the doc set assert decisions the author has not made. (Superseded in part: the module layout settled as folded-into-hub, and the pool model is now stated in DECISION-09.)
+
+DECISION-08: Persist the active build to `GLM_STATE_FILE`, with `GLM_STATE_DB` as an optional second sink for the same document.
+Reason: an operator asked for a queryable store without giving up the file; `node:sqlite` ships with the runtime, so the second sink costs no dependency.
+Alternative considered: make the DB primary with the file as a fallback, or migrate one onto the other.
+Tradeoff: one store is simpler, but the file is what the existing suites prove and the operator asked for alongside, not instead. Both sinks carry one document, `readStateDoc()` reads the newest, and nothing merges — a merge would resurrect a person the other store revoked.
+Consequence: both stores are written on every save; a hub that recovers from one rewrites the other, so the pair re-converges on its own. `OOS-03` is narrowed accordingly: `DATABASE_URL` (a server URL) stays out of scope for the active build; a local SQLite file does not need one.
+
+DECISION-09: The upstream pool model carries both credential kinds the handoff names — console session tokens and email+password accounts — with the captcha re-login story the email+password kind requires.
+Reason: the author chose "both". Session tokens are the cheap kind (paste a token, spend it until it dies); email+password accounts are the durable kind (the hub can re-login through the captcha chain when a session dies). One without the other loses either the easy onboarding or the durability.
+Alternative considered: pick one kind and keep the model small.
+Tradeoff: a tokens-only pool cannot survive upstream session expiry; an accounts-only pool makes onboarding a per-source chore.
+Status: stated, not built. Build order when it starts: the account store and the re-login loop first (the new capability), then session tokens as the simpler second kind. Until then the contributed-bearer-token pool is what runs, and `OPEN-02`/`OPEN-04` close as decided here.

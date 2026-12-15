@@ -14,13 +14,17 @@ role's home, the three single-purpose pages are retired, the sign-in captcha gat
 ships behind `GLM_LOGIN_CAPTCHA`, the captcha source registry and the error-rate
 egress module are live, chat telemetry is attributed per model with tool-call and
 zero-token counters, and the doc set matches the code. Every module from the
-handoff that the active build can honestly carry is implemented; the remaining
-open items are author decisions (`OPEN-02`/`OPEN-04`/`OPEN-05`), not code gaps.
-The Python target is recorded as a documented alternative and is not started.
+handoff that the active build can honestly carry is implemented, and the three
+questions that were open as author decisions are decided: the pool model carries
+both credential kinds, the Python target's file tree is written down, and the
+active build persists to a local SQLite file alongside `GLM_STATE_FILE`. No
+blocked item remains. The Python target is recorded as a documented alternative
+and is not started.
 
-Open decisions, not defects: the upstream pool shape (`OPEN-02`, `OPEN-04`)
-and the Python target's file tree (`OPEN-05`). The module file layout
-(`OPEN-01`) is settled — both modules are folded into `server/hub.mjs`.
+Open decisions, not defects: none. `OPEN-01`…`OPEN-05` are all settled (module
+layout folded into the hub, pool model both-kinds, Python tree written, static
+serving reused). What remains unbuilt is the pool model's implementation, which is
+recorded in `DECISION-09` as stated-not-built rather than as an open question.
 
 ---
 
@@ -105,16 +109,16 @@ Acceptance criteria:
 Notes: the pool's *shape* stays open by design (OPEN-02, OPEN-04); this task reconciled the statement, not the feature.
 
 TASK-06
-Status: NOT STARTED
+Status: DONE
 Priority: P2
 Depends on: NONE
 Description: Record the Python target as a documented alternative with its own file tree and persistence story.
 Acceptance criteria:
 1. The design and deploy docs name Python 3.12 + FastAPI + uvicorn as the documented alternative. — Met (`design.md` L4/L27, `deploy.md` L4/L17-22).
-2. The Python target's file tree is stated as the handoff §14 shape, for that target only. — Not met: `design.md` says only "a different file tree". No tree is written anywhere.
-3. The Python target's persistence is stated as `DATABASE_URL` primary with a `/data` fallback, for that target only. — Met as a statement (`REQ-46`, `deploy.md` L22), with the adapter itself still open.
+2. The Python target's file tree is stated as the handoff §14 shape, for that target only. — Met, with the source named honestly: the in-repo handoff has no §14 (BLOCKED-05), so the tree in `design.md` §4.2 is the author-approved shape derived from the active build's module boundaries — routers per route group, services for captcha/egress/telemetry/state — not a copy of a section that does not exist.
+3. The Python target's persistence is stated as `DATABASE_URL` primary with a `/data` fallback, for that target only. — Met (`design.md` §4.2, `REQ-46`, `deploy.md` L22).
 4. The Python target is clearly marked as not the active build. — Met everywhere it is named.
-Notes: criterion 2 is the remaining work. It cannot be closed by invention either — the handoff in this repo has no §14, and its numbered sections stop at 5. Writing a tree means choosing one, which is an author decision, not a doc edit. Recorded as OPEN-05.
+Notes: **Done.** Criterion 2 was the blocker and the author settled it by approving a drafted tree rather than waiting on a handoff section that is not in the tree. `design.md` §4.2 also names what is deliberately *not* decided for that target (which `DATABASE_URL` dialects, whether versions pin) so the tree is not read as more committed than it is. The active build gained its own, narrower persistence store in the same pass (`GLM_STATE_DB`, `DECISION-08`) — same idea, one SQLite file, no server URL.
 
 TASK-07
 Status: DONE
@@ -174,17 +178,18 @@ Resolution: Both are folded into `server/hub.mjs` — the captcha registry (TASK
 Affected: TASK-02 (done), TASK-03 (done).
 
 BLOCKED-02
-Status: BLOCKED
+Status: RESOLVED
 Priority: P1
-Blocking reason: The upstream pool model shape is not decided.
-Affected: TASK-05's follow-on adapter work; no open task is waiting on it.
-Notes: TASK-05 is DONE against the boundary only — what the adapter must not do is stated, but the pool's shape (OPEN-02, OPEN-04) is still undecided. TASK-02 no longer waits on it: the source registry declares its scenes rather than deriving them from a pool, so the registry shipped without that answer.
+Blocking reason: Was: the upstream pool model shape was not decided.
+Resolution: Decided as "both" — console session tokens and email+password accounts, with the captcha re-login loop for the account kind. Stated in `DECISION-09`; `OPEN-02`/`OPEN-04` close with it. It is stated, not built: the account store and re-login loop are the next real build when the operator starts it.
+Affected: TASK-05 (done, boundary only), and the follow-on adapter work this unblocks.
 
 BLOCKED-03
-Status: BLOCKED
+Status: RESOLVED
 Priority: P2
-Blocking reason: Persistence scope for the active build is partly decided (`GLM_STATE_FILE` kept), but the external-DB question is not fully closed.
-Affected: TASK-06, and any later adapter work.
+Blocking reason: Was: persistence scope for the active build was partly decided (`GLM_STATE_FILE` kept) but the external-DB question was not closed.
+Resolution: Closed as "alongside, not instead". `GLM_STATE_DB` writes the same state document to a local SQLite file via the built-in `node:sqlite`, alongside `GLM_STATE_FILE`; one `buildStateDoc()` feeds both, the newer `savedAt` wins on load, and nothing merges. A server-URL database (`DATABASE_URL`) stays out of scope for the active build — that story belongs to the Python target. See `DECISION-08`, `REQ-51`/`REQ-52`, and the DB section of `check-people.mjs`.
+Affected: TASK-06 (done), `design.md` §2.8/§4, `deploy.md`, `maintain.md`.
 
 BLOCKED-04
 Status: RESOLVED
@@ -194,7 +199,8 @@ Resolution: It does. `dashboard.html` carries one `<div class="nav" id="d-nav">`
 Affected: TASK-01 (done), TASK-07 (done).
 
 BLOCKED-05
-Status: BLOCKED
+Status: RESOLVED
 Priority: P2
-Blocking reason: The docs cite `handoff §4/§6/§7/§10/§11/§13/§14`, but the handoff in this repository has no numbered sections — its headings stop at "5. Only one token source is modelled end to end". The citations point at a document that is not in the tree, so the Python target's file tree (`TASK-06` criterion 2) cannot be copied from it.
-Affected: TASK-06, and any doc that cites a section number.
+Blocking reason: Was: the docs cite `handoff §4/§6/§7/§10/§11/§13/§14`, but the handoff in this repository has no numbered sections — its headings stop at "5. Only one token source is modelled end to end". The citations point at a document that is not in the tree, so the Python target's file tree (`TASK-06` criterion 2) could not be copied from it.
+Resolution: the author approved a drafted tree instead of waiting on a section that does not exist. `design.md` §4.2 now carries it, and says plainly that it is derived from the active build's module boundaries rather than copied from `§14`. The remaining section citations in the docs stay as provenance for the handoff's intent, not as pointers to text in this tree.
+Affected: TASK-06 (done).

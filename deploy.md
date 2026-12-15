@@ -11,8 +11,8 @@ Documented alternative target: Python 3.12 + FastAPI + uvicorn, per the handoff 
 
 Name: active build
 Purpose: the existing Node.js project at `app/`, extended with the handoff module intent.
-Access: one always-on process, one replica, one volume when `GLM_STATE_FILE` is used.
-Configuration differences from the Python target: uses `server/hub.mjs`, `public/`, `GLM_STATE_FILE` for people and unexpired minted params, and the existing captured defaults. No `DATABASE_URL` adapter unless explicitly in scope.
+Access: one always-on process, one replica, one volume when `GLM_STATE_FILE` or `GLM_STATE_DB` is used.
+Configuration differences from the Python target: uses `server/hub.mjs`, `public/`, `GLM_STATE_FILE` (or `GLM_STATE_DB`, a local SQLite file) for people and unexpired minted params, and the existing captured defaults. A `DATABASE_URL` server database is not part of this build; the local SQLite sink needs Node 22.5+.
 
 ### 1.2 Python target
 
@@ -41,7 +41,7 @@ Configuration differences from the active build: uses Python 3.12 + FastAPI + uv
 ### 2.2 Python target
 
 1. Confirm the Python target is the actual build before deploying it.
-2. Confirm the exact file tree and persistence adapter for the Python target; the handoff §14 and §6 give the intended shape, but that is specified for that target only.
+2. Confirm the Python target against its written tree and persistence story: `design.md` §4.2 names the file tree and states `DATABASE_URL` primary with a `/data` SQLite fallback for that target only.
 3. Set `UPSTREAM_BASE_URL` to an authorized endpoint, not the upstream's consumer web product.
 4. Set the admin password, session secret, and upstream credential as secrets, not placeholders in the runtime environment.
 5. Confirm the Space or host listens on port 7860 and binds `0.0.0.0`.

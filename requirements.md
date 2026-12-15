@@ -97,16 +97,17 @@ REQ-46: The Python target can use `DATABASE_URL` primary with a `/data` SQLite f
 
 ### 1.12 Telemetry
 
-REQ-47: A chat call must be attributed to the model id it resolved to, so per-model error counts exist and sum to the totals. — Met: `state.chat.byModel` buckets each admitted call by resolved model id; `check-chat.mjs` §4a asserts the sums against the flat counters.
-REQ-48: Tool calls must be counted from what the upstream actually returns, without claiming a bridge the hub does not have. — Met: `replyMeta()` counts `tool_calls` on either reply shape; the hub relays them verbatim and never executes a tool, and `/status.chat.note` says so.
+REQ-47: A chat call must be attributed to the model id it resolved to, so per-model error counts exist and sum to the totals. — Met: `state.chat.byModel` buckets each admitted call by resolved model id; `check-chat.mjs` §4a asserts the sums against the flat counters.REQ-48: Tool calls must be counted from what the upstream actually returns, without claiming a bridge the hub does not have. — Met: `replyMeta()` counts `tool_calls` on either reply shape; the hub relays them verbatim and never executes a tool, and `/status.chat.note` says so.
 REQ-49: A zero-token success must be counted and flagged, not reported as an ordinary success. — Met: a `200` with `usage.total_tokens: 0` and no tool call bumps `zeroToken` and logs `ZERO-TOKEN SUCCESS`; the flag is deliberately not applied to a tool-call turn.
 REQ-50: Telemetry copy must be one source of truth, and a claim the code does not support must be corrected in favour of observed behaviour. — Met: `/status.chat.note` carries the definitions and the sum rule; `maintain.md` §1.4 now states plainly what telemetry does not measure.
+REQ-51: The active build can persist its state document to a local SQLite file (`GLM_STATE_DB`) alongside `GLM_STATE_FILE`, without adding a runtime dependency. — Met: `node:sqlite` (built in) stores the same document `saveState()` already builds; both sinks are written on every save, `readStateDoc()` reads the newer one and never merges. `check-people.mjs` proves a hub recovers from the DB with the file deleted, that the two stores hold one document, and that a newer DB beats a stale file.
+REQ-52: A second persistence store must not become a second source of truth. — Met: one `buildStateDoc()` feeds both sinks; a recovering hub rewrites the other store so the pair re-converges; nothing merges, because a merge would resurrect a person the other store revoked.
 
 ---
 
 ## 2. Non-functional requirements
 
-NFR-01: The active build must run on Node 18+ for the hub; the checks prefer Node 22.
+NFR-01: The active build must run on Node 18+ for the hub; the checks prefer Node 22. `GLM_STATE_DB` can require Node 22.5+ (`node:sqlite`), so a hub that sets it on an older Node refuses at startup with a reason and exits rather than running without the store it was told to use. Leaving `GLM_STATE_DB` unset keeps the Node 18+ floor.
 NFR-02: The active build must stay deployable on Hugging Face Spaces with the Docker SDK on port 7860.
 NFR-03: The active build must keep one process, one replica, one volume when `GLM_STATE_FILE` is used.
 NFR-04: The active build must serve TLS in front when anyone signs in from another machine.
@@ -120,7 +121,7 @@ NFR-07: Neither target may invent fake numbers, fake testimonials, fake security
 
 OOS-01: A public, unauthenticated minter is out of scope unless the operator explicitly retains it behind admin auth.
 OOS-02: A second replica, load balancer, serverless, or overlapping rolling deploy is out of scope for the active build.
-OOS-03: A `DATABASE_URL` adapter is out of scope for the active build unless explicitly in scope.
+OOS-03: A `DATABASE_URL` adapter — a server-URL database — is out of scope for the active build. A local SQLite file via `GLM_STATE_DB` is in scope, because `node:sqlite` ships with the runtime and needs no dependency; the server-URL story stays the Python target's (`REQ-46`).
 OOS-04: A full upstream impersonation of the consumer web product is out of scope.
 OOS-05: A UI polish pass that does not change the 8-tab structure is out of scope unless separately requested.
 
@@ -131,5 +132,7 @@ OOS-05: A UI polish pass that does not change the 8-tab structure is out of scop
 OPEN-01: Settled: the captcha module and the egress module are both folded into `server/hub.mjs` (the captcha registry, `egressView()` and `POST /egress/routes` live there), and the 8-tab dashboard is `public/dashboard.html` with one script per tab. Recorded here rather than deleted, so the decision is not quietly reopened.
 OPEN-02: The exact upstream pool model shape — session tokens from a developer console, email+password per source, or both; which sources; which are default vs overridable — is not yet decided.
 OPEN-03: Settled: the 8-tab dashboard reuses the hub's static serving and its `<!--nav-->` slot, filled server-side by `withNav`. Recorded here rather than deleted, so the decision is not quietly reopened.
-OPEN-04: Whether the upstream pool model includes captcha re-login and minted-token pooling, or only the upstream credential pool already present in the existing hub, is not yet decided.
-OPEN-05: For the Python target, the exact file tree and whether `DATABASE_URL` + `/data` fallback is in scope as the specified Python story or only recorded as the handoff's option is not yet decided.
+OPEN-02: Settled: the upstream pool model carries both kinds — console session tokens and email+password accounts — with the captcha re-login loop for the account kind. Which sources are default vs overridable stays the operator's `GLM_EGRESS_ROUTES`-style declaration, not a decision this file needs. Recorded here rather than deleted; `DECISION-09` is the statement.
+OPEN-03: Settled: the 8-tab dashboard reuses the hub's static serving and its `<!--nav-->` slot, filled server-side by `withNav`. Recorded here rather than deleted, so the decision is not quietly reopened.
+OPEN-04: Settled with `OPEN-02`: the pool does include captcha re-login and minted-token pooling, because the account kind cannot survive an expired session without it. The contributed-bearer-token pool the hub already has stays as the token kind's storage. Not built yet — stated so the next build starts from a decision, not a gap.
+OPEN-05: Settled: the Python target's file tree is written in `design.md` §4.2, with `DATABASE_URL` primary and a `/data` SQLite fallback as the specified Python story. The adapter is named for that target only; the active build's `GLM_STATE_DB` is its own, narrower story (`DECISION-08`).
