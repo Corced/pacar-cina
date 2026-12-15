@@ -36,6 +36,7 @@
    *     sources?: CaptchaSource[]
    *   },
    *   upstreamKeys?: UpKeyStats,
+   *   upstreamAccounts?: { rows?: AccountsRow[] },
    *   features?: { [k: string]: boolean },
    *   models?: string[],
    *   partners?: Partner[]
@@ -50,6 +51,7 @@
   /** @typedef {{ id: string, state: string, health: string, outcomes?: number, window?: number,
    *   deadForMs?: number, removedAt?: number | null, why?: string | null }} EgressCandidate */
   /** @typedef {{ total?: number, bySource?: { [k: string]: number }, healthy?: number, dead?: number, unverified?: number, refused?: number, uses?: number, envKey?: string, storage?: string, note?: string, rows?: UpKey[] }} UpKeyStats */
+  /** @typedef {{ source: string, configured?: boolean, health?: string, hasToken?: boolean, relogins?: number, coolingUntil?: number | null, loginUrl?: string | null, note?: string }} AccountsRow */
   /** @typedef {{ id: string, person?: string, ip?: string, role?: string, proto?: string, mints?: number }} Partner */
 
   /** @typedef {Window & typeof globalThis & {
@@ -319,6 +321,7 @@
       fillCaptchaSources(d.captcha);
     }
     if (d.upstreamKeys) fillUpKeys(d.upstreamKeys);
+    if (d.upstreamAccounts) fillUpAccounts(d.upstreamAccounts);
     if (d.features) {
       var feats = d.features;
       Object.keys(feats).forEach(function (k) {
@@ -1048,7 +1051,7 @@
       td.style.color = 'var(--mut)';
       td.textContent = 'none contributed';
       tr.appendChild(td);
-      body.appendChild(tr);
+      tbody.appendChild(tr);
       return;
     }
     rows.forEach(function (k) {
@@ -1094,6 +1097,50 @@
       row.style.color = color;
       box.appendChild(row);
     }
+  }
+
+  /* ── the email+password accounts (DECISION-09): state only, never a secret ── */
+  /** @param {{ rows?: Array<{ source: string, configured?: boolean, health?: string,
+   *    hasToken?: boolean, relogins?: number, coolingUntil?: number | null, note?: string }> }} a */
+  function fillUpAccounts(a) {
+    var body = /** @type {HTMLElement} */ ($('ua-body'));
+    if (!body) return;
+    var rows = a.rows || [];
+    body.textContent = '';
+    if (!rows.length) {
+      var tr = document.createElement('tr');
+      var td = document.createElement('td');
+      td.colSpan = 6;
+      td.style.color = 'var(--mut)';
+      td.textContent = 'no sources declare an account';
+      tr.appendChild(td);
+      body.appendChild(tr);
+      return;
+    }
+    rows.forEach(function (r) {
+      var tr = document.createElement('tr');
+      var cells = [
+        r.source || '—',
+        r.configured ? (r.health || '—') : 'no account',
+        r.hasToken ? 'yes' : 'no',
+        String(r.relogins || 0),
+        r.coolingUntil && r.coolingUntil > Date.now()
+          ? Math.ceil((r.coolingUntil - Date.now()) / 1000) + 's'
+          : '—',
+        r.note || '',
+      ];
+      for (var i = 0; i < cells.length; i++) {
+        var td = document.createElement('td');
+        if (i === 1) {
+          td.className = r.health === 'ok' ? 'pill ok' : (r.health === 'dead' || r.health === 'failing') ? 'pill bad' : 'pill info';
+          td.textContent = cells[i];
+        } else {
+          td.textContent = cells[i];
+        }
+        tr.appendChild(td);
+      }
+      body.appendChild(tr);
+    });
   }
 
   /** @param {number} status @param {any} d @returns {string} */

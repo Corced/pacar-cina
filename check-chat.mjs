@@ -39,6 +39,7 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
+let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 const stub = createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => { raw += d.toString(); });
@@ -46,6 +47,17 @@ const stub = createServer((req, res) => {
     let body = null;
     try { body = JSON.parse(raw); } catch { /* keep raw */ }
     seen.push({ path: req.url, headers: req.headers, body });
+    if (stubTokenGate) {
+      // The account section models one thing: which token the upstream
+      // currently accepts. A Bearer it did not register is a 401 — that is
+      // the observable "this session died" event a re-login answers.
+      const tok = String(req.headers.authorization || '').replace(/^Bearer\s+/, '');
+      if (!stubTokenGate.has(tok)) {
+        res.writeHead(401, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'stub: token not registered' } }));
+        return;
+      }
+    }
     if (stubDelayMs) await sleep(stubDelayMs);
     if (stubStatus === 200) {
       if (stubStream) {
@@ -922,6 +934,241 @@ try {
   } finally {
     hub2.kill('SIGTERM');
     await sleep(150);
+  }
+
+  /* ── 6b. the account pool: email+password, re-login on refusal ────────────
+   * DECISION-09's account kind. A third hub whose z.ai account is declared with
+   * email+password and a login URL pointed at a login stub. Both stubs model
+   * the one thing that matters: which token the upstream currently accepts.
+   * The login stub hands out a token and registers it as valid; the upstream
+   * stub accepts only registered tokens. That makes "the session died" an
+   * observable event (forget the registered token) instead of a global 401
+   * that no retry could ever pass. What must hold: nothing logs in at startup,
+   * the first call fetches a token on first need, a refusal on the account kind
+   * re-logs in inline and the SAME call succeeds with the fresh token, a
+   * refused re-login cools down instead of hammering, the account heals after
+   * the cooldown, and no status view ever carries the password or a token. */
+  const LOGIN_PORT = PORT + 9;
+  const PORT7 = PORT + 10;
+  const BASE7 = 'http://127.0.0.1:' + PORT7;
+  let loginStatus = 200;
+  let loginCounter = 0;
+  const accountTokens = new Set();
+  const logins = [];
+  const loginStub = createServer((req, res) => {
+    let raw = '';
+    req.on('data', (d) => { raw += d.toString(); });
+    req.on('end', () => {
+      let body = null;
+      try { body = JSON.parse(raw); } catch { /* keep raw */ }
+      logins.push({ headers: req.headers, body });
+      if (loginStatus === 200) {
+        loginCounter++;
+        const tok = 'acct-token-' + loginCounter + '-' + '0'.repeat(20);
+        accountTokens.add(tok);
+        stubTokenGate.add(tok);
+        res.writeHead(200, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ token: tok }));
+      } else {
+        res.writeHead(loginStatus, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'bad credentials' }));
+      }
+    });
+  });
+  await new Promise((r) => loginStub.listen(LOGIN_PORT, '127.0.0.1', r));
+
+  let hub7Out = '';
+  const hub7 = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+    env: {
+      ...process.env,
+      PORT: String(PORT7),
+      HOST: '127.0.0.1',
+      GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
+      GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
+      GLM_UPSTREAM_KEY: '',            // the account is the only credential here
+      GLM_ZAI_ACCOUNT_EMAIL: 'acct@example.com',
+      GLM_ZAI_ACCOUNT_PASSWORD: 'pw-never-listed',
+      GLM_ZAI_LOGIN_URL: 'http://127.0.0.1:' + LOGIN_PORT + '/auth/login',
+      GLM_ZAI_TOKEN_FIELD: 'token',
+      GLM_ACCOUNT_RELOGIN_COOLDOWN_MS: '2000',
+      GLM_UPSTREAM_TIMEOUT: '4000',
+      GLM_CHAT_COOLDOWN_MS: '0',
+      GLM_CHAT_AUTH: 'open',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  hub7.stdout.on('data', (d) => { hub7Out += d.toString(); });
+  hub7.stderr.on('data', (d) => { hub7Out += d.toString(); });
+
+  const chat7 = async () => {
+    const r = await fetch(BASE7 + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'hello there' }] }),
+    });
+    const text = await r.text();
+    let parsed = null; try { parsed = JSON.parse(text); } catch { /* keep text */ }
+    return { status: r.status, body: parsed, headers: r.headers };
+  };
+  const status7 = async (cookie) => {
+    const r = await fetch(BASE7 + '/status', { headers: { cookie } });
+    const text = await r.text();
+    let body = null; try { body = JSON.parse(text); } catch { /* keep text */ }
+    return { status: r.status, body, text };
+  };
+  // Sessions are signed with a per-process ephemeral key, so a cookie from
+  // another hub is worthless here: this hub needs its own sign-in.
+  const signIn7 = async (role, key) => {
+    const r = await fetch(BASE7 + '/session', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role, key }),
+    });
+    return (r.headers.get('set-cookie') || '').split(';')[0];
+  };
+  const accountRow = (body) => (((body || {}).upstreamAccounts || {}).rows || [])
+    .find((a) => a.source === 'z.ai');
+
+  try {
+    let up7 = false;
+    for (let i = 0; i < 50; i++) {
+      try { await fetch(BASE7 + '/status/self'); up7 = true; break; } catch { await sleep(100); }
+    }
+    check('the account-pool hub starts', up7, hub7Out.slice(-400));
+    if (!up7) throw new Error('hub7 never came up');
+
+    stubTokenGate = new Set();
+    const admin7 = await signIn7('admin', 'test-admin-key');
+
+    // Nothing has refused anything yet, so no login may have been attempted:
+    // a login at startup sends credentials somewhere the operator did not asks
+    // traffic to go yet.
+    await sleep(300);
+    check('no login is attempted at startup — a token is fetched on first need',
+      logins.length === 0, 'logins=' + logins.length);
+
+    const listed = await status7(admin7);
+    const row7 = accountRow(listed.body);
+    check('/status.upstreamAccounts lists the declared account and its state',
+      listed.status === 200 && Boolean(row7) && row7.configured === true && row7.hasToken === false
+        && row7.health === 'unverified' && String(row7.loginUrl).endsWith('/auth/login'),
+      'HTTP ' + listed.status + ' row=' + JSON.stringify(row7) + ' keys='
+        + JSON.stringify(Object.keys(listed.body || {}).filter((k) => /upstream/i.test(k))));
+    check('the account listing never carries the password or a token',
+      !listed.text.includes('pw-never-listed') && !listed.text.includes('acct-token'),
+      'checked the full /status body');
+
+    // First need: no token held, so the call logs in, then forwards.
+    seen.length = 0;
+    const first = await chat7();
+    check('the first call fetches a token through the declared login and forwards',
+      first.status === 200 && logins.length === 1
+        && logins[0].body.email === 'acct@example.com'
+        && logins[0].body.password === 'pw-never-listed'
+        && seen.length === 1 && seen[0].headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20),
+      'HTTP ' + first.status + ' logins=' + logins.length
+        + ' auth=' + String(seen[0] && seen[0].headers.authorization).slice(0, 24) + '…');
+    check('the response names the account credential as the one that answered',
+      first.headers.get('x-glm-key') === 'account',
+      'x-glm-key=' + String(first.headers.get('x-glm-key')));
+
+    // The session dies upstream. The next call is refused on the account kind,
+    // re-logs in inline, and the retry with the fresh token succeeds — one
+    // request, one login, a real answer at the end.
+    stubTokenGate.clear();
+    seen.length = 0;
+    const relogged = await chat7();
+    check('a refusal on the account kind re-logs in and the same call succeeds',
+      relogged.status === 200 && logins.length === 2 && seen.length === 2,
+      'HTTP ' + relogged.status + ' logins=' + logins.length + ' attempts=' + seen.length);
+    check('the retry carried the fresh token, not the refused one',
+      seen[0].headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20)
+        && seen[1].headers.authorization === 'Bearer acct-token-2-' + '0'.repeat(20),
+      'auths=' + JSON.stringify(seen.map((s) => String(s.headers.authorization).slice(0, 22))));
+    check('the re-login happened inline, not as a second call by the caller',
+      relogged.status === 200 && relogged.headers.get('x-glm-key') === 'account',
+      'x-glm-key=' + String(relogged.headers.get('x-glm-key')));
+
+    const afterRow = accountRow((await status7(admin7)).body);
+    check('the account row counts the re-login and says what it followed',
+      afterRow && afterRow.relogins === 2 && afterRow.hasToken === true && afterRow.health === 'ok'
+        && /HTTP 401/.test(String(afterRow.note)),
+      JSON.stringify(afterRow));
+
+    // A login that also fails: the call answers the upstream status honestly,
+    // and the cooldown stops the next call from hammering the login endpoint.
+    stubTokenGate.clear();
+    loginStatus = 401;
+    seen.length = 0;
+    const failed = await chat7();
+    check('a refusal whose re-login also fails answers the upstream status, not a fake',
+      failed.status === 401, 'HTTP ' + failed.status + ' body=' + JSON.stringify(failed.body));
+    check('that failed login is counted once', logins.length === 3, 'logins=' + logins.length);
+    const failed2 = await chat7();
+    check('a second call inside the cooldown does not re-attempt the login',
+      failed2.status === 401 && logins.length === 3,
+      'logins=' + logins.length + ' HTTP ' + failed2.status);
+    const coolRow = accountRow((await status7(admin7)).body);
+    check('the cooldown is visible on the account row instead of silence',
+      coolRow && coolRow.coolingUntil > Date.now() && coolRow.health !== 'ok',
+      JSON.stringify(coolRow));
+    const afterFailText = (await status7(admin7)).text;
+    check('no status view carries the password after any of it',
+      !afterFailText.includes('pw-never-listed') && !afterFailText.includes('acct-token'),
+      'checked the full /status body');
+
+    // Cooldown lifts and the login works again: the account heals by itself.
+    loginStatus = 200;
+    await sleep(2100);
+    seen.length = 0;
+    const healed = await chat7();
+    check('after the cooldown the login is retried and the account heals',
+      healed.status === 200 && logins.length === 4
+        && seen.some((s) => String(s.headers.authorization) === 'Bearer acct-token-3-' + '0'.repeat(20)),
+      'HTTP ' + healed.status + ' logins=' + logins.length
+        + ' auths=' + JSON.stringify(seen.map((s) => String(s.headers.authorization).slice(0, 22))));
+
+    // An account with no declared login URL never invents one.
+    const plain = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+      env: {
+        ...process.env,
+        PORT: String(PORT7 + 1),
+        HOST: '127.0.0.1',
+        GLM_KEYS: 'admin:test-admin-key',
+        GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
+        GLM_UPSTREAM_KEY: '',
+        GLM_ZAI_ACCOUNT_EMAIL: 'acct@example.com',
+        GLM_ZAI_ACCOUNT_PASSWORD: 'pw-never-listed',
+        GLM_CHAT_COOLDOWN_MS: '0',
+        GLM_CHAT_AUTH: 'open',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let plainOut = '';
+    plain.stdout.on('data', (d) => { plainOut += d.toString(); });
+    plain.stderr.on('data', (d) => { plainOut += d.toString(); });
+    try {
+      let upPlain = false;
+      for (let i = 0; i < 50; i++) {
+        try { await fetch('http://127.0.0.1:' + (PORT7 + 1) + '/status/self'); upPlain = true; break; } catch { await sleep(100); }
+      }
+      const r = await fetch('http://127.0.0.1:' + (PORT7 + 1) + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'hi' }] }),
+      });
+      check('an account with no declared login URL holds no token and does not invent one',
+        upPlain && logins.length === 4 && r.status === 401,
+        'HTTP ' + r.status + ' logins=' + logins.length + ' tail=' + plainOut.slice(-200));
+    } finally {
+      plain.kill('SIGTERM');
+      await sleep(150);
+    }
+  } finally {
+    hub7.kill('SIGTERM');
+    await sleep(150);
+    loginStub.close();
+    stubTokenGate = null;
   }
 
   for (const w of socks) w.close();

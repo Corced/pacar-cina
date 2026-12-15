@@ -327,6 +327,33 @@ const EGRESS_MODE = (() => {
  * the chat path prefers a live pool token over the env key. Two sources, because
  * a token only works against the upstream it was issued by. */
 const UPSTREAM_KEY_SOURCES = ['z.ai', 'cn'];
+/* The account pool (DECISION-09, the email+password kind). One account per
+ * declared source; the login exchange is the OPERATOR'S declaration — a full
+ * URL the hub POSTs {email, password} to and reads {token} back from. The hub
+ * does not know any vendor's login contract, and must not impersonate the
+ * consumer web product (OOS-04): a wrong guess is the operator's to correct,
+ * never the hub's to invent. Unset, the account sits `unconfigured` and says
+ * so — nothing pretends. */
+const UPSTREAM_ACCOUNTS = [
+  {
+    id: 'z.ai',
+    email: String(process.env.GLM_ZAI_ACCOUNT_EMAIL || '').trim(),
+    password: String(process.env.GLM_ZAI_ACCOUNT_PASSWORD || '').trim(),
+    loginUrl: String(process.env.GLM_ZAI_LOGIN_URL || '').trim(),
+    tokenField: String(process.env.GLM_ZAI_TOKEN_FIELD || 'token').trim(),
+  },
+  {
+    id: 'cn',
+    email: String(process.env.GLM_CN_ACCOUNT_EMAIL || '').trim(),
+    password: String(process.env.GLM_CN_ACCOUNT_PASSWORD || '').trim(),
+    loginUrl: String(process.env.GLM_CN_LOGIN_URL || '').trim(),
+    tokenField: String(process.env.GLM_CN_TOKEN_FIELD || 'token').trim(),
+  },
+];
+const ACCOUNT_RELOGIN_COOLDOWN_MS = Math.max(
+  1000,
+  Number(process.env.GLM_ACCOUNT_RELOGIN_COOLDOWN_MS || 5 * 60 * 1000) || 5 * 60 * 1000
+);
 /* How long a token the upstream refused is held before it is tried again: long
  * enough that a refusal is not re-spent on every poll, short enough that a
  * token that was only throttled comes back on its own. */
@@ -565,6 +592,13 @@ const state = {
    * a set of working accounts. The token is never logged, echoed or returned;
    * every response carries the 8-char id only. */
   upstreamKeys: new Map(),
+  /* The email+password accounts (DECISION-09). At startup every declared
+   * account sits `unconfigured` (nothing was given) or `unverified` (given but
+   * not tried); the first upstream refusal on its kind tries the declared
+   * login exchange, and a token the exchange returns is held here after that.
+   * Memory is where the run's live token lives; the email and password are
+   * env-only and are never written down by the hub. */
+  upstreamAccounts: new Map(),
   donated: [],                  // partner-donated tokens/sessions, with verification status
   donatedSeq: 0,
   donateThrottled: 0,           // donations refused because that caller was already verifying
@@ -1110,6 +1144,31 @@ function rotatePerson(name) {
 }
 
 loadState();
+
+/* The account pool needs an upstream to be an account for; declared accounts
+ * for an unconfigured upstream are dead weight and are named as such. */
+for (const a of UPSTREAM_ACCOUNTS) {
+  const configured = Boolean(a.email && a.password);
+  state.upstreamAccounts.set(a.id, {
+    source: a.id,
+    email: a.email,
+    password: a.password,
+    loginUrl: a.loginUrl,
+    tokenField: a.tokenField || 'token',
+    configured,
+    token: '',                       // the live session token, held in memory only
+    tokenAt: null,
+    health: configured ? 'unverified' : 'unconfigured',
+    relogins: 0,
+    lastStatus: null,
+    reloginUntil: 0,
+    note: configured
+      ? 'configured; the session token is fetched by the declared login on first need'
+      : 'no email/password given (GLM_' + (a.id === 'z.ai' ? 'ZAI' : 'CN') + '_ACCOUNT_EMAIL'
+        + ' / …_PASSWORD), so this account holds nothing',
+  });
+}
+
 for (const m of String(process.env.GLM_PEOPLE || '').matchAll(PEOPLE_RE)) {
   const [, name, role, key] = m;
   // The environment wins over the file: a pinned person cannot be shadowed by
@@ -1581,6 +1640,27 @@ function statusPayload(req) {
       note: 'any signed-in role may contribute a token; the gate probes it once, and a chat call '
         + 'spends a live one in place of GLM_UPSTREAM_KEY',
     }),
+    // The email+password accounts (DECISION-09): one row per declared source,
+    // metadata and status only. The password and the live token never leave
+    // the process.
+    upstreamAccounts: {
+      rows: [...state.upstreamAccounts.values()].map((a) => ({
+        source: a.source,
+        configured: a.configured,
+        health: a.health,
+        hasToken: Boolean(a.token),
+        tokenAt: a.tokenAt,
+        relogins: a.relogins,
+        lastStatus: a.lastStatus,
+        coolingUntil: a.reloginUntil > Date.now() ? a.reloginUntil : null,
+        loginUrl: a.loginUrl || null,
+        note: a.note,
+      })),
+      note: 'email+password accounts (DECISION-09): the credentials come from the environment '
+        + 'and are never written down; the login exchange is the operator-declared URL per source. '
+        + 'A chat refusal on the account kind tries it once (cooldown-gated); until a token is '
+        + 'held, calls fall through to the other credential kinds',
+    },
     chat: Object.assign({}, state.chat, {
       byModel: Object.keys(state.chat.byModel).sort().map((id) => {
         const b = state.chat.byModel[id];
@@ -2634,9 +2714,98 @@ function upstreamCredentials(source) {
     kind: k.health === 'ok' ? 'pool' : 'pool-unverified',
     entry: k,
   }));
+  // The account pool (DECISION-09): after the contributed tokens, before the
+  // env key. Only a source with an account and a declared login exchange
+  // enters here — an unconfigured one says so on /status instead of guessing.
+  // Held token → use it; none yet → still offered, and the call fetches one
+  // on first need (skipped while a failed re-login is cooling down).
+  const acct = state.upstreamAccounts.get(source);
+  if (acct && acct.configured && (acct.token || !(acct.reloginUntil > now))) {
+    out.push({ key: acct.token || '', kind: 'account', entry: null, account: acct });
+  }
   if (UPSTREAM.key) out.push({ key: UPSTREAM.key, kind: 'env', entry: null });
   if (!out.length) out.push({ key: '', kind: 'none', entry: null });
   return out;
+}
+
+/* The account's one live exchange: POST the email and password to the
+ * operator-declared URL, read the token out of the field they named. No
+ * vendor's login contract is known here and none is invented — the operator
+ * declares the endpoint and the response field, and whatever the login cannot
+ * get stays a logged refusal with the reason, never a guessed credential.
+ * Like /captcha/verify and donations, this is a direct call and never rides a
+ * SOCKS5 egress route: routing chat traffic is what routes are for, and a
+ * login that silently exits through another country is not. */
+async function accountRelogin(acct, cause) {
+  const src = acct.source;
+  if (!acct.loginUrl) {
+    acct.note = 'no login URL is declared (GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN')
+      + '_LOGIN_URL), so a dead session cannot be re-logged';
+    log('account ' + src + ' cannot re-login: ' + acct.note);
+    return false;
+  }
+  const now = Date.now();
+  if (acct.reloginUntil > now) return false;   // a failed login is not retried yet
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), UPSTREAM.timeoutMs);
+    const r = await fetch(acct.loginUrl, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ email: acct.email, password: acct.password }),
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const text = await r.text();
+    let answer = null;
+    try { answer = JSON.parse(text); } catch { /* non-json */ }
+    const token = answer && typeof answer === 'object'
+      ? answer[acct.tokenField]
+      : undefined;
+    if (r.ok && typeof token === 'string' && token.length >= 20 && !/[\s\x00-\x1f\x7f]/.test(token)) {
+      acct.token = token;
+      acct.tokenAt = Date.now();
+      acct.relogins = (acct.relogins || 0) + 1;
+      acct.health = 'ok';
+      acct.lastStatus = r.status;
+      acct.reloginUntil = 0;
+      acct.note = 're-logged after ' + cause + ' (' + r.status + ')';
+      log('account ' + src + ' re-logged in (HTTP ' + r.status + '), a fresh session token is held');
+      scheduleSaveState();
+      return true;
+    }
+    acct.health = 'failing';
+    acct.lastStatus = r.status;
+    acct.reloginUntil = now + ACCOUNT_RELOGIN_COOLDOWN_MS;
+    acct.note = 'the declared login answered HTTP ' + r.status
+      + (answer && !token ? ' without a "' + acct.tokenField + '" field' : '')
+      + '; token unchanged';
+    log('account ' + src + ' re-login refused: HTTP ' + r.status + '; keeping the old token');
+    return false;
+  } catch (e) {
+    acct.health = 'failing';
+    acct.reloginUntil = now + ACCOUNT_RELOGIN_COOLDOWN_MS;
+    acct.note = 'the declared login is unreachable ('
+      + (e && e.name === 'AbortError' ? 'timed out' : 'could not connect') + ')';
+    log('account ' + src + ' re-login failed: ' + acct.note);
+    return false;
+  }
+}
+
+/* Called on the upstream refusals that mean the credential died: 401 and 403
+ * are auth, 429 is throttling and says nothing about the token. Tries the
+ * declared login once — the cooldown only counts from a FAILED login, so an
+ * inline re-login right after a first-need fetch is allowed. Returns whether
+ * a fresh token is held, so the caller can retry this same call with it. */
+async function markAccountRefused(acct, status) {
+  acct.health = 'dead';
+  acct.lastStatus = status;
+  const got = await accountRelogin(acct, 'HTTP ' + status);
+  if (!got) {
+    log('account ' + acct.source + ' holds no usable token after HTTP ' + status
+      + '; calls fall through to the next credential');
+  }
+  return got;
 }
 
 /* A pool token the upstream refused or throttled is held dead, so the next call
@@ -3785,11 +3954,21 @@ const server = createServer(async (req, res) => {
       let up = null;
       let text = '';
       // Two attempts at most: the chosen credential, and — only when the
-      // upstream refuses a *pool* token and another credential exists — one
-      // retry with the next one. The captcha entry is refunded once, after the
-      // loop, so a retry never spends a second entry.
+      // upstream refuses and another credential exists — one retry with the
+      // next one. A refused pool token or account token gets its own mark
+      // (dead, or the account's re-login) before the retry is chosen. The
+      // captcha entry is refunded once, after the loop, so a retry never
+      // spends a second entry.
       for (let i = 0; i < creds.length && i < 2; i++) {
         cred = creds[i];
+        // First need: an account credential with no token yet fetches one
+        // through the declared login before the call is built. A refusal here
+        // is the call's refusal — nothing is faked onward.
+        if (cred.account && !cred.key) {
+          const got = await accountRelogin(cred.account, 'first need');
+          if (got) cred = Object.assign({}, cred, { key: cred.account.token });
+          else { up = { ok: false, status: 401, headers: new Map([['content-type', 'application/json']]) }; text = JSON.stringify({ error: { message: 'the ' + cred.account.source + ' account could not log in: ' + cred.account.note } }); break; }
+        }
         const headers = { 'content-type': 'application/json' };
         if (cred.key) headers.authorization = 'Bearer ' + cred.key;
         headers['x-fe-version'] = FE_VERSION;
@@ -3821,8 +4000,19 @@ const server = createServer(async (req, res) => {
         // A pool token the upstream will not take is held dead, so the next
         // call does not spend an entry on it. One log line, the id only.
         if (refused && cred.entry) markUpstreamKeyDead(cred.entry, up.status);
-        if (refused && cred.entry && i + 1 < creds.length && i + 1 < 2) {
-          log('chat -> ' + entry.id + ' HTTP ' + up.status + ' with pool key ' + cred.entry.id
+        // The account kind has one move the others do not: the declared
+        // login exchange, tried inline once (cooldown-gated). A fresh token
+        // becomes the next attempt — still bounded by the two-attempt cap.
+        if (refused && cred.account
+            && await markAccountRefused(cred.account, up.status)) {
+          creds.splice(i + 1, 0, { key: cred.account.token, kind: 'account', entry: null, account: cred.account });
+          log('chat -> ' + entry.id + ' re-logged the ' + cred.account.source
+            + ' account inline; retrying with the fresh token');
+          continue;
+        }
+        if (refused && (cred.entry || cred.account) && i + 1 < creds.length && i + 1 < 2) {
+          log('chat -> ' + entry.id + ' HTTP ' + up.status
+            + ' with ' + (cred.entry ? 'pool key ' + cred.entry.id : 'the ' + cred.account.source + ' account token')
             + '; retrying once with ' + creds[i + 1].kind);
           continue;
         }

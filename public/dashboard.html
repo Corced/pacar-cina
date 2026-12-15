@@ -864,6 +864,17 @@
     </div>
 
     <div class="card">
+      <h2>Email+password accounts (the re-login kind)</h2>
+      <p class="note" style="margin-top:0;margin-bottom:10px">One declared account per source: the hub holds its live session token in memory and re-logs in through the operator-declared login URL when the upstream refuses it. The email and password come from the environment and are never written down or shown; the login endpoint is yours to declare — none is guessed.</p>
+      <div class="tbl-scroll" style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Source</th><th>State</th><th>Token held</th><th>Re-logins</th><th>Cooldown</th><th>Note</th></tr></thead>
+          <tbody id="ua-body"><tr><td colspan="6" style="color:var(--mut)">no sources declare an account</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="card">
       <h2>Model catalog summary</h2>
       <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
         <span class="k">Bases seen</span><span class="v mono" id="m-bases">—</span>
