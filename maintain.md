@@ -15,10 +15,20 @@ upstream answer.
 
 - `GET /status` (adminish) — the operator view: `partners`, `pool`, `minter`,
   `chat`, `chatLimit`, `chatLedger`, `donationLimit`, `upstream`, `upstreamKeys`,
+  `upstreamAccounts`, `contributedAccounts`,
   `people`, `superadmin`, `captcha`, `egress`, `features`, `models`, `deploy`,
   `authMode`, `wsAuth`, session counters, `uptimeSec`.
 - `GET /status/self` (any session) — the caller view: `you` (address as the hub
-  observed it, a minter socket from it, captchas it returned) and `poolNow`.
+  observed it, a minter socket from it, captchas it returned), `poolNow`, the
+  caller's `myKeys`, and the caller's `myAccounts`.
+- Upstream accounts, the two credential kinds: `upstreamAccounts.rows[]` is the
+  operator's own env-declared account per source (`configured`, `health`,
+  `hasToken`, `relogins`, `coolingUntil`, `loginUrl`); `contributedAccounts.rows[]`
+  is what visitors added (`id`, `source`, `addedBy`, `health`, `hasToken`,
+  `relogins`, `coolingUntil`). Neither carries an email, a password or a token —
+  watch `relogins` climbing for a healthy self-heal, and `coolingUntil` set with
+  `health: failing` for a login that is being refused. `x-glm-key: account` on a
+  chat reply means an account kind answered.
 - `/v1/chat/completions` responses: status, plus `x-glm-pool`, `x-glm-egress`
   and `x-glm-key`.
 - Donation statuses: `verifying`, `valid`, `invalid`, `unverified` — where

@@ -57,7 +57,7 @@ Configuration differences from the active build: uses Python 3.12 + FastAPI + uv
 3. Enable persistent storage and mount it at `/data`.
 4. Set `PORT=7860`, `HOST=0.0.0.0`, `NODE_ENV=production`.
 5. Set `GLM_KEYS`, `SESSION_SECRET`, `GLM_STATE_FILE=/data/state.json`, and `GLM_PUBLIC_URL` to the Space URL.
-6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` only if you have a real upstream credential.
+6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` only if you have a real upstream credential. For an email+password account (optional, `DECISION-09`), also set `GLM_ZAI_ACCOUNT_EMAIL`/`_PASSWORD` and declare the exchange: `GLM_ZAI_LOGIN_URL` (the URL the hub POSTs `{email, password}` to) and `GLM_ZAI_TOKEN_FIELD` (the response field). Visitors may contribute accounts of their own through the dashboard; those inherit your declared exchange.
 7. Set Aliyun scene/prefix values only if you have a real Aliyun scene.
 8. Push the repository to the Space and watch the Build tab.
 9. Open the Space URL and verify `/` redirects to the login page and `/v1/models` answers.
@@ -70,7 +70,7 @@ Configuration differences from the active build: uses Python 3.12 + FastAPI + uv
 3. Set `GLM_STATE_FILE` on a persistent path.
 4. Set `GLM_PUBLIC_URL` and `GLM_TRUST_PROXY=1` only behind a proxy you control.
 5. Put TLS in front.
-6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` only when you have a real upstream credential.
+6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` only when you have a real upstream credential. For an email+password account, set `GLM_<SRC>_ACCOUNT_EMAIL`/`_PASSWORD` and declare `GLM_<SRC>_LOGIN_URL`/`_TOKEN_FIELD`; a source with no declared login URL refuses an account contribution with **501** rather than guessing a vendor path.
 7. Verify with `npm run check` and `node check-serve.mjs <url>`.
 
 ### 3.3 Python target — when it exists
