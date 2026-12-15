@@ -75,8 +75,8 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's self-test, all exit 0. Five are
-behavioural and carry **434 assertions** (73 hub, 157 config, 9 multi-partner,
-126 chat, 69 people); the rest check structure and documentation.
+behavioural and carry **451 assertions** (73 hub, 157 config, 9 multi-partner,
+143 chat, 69 people); the rest check structure and documentation.
 
 The ones worth knowing about:
 

@@ -120,6 +120,21 @@ Shape in the active build:
 - One source of truth: `egressView()` is read by `GET /status` and echoed by `POST /egress/routes` (`REQ-38`), so the dashboard and the admin surface cannot disagree. Per-call truth stays on `x-glm-egress`.
 - What stays direct, on purpose: `POST /captcha/verify` and the donation exchange — the captcha widget breaks behind a proxy.
 
+### 2.7a Upstream account pool
+
+Name: `UPSTREAM_ACCOUNTS` (env-declared), `state.upstreamAccounts`, `accountRelogin()`, `markAccountRefused()` in `server/hub.mjs`.
+Purpose: the email+password kind of the pool model (`DECISION-09`, `REQ-53`) — a source whose session token can be replaced through a login exchange when the upstream refuses the held one.
+Inputs: the operator's declaration per source — `GLM_<SRC>_ACCOUNT_EMAIL`, `…_ACCOUNT_PASSWORD`, `…_LOGIN_URL`, `…_TOKEN_FIELD` — plus the upstream's 401/403 refusals.
+Outputs: one credential in the chat credential chain (`x-glm-key: account`), `/status.upstreamAccounts` (state only), re-login counts and cooldowns.
+Dependencies: the chat forward path's credential loop; no new module, no new dependency.
+State: the live session token, in memory only. The email and password are env-only and are never written to the state file, the DB, `/status`, or a log line.
+
+Shape in the active build:
+- The login exchange is declared, not known. The hub POSTs `{email, password}` to the URL the operator set and reads the token from the flat response field they named. No vendor's login contract is recorded in this repo, and inventing one would break the upstream boundary (`DECISION-06`); unset, the account holds nothing and `/status` says exactly that.
+- Tokens are fetched on first need, never at startup. A login sends credentials somewhere, so nothing may attempt one before the operator's deployment actually needs it — the first call that has no held token is that need.
+- One call, at most one login. The cooldown starts only from a FAILED login (success resets it), so the inline heal — refused upstream, re-login, retry the same call on the fresh token — is one round trip, while a dead login endpoint cannot be hammered by callers in a loop.
+- Refusal marks, the same way pool tokens mark. 401/403 on the account kind try the login inline; a fresh token is spliced in as the next attempt under the two-attempt cap the pool tokens already live under.
+- The login call is direct. Like `/captcha/verify` and donations, it never rides a SOCKS5 egress route — routing chat traffic is what routes are for, not routing a login through another country silently.
 ### 2.7 Telemetry
 
 Name: `server/hub.mjs` — `state.chat` (flat totals) plus `state.chat.byModel` buckets, `modelBucket()`, `replyMeta()`, and the `/status.chat` view.
@@ -284,4 +299,4 @@ DECISION-09: The upstream pool model carries both credential kinds the handoff n
 Reason: the author chose "both". Session tokens are the cheap kind (paste a token, spend it until it dies); email+password accounts are the durable kind (the hub can re-login through the captcha chain when a session dies). One without the other loses either the easy onboarding or the durability.
 Alternative considered: pick one kind and keep the model small.
 Tradeoff: a tokens-only pool cannot survive upstream session expiry; an accounts-only pool makes onboarding a per-source chore.
-Status: stated, not built. Build order when it starts: the account store and the re-login loop first (the new capability), then session tokens as the simpler second kind. Until then the contributed-bearer-token pool is what runs, and `OPEN-02`/`OPEN-04` close as decided here.
+Status: built for the account kind (`check-chat.mjs` §6b), with the session-token kind being the already-running contributed-bearer pool (`POST /upstream/keys`). The build order held: the account store and re-login loop first, session tokens as the kind that never needed building. `OPEN-02`/`OPEN-04` closed as decided.

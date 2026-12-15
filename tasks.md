@@ -21,10 +21,14 @@ active build persists to a local SQLite file alongside `GLM_STATE_FILE`. No
 blocked item remains. The Python target is recorded as a documented alternative
 and is not started.
 
+The account pool (`DECISION-09`'s implementation) is now built: `TASK-11` carries
+it. The pool model is no longer stated-not-built — the email+password kind runs
+behind an operator-declared login exchange, and the session-token kind was the
+contributed-bearer pool all along.
+
 Open decisions, not defects: none. `OPEN-01`…`OPEN-05` are all settled (module
 layout folded into the hub, pool model both-kinds, Python tree written, static
-serving reused). What remains unbuilt is the pool model's implementation, which is
-recorded in `DECISION-09` as stated-not-built rather than as an open question.
+serving reused). Nothing is left open or unbuilt on the active build.
 
 ---
 
@@ -165,6 +169,21 @@ Acceptance criteria:
 2. The dependency update protocol respects the zero-runtime-dependency constraint for the active build. — Met: §2.1.
 3. The breaking-change and deprecation protocols do not assert a monitoring setup that does not exist yet. — Met: §1.4 now states what is *not* monitored (no supervisor, no `/health`, no error-rate history, no time series).
 Notes: this was the stale-doc fix, not new work. `maintain.md` had claimed a source registry and per-candidate health that `server/hub.mjs` never had.
+
+TASK-11
+Status: DONE
+Priority: P1
+Depends on: TASK-02 (captcha chain), TASK-03 (egress), TASK-05 (pool boundary)
+Description: Build the account kind of the upstream pool model (`DECISION-09`): an email+password account per source whose dead session token is replaced through a re-login, with no invented upstream login contract.
+Acceptance criteria:
+1. The account credentials come from the environment and are never written down. — Met: `GLM_<SRC>_ACCOUNT_EMAIL`/`…_PASSWORD` are env-only; the fetched token lives in `state.upstreamAccounts` (memory only); neither state store, `/status`, nor a log line ever carries them (asserted by §6b's full-body scans).
+2. The login exchange is operator-declared, never guessed. — Met: `GLM_<SRC>_LOGIN_URL` is the URL the hub POSTs `{email, password}` to; `…_TOKEN_FIELD` names the response field. No vendor login contract is recorded in this repo, and the hub invents none (`DECISION-06`, `OOS-04`); an account with no declared URL holds nothing and `/status` says so.
+3. Nothing logs in before the deployment needs it. — Met: no login at startup (asserted), the first call with no held token fetches one ("first need").
+4. An upstream refusal on the account kind heals inline when the login answers. — Met: 401/403 on the account credential try the declared login once, and a fresh token is spliced in as the next attempt under the same two-attempt cap the pool tokens live under; the SAME call succeeds (`x-glm-key: account`).
+5. A failed login cools down instead of being hammered. — Met: the cooldown starts only from a FAILED login (success resets it); inside it the account credential is skipped and the call falls through to the next kind; `coolingUntil` is visible on `/status.upstreamAccounts`.
+6. The re-login call is direct. — Met: like `/captcha/verify` and donations, it never rides a SOCKS5 egress route.
+7. The panel shows the account kind's state. — Met: `/status.upstreamAccounts` (state only) and an Accounts-tab table in `dashboard.html` (`ua-body`), filled by `settings.js`.
+Notes: **Done.** 17 assertions in `check-chat.mjs` §6b (chat 126 → 143). The session-token kind needed no build: it is the contributed-bearer pool `POST /upstream/keys` has always been, ordered ahead of the account kind. What is deliberately NOT here: no hardcoded vendor login path, no token refresh scheduler (refusal-driven only — an unused token is not refreshed), no multi-account-per-source rotation (one declared account per source; the pool's breadth comes from contributed tokens).
 
 ---
 
