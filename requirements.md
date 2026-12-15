@@ -95,6 +95,13 @@ REQ-44: The active build must persist the people directory and unexpired minted 
 REQ-45: The active build must not introduce a `DATABASE_URL` adapter unless that is explicitly in scope.
 REQ-46: The Python target can use `DATABASE_URL` primary with a `/data` SQLite fallback, as specified in the handoff §6.
 
+### 1.12 Telemetry
+
+REQ-47: A chat call must be attributed to the model id it resolved to, so per-model error counts exist and sum to the totals. — Met: `state.chat.byModel` buckets each admitted call by resolved model id; `check-chat.mjs` §4a asserts the sums against the flat counters.
+REQ-48: Tool calls must be counted from what the upstream actually returns, without claiming a bridge the hub does not have. — Met: `replyMeta()` counts `tool_calls` on either reply shape; the hub relays them verbatim and never executes a tool, and `/status.chat.note` says so.
+REQ-49: A zero-token success must be counted and flagged, not reported as an ordinary success. — Met: a `200` with `usage.total_tokens: 0` and no tool call bumps `zeroToken` and logs `ZERO-TOKEN SUCCESS`; the flag is deliberately not applied to a tool-call turn.
+REQ-50: Telemetry copy must be one source of truth, and a claim the code does not support must be corrected in favour of observed behaviour. — Met: `/status.chat.note` carries the definitions and the sum rule; `maintain.md` §1.4 now states plainly what telemetry does not measure.
+
 ---
 
 ## 2. Non-functional requirements

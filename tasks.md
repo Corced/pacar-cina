@@ -12,10 +12,11 @@ Status legend: NOT STARTED, IN PROGRESS, BLOCKED, DONE.
 Spec-and-reorg phase complete for the active build: the 8-tab dashboard is every
 role's home, the three single-purpose pages are retired, the sign-in captcha gate
 ships behind `GLM_LOGIN_CAPTCHA`, the captcha source registry and the error-rate
-egress module are live, and the doc set matches the code. One module from the
-handoff remains unimplemented and is recorded honestly below — telemetry
-attribution (TASK-04). The Python target is recorded as a documented alternative
-and is not started.
+egress module are live, chat telemetry is attributed per model with tool-call and
+zero-token counters, and the doc set matches the code. Every module from the
+handoff that the active build can honestly carry is implemented; the remaining
+open items are author decisions (`OPEN-02`/`OPEN-04`/`OPEN-05`), not code gaps.
+The Python target is recorded as a documented alternative and is not started.
 
 Open decisions, not defects: the upstream pool shape (`OPEN-02`, `OPEN-04`)
 and the Python target's file tree (`OPEN-05`). The module file layout
@@ -79,17 +80,17 @@ Acceptance criteria:
 Notes: **Done.** Folded into `server/hub.mjs` with the captcha module, settling `OPEN-01`. Removal is memory-only and permanent until an operator acts: `POST /egress/routes {action:"reinstate", id}` clears the outcome window so the route starts unproven rather than being re-judged by the history that removed it. Routes cannot be added or deleted at runtime — `GLM_EGRESS_ROUTES` is the operator's declaration, and a runtime edit would make `/status` describe a deployment that does not exist. Covered by section 8 of `check-chat.mjs` (18 assertions) against a live SOCKS5 stub and a route that accepts TCP and then dies.
 
 TASK-04
-Status: NOT STARTED
+Status: DONE
 Priority: P1
 Depends on: NONE
 Description: Apply the telemetry integrity fixes from the handoff §13: per-model error attribution, tool-call counters, zero-token flagging, and health-from-error-rate.
 Acceptance criteria:
-1. Per-model error counters sum to the total. — Not met: `state.chat` is one flat counter set (`requests`, `ok`, `failed`, `throttled`, `poolSpent`, `lastModel`, `lastStatus`, `lastAt`). Nothing is keyed by model.
-2. Tool-call counters are wired to the tool-calling bridge. — Not met, and the premise is wrong for this hub: `replyOf()` extracts `choices[0].message.content` only. The hub has no tool-calling bridge to wire counters to — it relays whatever the upstream returns and reads no `tool_calls` field.
-3. Zero-token successes are counted and flagged. — Not met: the hub never reads a `usage` block, so it cannot tell a zero-token success from any other.
-4. Telemetry copy is a single source of truth; contradictions are resolved in favor of observed behavior. — Not met as a whole; `maintain.md` §1.4 now states plainly what is not measured, which is the honest half.
-5. Existing check suites still pass or are reconciled explicitly when a behavior changes. — Met today (green), and it must stay that way as the counters land.
-Notes: the largest real gap in the board. Criteria 2 and 3 need a capability the hub does not have (tool-call relay, usage parsing), so this is new behavior rather than a counter rename. Split it before starting: counters first, tool-calling bridge only if the hub is meant to be a tool relay.
+1. Per-model error counters sum to the total. — Met: `state.chat.byModel` buckets every admitted call by resolved model id (`/status.chat.byModel[]`), and `check-chat.mjs` §4a asserts the buckets' `requests`/`ok`/`failed` sums equal the flat counters.
+2. Tool-call counters are wired to the tool-calling bridge. — Met as far as the hub's shape allows, and the criterion's premise corrected: the hub has no tool-calling bridge and is not one — it relays the upstream body verbatim and executes nothing. `replyMeta()` counts the `tool_calls` the upstream *answered with*, on both the buffered and the SSE shape, so "the caller got work to do" is observable; `/status.chat.note` states the distinction.
+3. Zero-token successes are counted and flagged. — Met: a `200` whose `usage.total_tokens` is `0` and which carried no tool call bumps `chat.zeroToken` (and the model's) and logs `ZERO-TOKEN SUCCESS`. A tool-call turn with zero tokens is deliberately not flagged: it answered with work, not silence.
+4. Telemetry copy is a single source of truth; contradictions are resolved in favor of observed behavior. — Met: `/status.chat.note` carries the counter definitions and the sum rule; `design.md` §2.7, `maintain.md` §1.1/§1.4 and `README_REFERENCE.md` describe the same counters, and the old "tool-calling bridge" claim is replaced by what the code does.
+5. Existing check suites still pass or are reconciled explicitly when a behavior changes. — Met: `npm run check` exit 0, harness green, chat at 126 assertions (was 116).
+Notes: **Done.** Folded into `server/hub.mjs` beside `state.chat` — no new module. `replyOf()` was replaced by `replyMeta()`, which answers the conversation reply and the telemetry questions in one pass, so the two can no longer disagree about what a body said. Counters are memory-only and reset on restart, which is why `/status.chat` is a since-start view and `maintain.md` §1.4 says so. Covered by §4a of `check-chat.mjs` (10 assertions) with the stub's answer body overridden to the three shapes (tool call, bare zero-token, token-ful).
 
 TASK-05
 Status: DONE

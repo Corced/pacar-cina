@@ -120,7 +120,23 @@ Shape in the active build:
 - One source of truth: `egressView()` is read by `GET /status` and echoed by `POST /egress/routes` (`REQ-38`), so the dashboard and the admin surface cannot disagree. Per-call truth stays on `x-glm-egress`.
 - What stays direct, on purpose: `POST /captcha/verify` and the donation exchange — the captcha widget breaks behind a proxy.
 
-### 2.7 Persistence
+### 2.7 Telemetry
+
+Name: `server/hub.mjs` — `state.chat` (flat totals) plus `state.chat.byModel` buckets, `modelBucket()`, `replyMeta()`, and the `/status.chat` view.
+Purpose: per-model error attribution, tool-call counters, zero-token flagging (`REQ-47`…`REQ-50`).
+Inputs: every admitted chat call (its resolved model id) and every upstream answer body.
+Outputs: `/status.chat` — the flat counters, `byModel[]` (one row per model id), `toolCalls`, `zeroToken`, and a `note` stating what each means and what must sum to what.
+Dependencies: the chat forward path; no new module, no new dependency.
+State: counters since process start, memory-only — a restart zeros them, which is why `/status.chat` is a since-start view and not a billing record.
+
+Shape in the active build:
+- Two levels, one invariant. `state.chat.requests/ok/failed/throttled` stay flat for every existing reader, and each call also bumps the bucket for the model id it resolved to. The buckets' sums equal the flat counters; `check-chat.mjs` §4a asserts it, so a counter that drifts is a failing run rather than a plausible panel.
+- What each counter means. `requests` counts admitted calls (a `429` is `throttled`, never a request). `failed` includes an upstream non-2xx *and* a transport error, because both are "the call did not answer". `poolSpent` stays flat-only — the spend is a pool fact, not a model fact.
+- `toolCalls` is a relay count, not a bridge. The hub does not execute tools and has no tool-calling bridge; it forwards the upstream body verbatim. What is counted is the `tool_calls` the upstream *answered with*, which is what makes "the caller got work to do" observable without the hub pretending to run it.
+- `zeroToken` is the silent-drop shape. An upstream that returns `200`, `usage.total_tokens: 0`, and no tool call has answered with nothing; the hub cannot know why, so it counts the shape and logs `ZERO-TOKEN SUCCESS` instead of reporting a plain success. A tool-call turn with `total_tokens: 0` is deliberately *not* flagged — it carried work.
+- Copy is one source. `/status.chat.note` carries the definitions and the sum rule, so the panel, the docs and the check suite describe the same counters. Where the old prose claimed a capability the hub did not have (a tool-calling bridge), the copy says what the code does instead.
+
+### 2.8 Persistence
 
 Name: `GLM_STATE_FILE` in the active build.
 Purpose: keep the people directory and unexpired minted captcha params across restarts.

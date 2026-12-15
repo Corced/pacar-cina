@@ -29,6 +29,14 @@ upstream answer.
   `chain`, `active`, `noLiveSource`, and the pool split
   `poolUnverified` / `poolVerifiedValid` / `poolVerifiedInvalid`. An idle source
   always says why; `noLiveSource` means no page can be asked to mint.
+- Chat telemetry: `chat.requests` / `.ok` / `.failed` / `.throttled` /
+  `.poolSpent` (flat, since start), plus `chat.byModel[]` — one row per model id
+  with the same counts for that id. The buckets' sums equal the flat counters; if
+  they ever disagree, the counters are wrong, not the panel. `chat.toolCalls`
+  counts `tool_calls` the upstream answered with (relayed verbatim — the hub does
+  not execute tools), and `chat.zeroToken` counts `200` answers with
+  `usage.total_tokens: 0` and no tool call, i.e. the shape an upstream emits when
+  a reply was silently dropped. Each such call also logs `ZERO-TOKEN SUCCESS`.
 - Egress: `egress.mode`, `egress.routes`, `egress.dead`, `egress.removed`,
   `egress.lastError` and the hub's own `egress.note`, plus `egress.candidates[]`
   — one row per declared route with `id`, `pool`, `state`
@@ -69,9 +77,14 @@ not assert numeric alerting that is not wired up.
 
 - No process supervisor, heartbeat or `/health` endpoint ships. A dead process
   is noticed by whatever runs it, not by this project.
-- No error-rate history, no per-model counters, no time-series retention.
-  `state.chat` holds counters since start and a 20-row ledger; nothing samples
-  them over time.
+- No error-rate history and no time-series retention. `state.chat` holds counters
+  since start (flat and per model) plus a 20-row ledger; nothing samples them
+  over time, so a model that failed at 3am looks the same as one that failed
+  once. A counter reset is a restart, and nothing marks the reset.
+- No per-address, per-person or per-egress-route chat counters. Attribution stops
+  at the model id; "who spent the pool" needs the ledger rows, not `/status`.
+- The zero-token count is a shape detector, not a diagnosis: it says an upstream
+  answered with nothing, not why.
 - No disk-size or state-file corruption check beyond `loadState`'s own guard,
   which starts fresh and logs when the file cannot be parsed.
 
