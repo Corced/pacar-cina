@@ -18,7 +18,8 @@
    *   pool?: { available: number, target: number, lowwater: number, low?: boolean,
    *     consumed?: number, expired?: number, ttlMs?: number,
    *     donatedTokens?: number, donatedSessions?: number },
-   *   people?: { count?: number, storage?: string, list?: Person[] },
+   *   people?: { count?: number, storage?: string | { file: string | null,
+   *     db: string | null, keys?: string, note?: string }, list?: Person[] },
    *   upstream?: { configured?: boolean },
    *   chat?: { requests?: number, ok?: number, failed?: number, lastModel?: string,
    *     lastStatus?: number, poolSpent?: number, throttled?: number },
@@ -256,7 +257,14 @@
 
     if (d.people) {
       setText('pp-count', d.people.count);
-      if (d.people.storage) setText('pp-storage', d.people.storage);
+      // storage is an object when a store is configured ({file, db, keys, note})
+      // and a string only in the degenerate "nothing set" case.
+      if (d.people.storage) {
+        setText('pp-storage', typeof d.people.storage === 'string'
+          ? d.people.storage
+          : [d.people.storage.file, d.people.storage.db].filter(Boolean).join(' + ')
+            + ' — ' + (d.people.storage.note || ''));
+      }
       if (Array.isArray(d.people.list)) fillPeople(d.people.list);
     }
     if (d.upstream) setText('u-config', d.upstream.configured ? 'yes' : 'no');

@@ -17,6 +17,7 @@
  */
 import { spawn } from 'node:child_process';
 import { readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
+import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +28,7 @@ const PORT = Number(process.env.TEST_PORT || 5205);
 const BASE = 'http://127.0.0.1:' + PORT;
 const STATE_FILE = join(tmpdir(), 'glm-people-check-' + process.pid + '.json');
 const SEED_FILE = join(tmpdir(), 'glm-seed-check-' + process.pid + '.json');
+const DB_FILE = join(tmpdir(), 'glm-db-check-' + process.pid + '.db');
 
 let failures = 0;
 function check(name, ok, extra = '') {
@@ -49,6 +51,9 @@ function startHub(over = {}) {
       GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
       GLM_PEOPLE: 'pinned=partner:pinned-secret',
       GLM_SUPERADMIN: 'test-super-key',
+      // the DB section signs in a lot: the default 15-per-minute address limit
+      // would refuse them and read like a persistence bug
+      GLM_LOGIN_LIMIT: '200',
       GLM_STATE_FILE: STATE_FILE,
       ...over,
     },
@@ -310,6 +315,84 @@ try {
   const broken = await signIn('partner', 'not-hex', 'broken');
   check('a malformed credential in the file is ignored, not a crash', broken.status === 401,
     'HTTP ' + broken.status);
+
+  /* ── the DB sink: same document, recoverable without the file ──
+   * GLM_STATE_DB is a second store for the same document, not a second source
+   * of truth. Two things must hold: the directory survives with the JSON file
+   * gone (so the DB really is a store, not a mirror someone has to trust), and
+   * a stale file does not beat a newer DB (newest `savedAt` wins, no merge —
+   * a merge would resurrect a person the other store deliberately revoked). */
+  await stopHub(hub);
+  try { rmSync(DB_FILE, { force: true }); } catch { /* fine */ }
+  hub = startHub({ GLM_STATE_FILE: STATE_FILE, GLM_STATE_DB: DB_FILE, GLM_SUPERADMIN: 'test-super-key' });
+  check('a hub starts with both stores configured', await waitUp());
+  const dualSignIn = await signIn('superadmin', 'test-super-key');
+  check('the dual-store hub accepts the pinned superadmin key', dualSignIn.status === 200, 'HTTP ' + dualSignIn.status);
+  const dualCookie = dualSignIn.cookie;
+  // A real mutation, not a config read: the save path is what both stores hang
+  // off, so a created person is the only proof that either one was written.
+  const dualMade = await api('POST', '/people', { name: 'dbcarol', role: 'partner' }, dualCookie);
+  check('a person can be created with both stores set', dualMade.status === 201, 'HTTP ' + dualMade.status);
+  const dualList = await api('GET', '/people', undefined, dualCookie);
+  check('the panel names both stores when both are set',
+    dualList.body.storage && dualList.body.storage.file === STATE_FILE
+      && dualList.body.storage.db === DB_FILE,
+    JSON.stringify(dualList.body.storage));
+  await stopHub(hub);
+
+  const dbRow = () => {
+    const db = new DatabaseSync(DB_FILE);
+    const got = db.prepare('SELECT doc FROM state WHERE k = ?').get('main');
+    db.close();
+    return got && JSON.parse(got.doc);
+  };
+  const dbDoc = dbRow();
+  check('the DB holds the same document as the file',
+    Boolean(dbDoc) && JSON.stringify(dbDoc.people) === JSON.stringify(JSON.parse(readFileSync(STATE_FILE, 'utf8')).people),
+    'db people=' + JSON.stringify((dbDoc || { people: [] }).people.map((p) => p.name)));
+
+  // The file is deleted, the DB is not: a hub must still come up with the
+  // directory, or the second store is decoration.
+  try { rmSync(STATE_FILE, { force: true }); } catch { /* fine */ }
+  hub = startHub({ GLM_STATE_FILE: STATE_FILE, GLM_STATE_DB: DB_FILE, GLM_SUPERADMIN: 'test-super-key' });
+  check('a hub starts from the DB alone when the file is gone', await waitUp());
+  const fromDbSession = await signIn('superadmin', 'test-super-key');
+  check('the directory recovered from the DB alone still signs in', fromDbSession.status === 200,
+    'HTTP ' + fromDbSession.status);
+  const dbList = await api('GET', '/people', undefined, fromDbSession.cookie);
+  const recovered = (dbList.body.people || []).map((p) => p.name);
+  check('the person created while both were set is still there from the DB alone',
+    recovered.includes('dbcarol'), JSON.stringify(recovered));
+  // Recovering from the DB rewrites the file, which is the repair an operator
+  // wants: the two stores agree again without anyone copying anything.
+  check('recovering from the DB rewrites the file, so both stores agree again',
+    dbList.body.storage && dbList.body.storage.db === DB_FILE && existsSync(STATE_FILE),
+    JSON.stringify(dbList.body.storage));
+  await stopHub(hub);
+
+  // Newest wins, and only newest: a stale file must not beat a newer DB, and
+  // nothing may merge the two (a merge would resurrect a revoked person).
+  const newer = dbRow();
+  newer.savedAt = Date.now() + 60000;                 // make the DB the newest
+  newer.people = newer.people.filter((p) => p.name !== 'dbcarol');
+  newer.people.push({ name: 'dbonly', role: 'partner', salt: 'a'.repeat(32), hash: 'b'.repeat(64), at: Date.now(), uses: 0 });
+  const dbW = new DatabaseSync(DB_FILE);
+  dbW.prepare('UPDATE state SET doc = ?, saved_at = ? WHERE k = ?').run(JSON.stringify(newer), newer.savedAt, 'main');
+  dbW.close();
+  // A stale file that still names the dropped person: if the two were merged,
+  // `dbcarol` would come back even though the newer store removed it.
+  writeFileSync(STATE_FILE, JSON.stringify({ version: 2, savedAt: 1, people: [
+    { name: 'dbcarol', role: 'partner', salt: 'c'.repeat(32), hash: 'd'.repeat(64), at: Date.now(), uses: 0 },
+  ] }));
+  hub = startHub({ GLM_STATE_FILE: STATE_FILE, GLM_STATE_DB: DB_FILE, GLM_SUPERADMIN: 'test-super-key' });
+  check('a hub starts with a stale file and a newer DB', await waitUp());
+  const finalSession = await signIn('superadmin', 'test-super-key');
+  check('the newest-wins hub accepts the pinned superadmin key', finalSession.status === 200,
+    'HTTP ' + finalSession.status);
+  const newest = await api('GET', '/people', undefined, finalSession.cookie);
+  const names = (newest.body.people || []).map((p) => p.name);
+  check('the newer DB wins over the stale file, and nothing is merged in',
+    names.includes('dbonly') && !names.includes('dbcarol'), JSON.stringify(names));
 } catch (e) {
   console.log('FAIL (exception) ' + (e && e.message));
   console.log(hubOut);
@@ -320,6 +403,7 @@ try {
   try { rmSync(STATE_FILE + '.tmp', { force: true }); } catch { /* fine */ }
   try { rmSync(SEED_FILE, { force: true }); } catch { /* fine */ }
   try { rmSync(SEED_FILE + '.tmp', { force: true }); } catch { /* fine */ }
+  try { rmSync(DB_FILE, { force: true }); } catch { /* fine */ }
 }
 
 console.log(failures === 0

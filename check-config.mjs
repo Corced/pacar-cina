@@ -941,7 +941,7 @@ try {
       check('both minted params are in the pool before the restart', !!staged,
         'available=' + String(staged && staged.pool.available));
       check('/status calls the pool file-backed when a state file is set',
-        !!staged && /file-backed/.test(String(staged.pool.storage)), String(staged && staged.pool.storage));
+        !!staged && /^file-backed/.test(String(staged.pool.storage)), String(staged && staged.pool.storage));
 
       const onDisk = JSON.parse(readFileSync(POOL_FILE, 'utf8'));
       check('the state file carries a tokens array beside the people document',

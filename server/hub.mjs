@@ -39,6 +39,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { createHash, createHmac, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { join, extname, normalize, dirname } from 'node:path';
+import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { acceptKey, attachSocket, newId } from './ws.mjs';
 import { forward } from './socks5.mjs';
@@ -641,6 +642,65 @@ const KEY_ROLES = ['partner', 'admin', 'superadmin'];
  * that come from the environment (GLM_KEYS, GLM_PEOPLE, GLM_SUPERADMIN) are the
  * operator's own secret store and are never copied into the file. */
 const STATE_FILE = String(process.env.GLM_STATE_FILE || '').trim();
+/* An optional second sink for the same document: a SQLite file, so an operator
+ * who needs to query the directory can, without the JSON file being parsed by
+ * hand. It is not a replacement — GLM_STATE_FILE keeps working as before, and
+ * both are written on every save. `node:sqlite` ships with the runtime, so this
+ * costs no dependency; the require is deferred and wrapped so an older Node
+ * refuses at startup with a reason instead of crashing on an import. */
+const STATE_DB = String(process.env.GLM_STATE_DB || '').trim();
+let stateDb = null;
+
+/* One read for both sinks. With both set, the newer `savedAt` wins: they are
+ * written together on every save, so a disagreement means one write failed, and
+ * the newer document is the one that survived. Never merges — a merge would
+ * resurrect what the other store deliberately dropped (a revoked person). */
+function readStateDoc() {
+  let fromFile = null;
+  if (STATE_FILE) {
+    try { fromFile = JSON.parse(readFileSync(STATE_FILE, 'utf8')); } catch { /* absent or not JSON */ }
+  }
+  let fromDb = null;
+  if (stateDb) {
+    try {
+      const row = stateDb.prepare('SELECT doc FROM state WHERE k = ?').get('main');
+      if (row && typeof row.doc === 'string') fromDb = JSON.parse(row.doc);
+    } catch (e) {
+      log('could not read the state DB (' + (e && e.message) + '); ' + STATE_DB + ' was ignored');
+    }
+  }
+  if (fromFile && fromDb) {
+    const t = (d) => Number(d && d.savedAt) || 0;
+    if (t(fromDb) > t(fromFile)) {
+      log('state DB is newer than ' + STATE_FILE + '; using ' + STATE_DB);
+      return fromDb;
+    }
+    return fromFile;
+  }
+  return fromFile || fromDb;
+}
+
+function openStateDb() {
+  if (!STATE_DB) return null;
+  let DatabaseSync = null;
+  try {
+    ({ DatabaseSync } = createRequire(import.meta.url)('node:sqlite'));
+  } catch (e) {
+    log('GLM_STATE_DB is set but this Node has no node:sqlite (' + (e && e.message) + '): '
+      + 'Node 22.5+ is needed, or unset GLM_STATE_DB to keep GLM_STATE_FILE as the only store');
+    process.exit(1);
+  }
+  try {
+    const db = new DatabaseSync(STATE_DB);
+    // One row, one document: the doc is already the contract between the hub
+    // and the state file, so the table stores it rather than re-modelling it.
+    db.exec('CREATE TABLE IF NOT EXISTS state (k TEXT PRIMARY KEY, doc TEXT NOT NULL, saved_at INTEGER NOT NULL)');
+    return db;
+  } catch (e) {
+    log('GLM_STATE_DB could not be opened (' + (e && e.message) + '): ' + STATE_DB);
+    process.exit(1);
+  }
+}
 
 function hashKey(key, salt) {
   return scryptSync(String(key), Buffer.from(salt, 'hex'), 32).toString('hex');
@@ -682,17 +742,16 @@ function credentialMatches(o, key) {
  * means no fresh superadmin key should be generated, or the operator would be
  * handed a second key that duplicates the role and is not the durable one. */
 function readSeed() {
-  if (!STATE_FILE) return null;
-  try {
-    const parsed = JSON.parse(readFileSync(STATE_FILE, 'utf8'));
-    const s = parsed && parsed.seed;
-    if (s && validCred(s.salt, s.hash)) return s;
-  } catch { /* absent, unreadable or not JSON: no seed on file */ }
+  const parsed = readStateDoc();
+  const s = parsed && parsed.seed;
+  if (s && validCred(s.salt, s.hash)) return s;
   return null;
 }
 
-const seedOnFile = readSeed();
-const SEED_ON_FILE = seedOnFile && String(seedOnFile.name || 'root') === SUPERADMIN_NAME
+// The DB sink is opened before anything reads state: the seed probe below goes
+// through readStateDoc(), which reads from both sinks.
+stateDb = openStateDb();
+const seedOnFile = readSeed();const SEED_ON_FILE = seedOnFile && String(seedOnFile.name || 'root') === SUPERADMIN_NAME
   ? seedOnFile : null;
 
 const KEYS = new Map();
@@ -827,6 +886,14 @@ function pinnedByEnv(name) {
 /* Where a person's key actually lives, for the panel's Source column. "env"
  * means the key itself is the operator's and is not in the file; "seed" is the
  * superadmin in the state file; "file" and "memory" are the directory. */
+/* What the persistence story is, in the words the panels show. */
+function stateStoreLabel() {
+  if (STATE_FILE && stateDb) return 'file + DB backed (GLM_STATE_FILE, GLM_STATE_DB)';
+  if (STATE_FILE) return 'file-backed (GLM_STATE_FILE)';
+  if (stateDb) return 'DB-backed (GLM_STATE_DB)';
+  return 'memory only (set GLM_STATE_FILE or GLM_STATE_DB to keep it)';
+}
+
 function sourceOf(o) {
   if (pinnedByEnv(o.name)) return 'env (GLM_PEOPLE)';
   if (o.seeded && o.name === SUPERADMIN_NAME) {
@@ -834,7 +901,7 @@ function sourceOf(o) {
     if (SUPERADMIN_SOURCE === 'generated at startup') return 'generated key (printed once)';
     return 'env (' + SUPERADMIN_SOURCE + ')';
   }
-  return STATE_FILE ? 'state file' : 'memory';
+  return STATE_FILE && stateDb ? 'state file / state DB' : STATE_FILE ? 'state file' : stateDb ? 'state DB' : 'memory';
 }
 
 function pinnedPerson(o) {
@@ -842,14 +909,8 @@ function pinnedPerson(o) {
 }
 
 function loadState() {
-  if (!STATE_FILE) return;
-  let raw;
-  try { raw = readFileSync(STATE_FILE, 'utf8'); } catch { return; }
-  let parsed = null;
-  try { parsed = JSON.parse(raw); } catch {
-    log('state file is not JSON, ignoring it: ' + STATE_FILE);
-    return;
-  }
+  const parsed = readStateDoc();
+  if (!parsed) return;
   let migrated = 0;
   const list = Array.isArray(parsed && parsed.people) ? parsed.people : [];
   // The file is input, so a salt or hash is checked before it is ever hashed
@@ -933,7 +994,40 @@ let saveTimer = null;
 
 function saveState() {
   if (saveTimer) { clearTimeout(saveTimer); saveTimer = null; }
-  if (!STATE_FILE) return;
+  if (!STATE_FILE && !stateDb) return;
+  const doc = buildStateDoc();
+  if (STATE_FILE) {
+    const tmp = STATE_FILE + '.tmp';
+    try {
+      // 0600 anyway: the file is a directory of names, a place to guess at
+      // hashes and a set of live captcha answers, and nothing else on the box
+      // needs it.
+      writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', { mode: 0o600 });
+      renameSync(tmp, STATE_FILE);
+    } catch (e) {
+      log('could not write the state file (' + (e && e.message) + '); the directory and pool are memory-only');
+    }
+  }
+  if (stateDb) {
+    /* The DB is the same document, not a second source of truth: one row, one
+     * JSON string, replaced on every save. Same failure rule as the file — a
+     * store that cannot be written says so and the hub keeps running on memory,
+     * because refusing to serve the site over a persistence error is worse than
+     * losing the pool. */
+    try {
+      const at = Number(doc.savedAt) || Date.now();
+      stateDb.prepare('INSERT INTO state (k, doc, saved_at) VALUES (?, ?, ?) '
+        + 'ON CONFLICT(k) DO UPDATE SET doc = excluded.doc, saved_at = excluded.saved_at')
+        .run('main', JSON.stringify(doc), at);
+    } catch (e) {
+      log('could not write the state DB (' + (e && e.message) + '); ' + STATE_DB + ' is now stale');
+    }
+  }
+}
+
+/* The one document both sinks carry. Extracted so the JSON file and the SQLite
+ * row can never disagree about what the state is. */
+function buildStateDoc() {
   let seed = null;
   const people = [];
   for (const o of state.people.values()) {
@@ -959,20 +1053,11 @@ function saveState() {
       // "never exchanged", which is not the same as "unproven but expired".
       verified: t.verified || null,
     }));
-  const tmp = STATE_FILE + '.tmp';
-  try {
-    // 0600 anyway: the file is a directory of names, a place to guess at
-    // hashes and a set of live captcha answers, and nothing else on the box
-    // needs it.
-    writeFileSync(tmp, JSON.stringify(doc, null, 2) + '\n', { mode: 0o600 });
-    renameSync(tmp, STATE_FILE);
-  } catch (e) {
-    log('could not write the state file (' + (e && e.message) + '); the directory and pool are memory-only');
-  }
+  return doc;
 }
 
 function scheduleSaveState() {
-  if (!STATE_FILE) return;
+  if (!STATE_FILE && !stateDb) return;
   if (SAVE_DEBOUNCE_MS === 0) { saveState(); return; }
   if (saveTimer) return;
   saveTimer = setTimeout(() => { saveState(); }, SAVE_DEBOUNCE_MS);
@@ -1464,7 +1549,7 @@ function statusPayload(req) {
         source: sourceOf(o),
         donations: state.donated.filter((d) => d.person === o.name).length,
       })),
-      storage: STATE_FILE ? 'file-backed (GLM_STATE_FILE)' : 'memory only (set GLM_STATE_FILE to keep it)',
+      storage: stateStoreLabel(),
       note: 'per-person identity; a person joins their donations, sessions and mint sockets',
     },
     superadmin: {
@@ -1604,9 +1689,8 @@ function statusPayload(req) {
       donatedInvalid: state.donated.filter((d) => d.status === 'invalid').length,
       donatedVerifying: state.donated.filter((d) => d.status === 'verifying').length,
       donatedUnverified: state.donated.filter((d) => d.status === 'unverified').length,
-      storage: STATE_FILE
-        ? 'file-backed (GLM_STATE_FILE) — minted params reload on start, minus those already expired'
-        : 'memory only (set GLM_STATE_FILE to keep minted params across a restart)',
+      storage: stateStoreLabel()
+        + (STATE_FILE || stateDb ? ' — minted params reload on start, minus those already expired' : ''),
       note: 'each entry expires after ttlMs and moves to expired; below lowwater the hub asks partners for more; '
         + 'the chat path spends the oldest entry as captcha_verify_param and returns it on 401/403/429',
     },
@@ -3243,9 +3327,14 @@ const server = createServer(async (req, res) => {
         source: sourceOf(o),
         note: 'the key itself is never listed here',
       })),
-      storage: STATE_FILE
-        ? { file: STATE_FILE, keys: 'hashed (scrypt + per-person salt), never written as supplied', note: 'the directory is written on every change and reloaded on start' }
-        : { file: null, keys: 'not written at all — no state file is set', note: 'set GLM_STATE_FILE to keep the directory across restarts' },
+      storage: STATE_FILE || stateDb
+        ? {
+          file: STATE_FILE || null, db: stateDb ? STATE_DB : null,
+          keys: 'hashed (scrypt + per-person salt), never written as supplied',
+          note: 'the directory is written on every change and reloaded on start'
+            + (STATE_FILE && stateDb ? ' — both stores carry the same document; the newest wins on load' : ''),
+        }
+        : { file: null, db: null, keys: 'not written at all — no state file is set', note: 'set GLM_STATE_FILE (or GLM_STATE_DB) to keep the directory across restarts' },
     });
   }
 
@@ -3932,14 +4021,14 @@ server.listen(PORT, HOST, () => {
     log('  no people registry: set GLM_PEOPLE=alice=partner:<key>,bob=admin:<key> for per-person identity, '
       + 'or create them from the admin panel as a superadmin');
   }
-  if (STATE_FILE) {
-    log('  people directory: ' + STATE_FILE
-      + ' (written on change; a revocation survives a restart)');
-    log('  token pool:      ' + STATE_FILE
+  if (STATE_FILE || stateDb) {
+    const sink = [STATE_FILE, stateDb ? STATE_DB + ' (DB)' : null].filter(Boolean).join(' + ');
+    log('  people directory: ' + sink + ' (written on change; a revocation survives a restart)');
+    log('  token pool:      ' + sink
       + ' (minted params survive a restart until they expire; sessions and jobs do not)');
   } else {
-    log('  people directory: memory only — set GLM_STATE_FILE=<path> to keep it across restarts');
-    log('  token pool:       memory only — set GLM_STATE_FILE=<path> to keep minted params across restarts');
+    log('  people directory: memory only — set GLM_STATE_FILE=<path> (or GLM_STATE_DB=<file.db>) to keep it across restarts');
+    log('  token pool:       memory only — set GLM_STATE_FILE=<path> (or GLM_STATE_DB=<file.db>) to keep minted params across restarts');
   }
   if (UPSTREAM.url) {
     log('  upstream: ' + UPSTREAM.url + (UPSTREAM.key ? ' (with a key)' : ' (no key)'));
