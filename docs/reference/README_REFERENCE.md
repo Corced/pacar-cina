@@ -222,6 +222,9 @@ socket, which is why the pages need no configuration.
 | `POST /upstream/keys`       | any signed-in role               | contribute a bearer token for `z.ai` or `cn`: shape, then JWT claims offline, then one 5 s probe that signs its own prompt. Kept **in memory only**; **409** for a token already held; **400** with the reason for expired, malformed or refused ones; the token is never echoed, logged or written down |
 | `GET /upstream/keys`        | any signed-in role               | metadata rows only — 8-char id, source, contributor, uses, last use, health. Your own rows, or every row as admin. A token never appears here or anywhere else |
 | `POST /upstream/keys/revoke`| the contributor or an admin      | `{id}` → drop that token now; **404** unknown id, **403** somebody else's |
+| `POST /upstream/accounts`  | any signed-in role               | contribute an **email+password account** the way you may contribute a bearer token — a throwaway address included. The proof is the source's **operator-declared login**, called for real: a login that answers no token stores nothing, and a source with no declared exchange is **501** with the reason. A `loginUrl` in the body is ignored — a contributor brings credentials, never a contract. The password is held in memory only. **409** for credentials already held |
+| `GET /upstream/accounts`   | any signed-in role               | metadata rows only — 8-char id, source, contributor, health, re-logins, cooldown. A contributor sees their own rows, an admin every row. Never the email, never the password, never the token |
+| `POST /upstream/accounts/revoke` | the contributor or an admin | `{id}` → drop that account and its live session now; **404** unknown id, **403** somebody else's |
 | `GET /status`               | **admin** session                | the full JSON the Settings and Debug tabs poll. The `chat` block carries the flat counters, `byModel[]` (one row per model id), `toolCalls`, `zeroToken` and a `note` stating what each means and what must sum to what; the sums are asserted by the check suite, so a drifted counter fails a run instead of looking plausible |
 | `GET /status/self`          | any signed-in role               | the public half: role, port, socket path, pool target, plus `you` (this caller's address, whether a minter socket from it is connected, and how many captchas it returned) and `poolNow` (live tokens/in-flight/online/minted) - what the Stats tab polls every 5 s |
 | `POST /features`            | admin session                    | default feature flags applied to **every** chat request; a model suffix turns one on for a single call. `persist_history` is deliberately absent - the hub keeps no conversation store, so a switch for it could never do anything |
@@ -229,6 +232,7 @@ socket, which is why the pages need no configuration.
 | `GET /v1/models`            | open                             | the model list                                                                                                                                                                                                                     |
 | `POST /v1/chat/completions` | open                             | forwards when `GLM_UPSTREAM` is set, otherwise **501** with the reason; **429** + `retry-after` past `GLM_CHAT_CONCURRENCY` for one address or identity; **404** for a `chat_id` that is not this caller's; **409** while that conversation already has a turn in flight; replies carry `x-glm-chat` / `x-glm-caller`      |
 | `GET /status` → `upstreamAccounts` | **admin** session             | the account kind's state per source: `configured`, `health`, `hasToken`, `relogins`, `coolingUntil`, the declared `loginUrl` and a note. Never the password, never the token |
+| `GET /status` → `contributedAccounts` | **admin** session          | the visitor-contributed accounts' state per row: `id`, `source`, `addedBy`, `health`, `hasToken`, `relogins`, `coolingUntil`, `at`. State only — no email, no password, no token. `GET /status/self` carries the same rows for the caller as `myAccounts` |
 | `GET /…`                    | **session** for `.html`          | serves `public/`; signed out, pages redirect to `login.html?next=…`, while CSS/JS/icons stay public. Path traversal is refused with 403                                                                                            |
 
 ### Environment variables
@@ -270,7 +274,7 @@ state file belongs outside the repo for the same reason.
 | `GLM_UPSTREAM`                    | — (chat 501s)                                     | where `/v1/chat/completions` forwards; the source in the model id still picks the path, so `cn/…` keeps `/api/v1` whatever the origin                                                                                                                          |
 | `GLM_UPSTREAM_KEY`                | — (no header)                                     | optional bearer credential for the upstream; a verified token in the shared pool wins over it for its own source, and `x-glm-key` says which one answered                                                                                                                                                                       |
 | `GLM_UPSTREAM_TIMEOUT`            | `30000`                                           | upstream call deadline in ms                                                                                                                                                                                                                                   |
-| `GLM_ZAI_ACCOUNT_EMAIL`           | — (no account)                                    | the account kind (DECISION-09): the email for the `z.ai` source. Paired with `GLM_ZAI_ACCOUNT_PASSWORD`, it lets the hub re-login when the session token dies. Environment only — never written to the state file or the DB, never logged, never shown on `/status` |
+| `GLM_ZAI_ACCOUNT_EMAIL`           | — (no account)                                    | the account kind (DECISION-09): the email for the `z.ai` source. Paired with `GLM_ZAI_ACCOUNT_PASSWORD`, it lets the hub re-login when the session token dies. Environment only — never written to the state file or the DB, never logged, never shown on `/status`. This is the **operator's own** account; visitors may add accounts of their own through `POST /upstream/accounts`, which inherit this source's declared `GLM_*_LOGIN_URL` and are spent after it |
 | `GLM_ZAI_ACCOUNT_PASSWORD`        | — (no account)                                    | the password for the `z.ai` account, by environment variable; the hub keeps no copy on disk |
 | `GLM_ZAI_LOGIN_URL`               | — (no login)                                      | the login exchange, declared by the operator: the hub POSTs `{email, password}` here and reads the token from the response. No vendor login contract is known or invented, so unset means the account cannot re-login and `/status` says so. Called direct, never through a SOCKS5 route |
 | `GLM_ZAI_TOKEN_FIELD`             | `token`                                           | the flat response field the login token is read from (`token`, `access_token`, …) |
@@ -411,15 +415,21 @@ shares one person's key is that person.
   explicit `POST /captcha/verify` are exchanged with Aliyun.
 - **It does not forward chat without a credential it can use.** With `GLM_UPSTREAM` set it
   forwards, signs, and spends a pool entry; the credential is a contributed
-  upstream token (the shared pool) or `GLM_UPSTREAM_KEY`, and the reply says which
-  answered (`x-glm-key: pool|pool-unverified|env|none`). With nothing set the
-  endpoint answers 501 honestly rather than faking 200s. No credential ships with
-  the repo, so a plain checkout refuses until one is contributed.
+  upstream token (the shared pool), then an email+password account — the operator's
+  own, then any a visitor contributed — then `GLM_UPSTREAM_KEY`, and the reply says
+  which answered (`x-glm-key: pool|pool-unverified|account|env|none`). A refusal on
+  an account tries that source's declared login inline, once and cooldown-gated, and
+  the same call can answer on the fresh token. The whole chain is bounded at two
+  attempts per call, so a row added to the pool is fallback capacity, not unbounded
+  retry depth. With nothing set the endpoint answers 501 honestly rather than faking
+  200s. No credential ships with the repo, so a plain checkout refuses until one is
+  contributed.
 - **It persists the pool when you ask it to.** With `GLM_STATE_FILE` set, minted
   params survive a restart until they expire (the file is `0600`, filtered to
   entries still inside their TTL, and expired ones are dropped on load), and the
   people directory survives with them. What it deliberately does not keep: bearer
-  tokens contributed to the shared upstream pool (an account credential is never
+  tokens contributed to the shared upstream pool, and both account kinds' emails,
+  passwords and fetched session tokens (an account credential is never
   written down — only a single-use captcha param is), sessions, jobs, the
   donation ledger or the chat ledger. A restart still signs everyone out and
   empties those.
