@@ -72,11 +72,11 @@ REQ-33a: The sign-in captcha must reuse that same exchange and that same rule; n
 
 ### 1.8 Egress module
 
-REQ-34: The egress module must support multiple pools and round-robin routing with per-route cooldown.
-REQ-35: Health must be derived from error rate, not from reachability alone.
-REQ-36: A candidate whose error rate exceeds the threshold must be removed from rotation.
-REQ-37: Cooldown timers must be enforced unless explicitly disabled.
-REQ-38: The egress status must have a single source of truth; the dashboard and the settings surface must not show different answers for the same pool.
+REQ-34: The egress module must support multiple pools and round-robin routing with per-route cooldown. — Met: `GLM_EGRESS_ROUTES` accepts `host:port` (pool `default`) or `pool@host:port`; pools are tried in declared order with round-robin inside each, and a route whose handshake fails is skipped for `GLM_EGRESS_DEAD_MS` (`0` disables the window).
+REQ-35: Health must be derived from error rate, not from reachability alone. — Met: every call through a route records an outcome (a response came back, or it did not); `/status.egress.candidates[].health` is `unproven` until `GLM_EGRESS_MIN_SAMPLES` outcomes, then `ok`/`failing` at `GLM_EGRESS_ERROR_RATE`. An upstream HTTP status is the upstream's answer, not the route's.
+REQ-36: A candidate whose error rate exceeds the threshold must be removed from rotation. — Met: a `failing` route is removed outright (`state: removed`) and is not dialled again until `POST /egress/routes {action:"reinstate"}` or a restart.
+REQ-37: Cooldown timers must be enforced unless explicitly disabled. — Met: the dead window is enforced by default and disabled by `GLM_EGRESS_DEAD_MS=0`; removal is independent of the timer and disabled by `GLM_EGRESS_ERROR_RATE=0`.
+REQ-38: The egress status must have a single source of truth; the dashboard and the settings surface must not show different answers for the same pool. — Met: `egressView()` is the one function, read by both `GET /status` and the `POST /egress/routes` answer.
 
 ### 1.9 Dashboard
 
@@ -121,7 +121,7 @@ OOS-05: A UI polish pass that does not change the 8-tab structure is out of scop
 
 ## 4. Open requirements
 
-OPEN-01: The exact file layout for the egress module in the active build — new file or folded into `server/hub.mjs` — is not yet decided. (Settled for the other two: the 8-tab dashboard is `public/dashboard.html` with one script per tab, and the captcha module is folded into `server/hub.mjs`.)
+OPEN-01: Settled: the captcha module and the egress module are both folded into `server/hub.mjs` (the captcha registry, `egressView()` and `POST /egress/routes` live there), and the 8-tab dashboard is `public/dashboard.html` with one script per tab. Recorded here rather than deleted, so the decision is not quietly reopened.
 OPEN-02: The exact upstream pool model shape — session tokens from a developer console, email+password per source, or both; which sources; which are default vs overridable — is not yet decided.
 OPEN-03: Settled: the 8-tab dashboard reuses the hub's static serving and its `<!--nav-->` slot, filled server-side by `withNav`. Recorded here rather than deleted, so the decision is not quietly reopened.
 OPEN-04: Whether the upstream pool model includes captcha re-login and minted-token pooling, or only the upstream credential pool already present in the existing hub, is not yet decided.

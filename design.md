@@ -106,12 +106,19 @@ Honest ceiling: the ticket proves a solve to this process only, and a deploy tha
 
 ### 2.6 Egress module
 
-Name: [MISSING — AUTHOR INPUT NEEDED] exact file location in the active build.
-Purpose: multiple pools, round-robin routing, cooldown, and health derived from error rate.
-Inputs: pool config, candidate error/success counts, cooldown timers.
-Outputs: chosen route or direct fallback, labelled egress mode, removed candidates.
+Name: `server/hub.mjs` — the `EGRESS_*` constants, `pickEgress()` (pool-by-pool round-robin), `noteEgressOutcome()` / `routeHealth()` / `recheckEgressRemoval()` (error-rate health), `egressView()` (the single published shape), `POST /egress/routes`. Folded into the hub like the captcha module (`OPEN-01` closed).
+Purpose: multiple pools, round-robin routing, cooldown, and health derived from error rate (`REQ-34`…`REQ-38`).
+Inputs: `GLM_EGRESS_ROUTES` (`host:port` or `pool@host:port`), the outcome of every call through a route.
+Outputs: the chosen route or a labelled direct fallback, `x-glm-egress`, `/status.egress` with `candidates[]`.
 Dependencies: hub chat forward path, `server/socks5.mjs` for routed calls.
-State: per-pool and per-candidate counts, cooldown timers, health status.
+State: per-route outcome window (`recent`, 20 entries), `deadUntil`, `removedAt` — all memory-only; a restart returns every route to live and unproven.
+
+Shape in the active build:
+- Pools: entries group into named pools; pools are tried in declared order, round-robin inside each. One unnamed list behaves exactly as the pre-module rotation did.
+- Two different punishments. A failed handshake is a `dead` window (`GLM_EGRESS_DEAD_MS`, retried after, `0` disables). A route whose recent outcomes fail at `GLM_EGRESS_ERROR_RATE` of `GLM_EGRESS_MIN_SAMPLES`+ is `removed` — out of rotation until an operator reinstates it or the process restarts, never on a timer, because a route the tunnel opens but that delivers nothing would otherwise sit in rotation forever, merely "reachable".
+- What an outcome is: a response came back through the route (`ok`), or it did not (`fail` — tunnel refused, request timed out, socket died). An upstream HTTP status is the upstream's answer, not the route's health; switching exits does not fix a 400.
+- One source of truth: `egressView()` is read by `GET /status` and echoed by `POST /egress/routes` (`REQ-38`), so the dashboard and the admin surface cannot disagree. Per-call truth stays on `x-glm-egress`.
+- What stays direct, on purpose: `POST /captcha/verify` and the donation exchange — the captcha widget breaks behind a proxy.
 
 ### 2.7 Persistence
 

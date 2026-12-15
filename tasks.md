@@ -11,15 +11,15 @@ Status legend: NOT STARTED, IN PROGRESS, BLOCKED, DONE.
 
 Spec-and-reorg phase complete for the active build: the 8-tab dashboard is every
 role's home, the three single-purpose pages are retired, the sign-in captcha gate
-ships behind `GLM_LOGIN_CAPTCHA`, the captcha source registry is live behind the
-Settings tab, and the doc set matches the code. Two modules from the handoff
-remain unimplemented and are recorded honestly below — the error-rate egress
-module (TASK-03) and telemetry attribution (TASK-04). The Python target is
-recorded as a documented alternative and is not started.
+ships behind `GLM_LOGIN_CAPTCHA`, the captcha source registry and the error-rate
+egress module are live, and the doc set matches the code. One module from the
+handoff remains unimplemented and is recorded honestly below — telemetry
+attribution (TASK-04). The Python target is recorded as a documented alternative
+and is not started.
 
-Open decisions, not defects: the egress module's file layout (`OPEN-01`, settled
-for the dashboard and the captcha module), the upstream pool shape (`OPEN-02`,
-`OPEN-04`), and the Python target's file tree (`OPEN-05`).
+Open decisions, not defects: the upstream pool shape (`OPEN-02`, `OPEN-04`)
+and the Python target's file tree (`OPEN-05`). The module file layout
+(`OPEN-01`) is settled — both modules are folded into `server/hub.mjs`.
 
 ---
 
@@ -66,17 +66,17 @@ Acceptance criteria:
 Notes: implemented in `server/hub.mjs` (ticket store, `/captcha/login/verify`, the `/session` gate), `public/roles.js`, and `public/login.html`. Covered by the B0 section of `check-config.mjs` against a stand-in Aliyun that answers `code 100` for one param and `110` for the rest.
 
 TASK-03
-Status: NOT STARTED
+Status: DONE
 Priority: P1
 Depends on: NONE
 Description: Add the egress module from the handoff §11: multiple pools, round-robin, cooldown, and health derived from error rate.
 Acceptance criteria:
-1. The egress module supports multiple pools with round-robin routing.
-2. Health is derived from error rate, not reachability alone.
-3. A candidate above the error threshold is removed from rotation.
-4. Cooldown timers are enforced unless explicitly disabled.
-5. The egress status has one source of truth across the dashboard and the settings surface.
-Notes: what exists is a single flat route list with round-robin and a dead-window cooldown — criteria 1 (one pool), 4 and 5 hold; criteria 2 and 3 do not. `pickEgress()` in `server/hub.mjs` skips a route whose handshake failed for `GLM_EGRESS_DEAD_MS` and retries once, and `x-glm-egress` labels every reply. Nothing counts errors per route, so a route that connects and then fails every call stays in rotation. Recorded as closed for round-robin in `HANDOFF.md`.
+1. The egress module supports multiple pools with round-robin routing. — Met: `GLM_EGRESS_ROUTES` takes `host:port` (pool `default`) or `pool@host:port`; pools are tried in declared order, round-robin inside each, so one unnamed list keeps the old behaviour exactly.
+2. Health is derived from error rate, not reachability alone. — Met: every call through a route records an outcome (a response came back, or it did not). `candidates[].health` is `unproven` below `GLM_EGRESS_MIN_SAMPLES`, then `ok`/`failing` at `GLM_EGRESS_ERROR_RATE`. An upstream HTTP status is deliberately not a route failure.
+3. A candidate above the error threshold is removed from rotation. — Met: a `failing` route becomes `state: "removed"`, is never picked again, and the call falls back direct labelled `direct-fallback` rather than failing.
+4. Cooldown timers are enforced unless explicitly disabled. — Met: the `dead` window is enforced by default and turned off with `GLM_EGRESS_DEAD_MS=0` (asserted: with `0` the failing route really is re-dialled, which is what proves removal separately from the timer). Removal is separately disabled by `GLM_EGRESS_ERROR_RATE=0`.
+5. The egress status has one source of truth across the dashboard and the settings surface. — Met: `egressView()` is the only shape, read by `GET /status` and echoed by `POST /egress/routes`.
+Notes: **Done.** Folded into `server/hub.mjs` with the captcha module, settling `OPEN-01`. Removal is memory-only and permanent until an operator acts: `POST /egress/routes {action:"reinstate", id}` clears the outcome window so the route starts unproven rather than being re-judged by the history that removed it. Routes cannot be added or deleted at runtime — `GLM_EGRESS_ROUTES` is the operator's declaration, and a runtime edit would make `/status` describe a deployment that does not exist. Covered by section 8 of `check-chat.mjs` (18 assertions) against a live SOCKS5 stub and a route that accepts TCP and then dies.
 
 TASK-04
 Status: NOT STARTED
@@ -166,11 +166,11 @@ Notes: this was the stale-doc fix, not new work. `maintain.md` had claimed a sou
 ## Blocked
 
 BLOCKED-01
-Status: BLOCKED
+Status: RESOLVED
 Priority: P1
-Blocking reason: The exact file layout for the egress module in the active build is not decided — a new `server/egress.mjs`, or folded into `server/hub.mjs` beside the captcha module.
-Affected: TASK-03.
-Notes: the other two halves are settled — the 8 tabs live in `public/dashboard.html` with one script per tab and the hub's existing static serving, and the captcha module is folded into `server/hub.mjs` (TASK-02).
+Blocking reason: Was: the exact file layout for the captcha and egress modules in the active build was not decided.
+Resolution: Both are folded into `server/hub.mjs` — the captcha registry (TASK-02) and the egress module with `egressView()` and `POST /egress/routes` (TASK-03). The dashboard half was already settled: the 8 tabs live in `public/dashboard.html` with one script per tab and the hub's existing static serving. `OPEN-01` records the decision.
+Affected: TASK-02 (done), TASK-03 (done).
 
 BLOCKED-02
 Status: BLOCKED

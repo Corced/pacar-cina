@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (394 assertions: 73 hub,
-157 config, 9 multi-partner, 98 chat, 57 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (412 assertions: 73 hub,
+157 config, 9 multi-partner, 116 chat, 57 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -296,14 +296,18 @@ labels the answer `x-glm-key: pool | pool-unverified | env | none`.
 
 **Egress can go through SOCKS5 and always says so.** `server/socks5.mjs` is a
 hand-written client (no dependencies): the chat forward and the key probe take a
-route per call from `GLM_EGRESS_ROUTES`, a failed handshake marks that route
-dead for `GLM_EGRESS_DEAD_MS` and retries once on the next live route, and with
-every route dead the call still goes out — direct, labelled
-`x-glm-egress: direct-fallback`, one log line rather than one per request.
-Captcha verification and the donation exchange stay direct on purpose, because
-the widget breaks behind a proxy. What it is not: a Tor client (point a route at
-a local Tor SOCKS port and only the address changes) and not volunteer routing —
-a user's offered IP is reported, never used.
+route per call from `GLM_EGRESS_ROUTES` (`host:port`, or `pool@host:port` to
+group routes into named pools tried pool by pool), and every call through a
+route records an outcome. Three states, not two: a failed handshake marks that
+route dead for `GLM_EGRESS_DEAD_MS` and retries once on the next live route; a
+route whose recent outcomes fail at `GLM_EGRESS_ERROR_RATE` is removed from
+rotation outright until an operator reinstates it; and with nothing in rotation
+the call still goes out — direct, labelled `x-glm-egress: direct-fallback`, one
+log line rather than one per request. An upstream HTTP status is never counted
+against a route. Captcha verification and the donation exchange stay direct on
+purpose, because the widget breaks behind a proxy. What it is not: a Tor client
+(point a route at a local Tor SOCKS port and only the address changes) and not
+volunteer routing — a user's offered IP is reported, never used.
 
 **A conversation resumes, and only for its own caller.** The hub mints the
 `chat_id`, returns it as `x-glm-chat`, and continues that conversation when the
@@ -379,12 +383,18 @@ call, a failed handshake marks that route dead for `GLM_EGRESS_DEAD_MS` and
 retries once on the next live route, and every chat reply carries
 `x-glm-egress: proxy|tor|direct|direct-fallback`. `POST /captcha/verify` and the
 donation exchange stay direct, because the captcha breaks behind a proxy. No Tor
-client ships - a real circuit only changes the address. Proof: `check-chat.mjs`
-phase 7, 11 assertions against an in-file SOCKS5 stub that records the CONNECT
-target and forwards - a routed call labelled `proxy`, a route that cannot
-handshake still succeeding labelled `direct-fallback`, a dead route not dialled
-twice, `/status.egress` reporting routes and dead. Run: `node check-chat.mjs` ->
-98 ok, 0 fail, exit 0.
+client ships - a real circuit only changes the address. Since the 2026-12-15
+build: `pool@host:port` groups routes into named pools tried pool by pool, and
+error-rate health on top of the dead window - a route whose recent outcomes
+fail at `GLM_EGRESS_ERROR_RATE` is removed from rotation until an operator
+reinstates it. Proof: `check-chat.mjs` phases 7 and 8, 29 assertions against an
+in-file SOCKS5 stub that records the CONNECT target and forwards - a routed
+call labelled `proxy`, a route that cannot handshake still succeeding labelled
+`direct-fallback`, a dead route not dialled twice, the third failing call
+removing the route with the cooldown disabled, a removed route not dialled
+again, reinstatement clearing its history, a later pool not dialled while the
+first has a live route, `/status.egress.candidates` naming pool, state and
+health. Run: `node check-chat.mjs` -> 116 ok, 0 fail, exit 0.
 
 ## What is not done yet
 
@@ -698,7 +708,7 @@ Nine suites and the doctor's self-test, all must exit 0:
 | `check-hub.mjs`       | 73                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`                     |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
 | `check-config.mjs`    | 157                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, server-side session expiry, a pool that survives a restart |
-| `check-chat.mjs`      | 98                   | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback |
+| `check-chat.mjs`      | 116                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate |
 | `check-people.mjs`    | 57                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |

@@ -29,10 +29,15 @@ upstream answer.
   `chain`, `active`, `noLiveSource`, and the pool split
   `poolUnverified` / `poolVerifiedValid` / `poolVerifiedInvalid`. An idle source
   always says why; `noLiveSource` means no page can be asked to mint.
-- Egress is one flat route list: `egress.mode`, `egress.routes`, `egress.dead`,
-  `egress.lastError` and the hub's own `egress.note`. There are no pools, no
-  per-candidate error rates and no "removed candidates"; a route is in rotation
-  or it is inside its `GLM_EGRESS_DEAD_MS` window.
+- Egress: `egress.mode`, `egress.routes`, `egress.dead`, `egress.removed`,
+  `egress.lastError` and the hub's own `egress.note`, plus `egress.candidates[]`
+  — one row per declared route with `id`, `pool`, `state`
+  (`live`/`dead`/`removed`), `health` (`unproven` until
+  `GLM_EGRESS_MIN_SAMPLES` calls have landed, then `ok`/`failing` at
+  `GLM_EGRESS_ERROR_RATE`), the outcomes kept (`outcomes`/`window`) and `why`
+  when removed. A removed route is out of rotation until an operator reinstates
+  it (POST /egress/routes) or the hub restarts; a dead one is merely skipped for
+  its `GLM_EGRESS_DEAD_MS` window.
 
 ### 1.2 How to watch it
 
@@ -49,7 +54,9 @@ upstream answer.
 - Chat concurrency and cooldown are set by `GLM_CHAT_CONCURRENCY` and
   `GLM_CHAT_COOLDOWN_MS`.
 - Donation verification concurrency is set by `GLM_DONATE_CONCURRENCY`.
-- Route dead time is set by `GLM_EGRESS_DEAD_MS`.
+- Route dead time is set by `GLM_EGRESS_DEAD_MS` (`0` disables the cooldown).
+- Route removal is tuned by `GLM_EGRESS_ERROR_RATE` (the failing share, `0`
+  disables removal) and `GLM_EGRESS_MIN_SAMPLES` (the floor before any verdict).
 - Minted param lifetime is set by `GLM_TOKEN_TTL_MS`.
 - Sign-in attempts are limited per address by `GLM_LOGIN_LIMIT` per
   `GLM_LOGIN_WINDOW_MS`.
