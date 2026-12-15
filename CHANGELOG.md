@@ -83,7 +83,8 @@ See the `0.1.0` entry below.
 - Active build stays on the existing Node.js stack and zero-runtime-dependency constraint.
 
 ### Fixed
-- No behavior fixed in this entry; this entry records scope, not closed gaps.
+- `GET /upstream/accounts` no longer returns the contributed account's email. The route's own documentation promised "never the email"; the response contradicted it, and the secret-hygiene checks added with this entry caught it. The id is the handle for a row — the email has no use after the contribution is proved, so it is no longer published to anyone, owner or admin.
+- No other behavior fixed in this entry; this entry records scope, not closed gaps.
 
 ### Deprecated
 - No feature deprecated in this entry.
