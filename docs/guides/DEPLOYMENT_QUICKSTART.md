@@ -22,6 +22,29 @@ node doctor.mjs live
 
 The command starts its own hub, makes one real call and prints `PROVEN` or the refusal it received. It does not see a token contributed through a browser to another hub.
 
+## Optional: the email+password account kind
+
+Tokens are not the only credential the pool takes. An **email+password account**
+(`DECISION-09`) lets the hub re-login by itself when the upstream refuses its
+session — the password is held in memory and spent only on the login exchange.
+
+Two ways in:
+
+- **As the operator:** set `GLM_ZAI_ACCOUNT_EMAIL` / `GLM_ZAI_ACCOUNT_PASSWORD`
+  and declare the exchange — `GLM_ZAI_LOGIN_URL` (the URL the hub POSTs
+  `{email, password}` to) and `GLM_ZAI_TOKEN_FIELD` (the response field the
+  token is read from). No vendor login path is hardcoded here; the declaration
+  is yours to make, and a source with none refuses account contributions with
+  a `501` rather than guessing.
+- **As any signed-in visitor:** the dashboard's Accounts tab takes an email and
+  a password (throwaway addresses work). The hub proves the credentials by
+  really calling the source's declared login; a login that answers no token
+  stores nothing. A visitor brings credentials, never the contract.
+
+Verify either way on `/status` (admin): the `upstreamAccounts` row flips to
+`hasToken: true` on first use, and `relogins` climbing means the account is
+healing its own dead sessions.
+
 ## Gap 1 and gap 3: chat.z.ai
 
 1. Sign up at <https://z.ai/model-api>. No payment card is needed for the free models.

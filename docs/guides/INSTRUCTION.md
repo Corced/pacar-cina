@@ -31,7 +31,7 @@ npm run hub          # starts the backend on http://127.0.0.1:5082
 Copy them before closing the window; a restart generates new ones. Then, in a browser:
 
 1. Open `http://127.0.0.1:5082/`. Signed out, it redirects to `login.html`; signed in, it goes to the dashboard. `/` is not the minter.
-2. Sign in as **partner** with the partner key. You land on the dashboard, on the Accounts tab — the token/session form lives there.
+2. Sign in as **partner** with the partner key. You land on the dashboard, on the Accounts tab — the token form and the email+password form live there (any signed-in role may contribute either; the hub proves a token by probing the upstream, and an account by really logging in through the operator-declared exchange).
 3. Click **chat** in the nav bar. Pick a model and send a message. The next turn continues the same conversation because the page hands the hub's `x-glm-chat` id back. Without `GLM_UPSTREAM` the page answers **501 with the reason**.
 4. Click **minter** in the nav bar. `index.html` connects, shows **LIVE** and begins receiving mint jobs. The **Stats** tab reports what the hub can prove about your address; it does not solve anything itself.
 5. Sign in as **admin** with the admin key. The **Settings** tab shows partners, their egress IPs, the pool, captcha counters and feature toggles.
