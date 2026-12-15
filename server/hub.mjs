@@ -3613,7 +3613,6 @@ const server = createServer(async (req, res) => {
       .map((a) => ({
         id: a.id,
         source: a.source,
-        email: a.email,
         addedBy: a.addedBy,
         at: a.at,
         health: a.health,

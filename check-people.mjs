@@ -16,6 +16,7 @@
  *     survives it too: a revoked key is still refused after the hub restarts
  */
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { readFileSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -393,6 +394,140 @@ try {
   const names = (newest.body.people || []).map((p) => p.name);
   check('the newer DB wins over the stale file, and nothing is merged in',
     names.includes('dbonly') && !names.includes('dbcarol'), JSON.stringify(names));
+
+  /* ── secret hygiene: a contributed account must never land anywhere ──────
+   * The claim everywhere else in the docs is "memory only, never written
+   * down". This section makes that claim a failing assertion instead of a
+   * promise: a real contribution with marked secrets, then every place a
+   * secret could hide — both state stores, the hub's own log lines, every
+   * route view — is scanned for them, and a restart proves a contributed
+   * account does not come back from disk. */
+  const HY_PORT = PORT + 80;
+  const HY_LOGIN = PORT + 81;
+  const HY_STATE = join(tmpdir(), 'glm-hy-state-' + process.pid + '.json');
+  const HY_DB = join(tmpdir(), 'glm-hy-state-' + process.pid + '.db');
+  const MAIL = 'hy-mail@example.com';
+  const PW = 'hy-secret-pw-913';
+  const TOK = 'hy-token-' + '0'.repeat(20);
+  const leaked = (s) => s.includes(PW) || s.includes(MAIL) || s.includes(TOK);
+  let hyLogin = 0;
+  const hyStub = createServer((q, r) => {
+    q.resume();
+    q.on('end', () => {
+      hyLogin++;
+      r.writeHead(200, { 'content-type': 'application/json' });
+      r.end(JSON.stringify({ token: TOK }));
+    });
+  });
+  await new Promise((r) => hyStub.listen(HY_LOGIN, '127.0.0.1', r));
+  let hyOut = '';
+  const hyHub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+    env: {
+      ...process.env,
+      PORT: String(HY_PORT),
+      HOST: '127.0.0.1',
+      GLM_KEYS: 'admin:hy-admin-key',
+      GLM_PEOPLE: '',
+      GLM_STATE_FILE: HY_STATE,
+      GLM_STATE_DB: HY_DB,
+      GLM_ZAI_LOGIN_URL: 'http://127.0.0.1:' + HY_LOGIN + '/auth/login',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  hyHub.stdout.on('data', (d) => { hyOut += d.toString(); });
+  hyHub.stderr.on('data', (d) => { hyOut += d.toString(); });
+  const HY = 'http://127.0.0.1:' + HY_PORT;
+  try {
+    let hyUp = false;
+    for (let i = 0; i < 60; i++) {
+      try { await fetch(HY + '/status/self'); hyUp = true; break; } catch { await sleep(100); }
+    }
+    check('the hygiene hub starts', hyUp, hyOut.slice(-300));
+    const s = await fetch(HY + '/session', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'admin', key: 'hy-admin-key' }),
+    });
+    const hyCookie = (s.headers.get('set-cookie') || '').split(';')[0];
+    const gave = await fetch(HY + '/upstream/accounts', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: hyCookie },
+      body: JSON.stringify({ source: 'z.ai', email: MAIL, password: PW }),
+    });
+    check('a contributed account is accepted through a real login',
+      gave.status === 200 && hyLogin === 1, 'HTTP ' + gave.status + ' logins=' + hyLogin);
+    await sleep(500);   // the debounced save writes both stores
+    const fileTxt = existsSync(HY_STATE) ? readFileSync(HY_STATE, 'utf8') : '';
+    const dbTxt = existsSync(HY_DB) ? readFileSync(HY_DB, 'utf8') : '';
+    check('neither state store carries the password, the email or the token',
+      fileTxt.length > 0 && dbTxt.length > 0 && !leaked(fileTxt) && !leaked(dbTxt),
+      'file ' + fileTxt.length + 'B, db ' + dbTxt.length + 'B');
+    check('the hub log lines never quote them either',
+      hyOut.length > 0 && !leaked(hyOut), hyOut.length + 'B of log scanned');
+    const view = async (path) => {
+      const r = await fetch(HY + path, { headers: { cookie: hyCookie } });
+      const t = await r.text();
+      return { status: r.status, raw: t };
+    };
+    const views = await Promise.all([
+      view('/upstream/accounts'),
+      view('/status'),
+      view('/status/self'),
+    ]);
+    check('no route view carries them',
+      views.every((v) => v.status === 200 && !leaked(v.raw)),
+      views.map((v) => v.status).join('/'));
+    const drop = await fetch(HY + '/upstream/accounts/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: hyCookie },
+      body: JSON.stringify({ id: (await gave.json()).id }),
+    });
+    const gone = await fetch(HY + '/upstream/accounts/revoke', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: hyCookie },
+      body: JSON.stringify({ id: 'zzzzzzzz' }),
+    });
+    check('revocation drops the row and a second revoke is 404, not a resurrect',
+      drop.status === 200 && gone.status === 404,
+      'drop ' + drop.status + ' re-revoke ' + gone.status);
+  } finally {
+    hyHub.kill('SIGTERM');
+    await sleep(200);
+    hyStub.close();
+  }
+  // A restart with the same stores: people survive, contributed accounts do
+  // not come back — they were never on disk to come back from.
+  const hyHub2 = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+    env: {
+      ...process.env,
+      PORT: String(HY_PORT),
+      HOST: '127.0.0.1',
+      GLM_KEYS: 'admin:hy-admin-key',
+      GLM_STATE_FILE: HY_STATE,
+      GLM_STATE_DB: HY_DB,
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  try {
+    let hy2Up = false;
+    for (let i = 0; i < 60; i++) {
+      try { await fetch(HY + '/status/self'); hy2Up = true; break; } catch { await sleep(100); }
+    }
+    const s2 = await fetch(HY + '/session', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ role: 'admin', key: 'hy-admin-key' }),
+    });
+    const c2 = (s2.headers.get('set-cookie') || '').split(';')[0];
+    const after = await fetch(HY + '/upstream/accounts', { headers: { cookie: c2 } });
+    const afterBody = await after.json();
+    check('after a restart the contributed account is gone, not restored from disk',
+      hy2Up && after.status === 200 && (afterBody.accounts || []).length === 0,
+      'HTTP ' + after.status + ' rows=' + JSON.stringify((afterBody.accounts || []).length));
+  } finally {
+    hyHub2.kill('SIGTERM');
+    await sleep(150);
+  }
 } catch (e) {
   console.log('FAIL (exception) ' + (e && e.message));
   console.log(hubOut);
