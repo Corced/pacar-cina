@@ -9,6 +9,7 @@ Written and maintained by **Corced**.
 | Goal | Read |
 |---|---|
 | New to the project? Get the shape, ideas and open gaps | [START-HERE.md](docs/start/START-HERE.md) |
+| Hands-on walkthrough: sign in, contribute a credential, make a call | [STEP-BY-STEP.md](docs/guides/STEP-BY-STEP.md) |
 | Run it locally and understand what to watch for | [INSTRUCTION.md](docs/guides/INSTRUCTION.md) |
 | Host frontend and backend together | [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) |
 | Get free-tier keys, captcha scene and gap checks | [DEPLOYMENT_QUICKSTART.md](docs/guides/DEPLOYMENT_QUICKSTART.md) |

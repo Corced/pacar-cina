@@ -124,6 +124,7 @@ Then, in rougher order of surprise:
 | Every route, setting and model id | [`README_REFERENCE.md`](../reference/README_REFERENCE.md) |
 | What is proven and how to close each gap | [`HANDOFF.md`](../archive/HANDOFF.md) |
 | Start here as a newcomer | [`START-HERE.md`](../start/START-HERE.md) |
+| Hands-on walkthrough: sign in, contribute, chat | [`STEP-BY-STEP.md`](STEP-BY-STEP.md) |
 | Host frontend and backend together | [`DEPLOYMENT.md`](DEPLOYMENT.md) |
 | Credentials and free tiers | [`DEPLOYMENT_QUICKSTART.md`](DEPLOYMENT_QUICKSTART.md) |
 | How the code is organised | [`codemap.md`](../reference/codemap.md) |
