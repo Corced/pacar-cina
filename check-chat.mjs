@@ -1308,6 +1308,27 @@ try {
         && /not the problem/.test(noExchange.text) && /nothing was stored/.test(noExchange.text),
       'HTTP ' + noExchange.status + ' body=' + JSON.stringify(noExchange.body).slice(0, 260));
 
+    // A declared URL that answers 404 is not a login endpoint: the operator's
+    // declaration is wrong, the credentials were never judged. The headline
+    // must say so — "did not answer these credentials" would send the visitor
+    // hunting for a typo in the one thing that was fine.
+    loginStatus = 404;
+    const rowsBefore404 = (await listContrib(admin7)).body.accounts.length;
+    const notAnEndpoint = await contrib(user7, {
+      source: 'z.ai', email: 'throwaway-e@example.com', password: 'pw-contrib-e',
+    });
+    const after404 = (await listContrib(admin7)).body.accounts.length;
+    check('a declared login URL that answers 404 blames the operator setting, not the credentials',
+      notAnEndpoint.status === 400
+        && /not a login endpoint/.test(notAnEndpoint.text)
+        && /GLM_ZAI_LOGIN_URL/.test(notAnEndpoint.text)
+        && /were not judged/.test(notAnEndpoint.text)
+        && /nothing was stored/.test(notAnEndpoint.text)
+        && after404 === rowsBefore404,
+      'HTTP ' + notAnEndpoint.status + ' body=' + JSON.stringify(notAnEndpoint.body).slice(0, 300)
+        + ' rows=' + rowsBefore404 + '->' + after404);
+    loginStatus = 200;
+
     // A second contributor, so ownership is real and not a formality.
     const gaveB = await contrib(partner7, {
       source: 'z.ai', email: 'throwaway-d@example.com', password: 'pw-contrib-d',

@@ -2836,9 +2836,18 @@ async function accountRelogin(acct, cause) {
     acct.health = 'failing';
     acct.lastStatus = r.status;
     acct.reloginUntil = now + ACCOUNT_RELOGIN_COOLDOWN_MS;
-    acct.note = 'the declared login answered HTTP ' + r.status
-      + (answer && !token ? ' without a "' + acct.tokenField + '" field' : '')
-      + '; token unchanged';
+    /* A 404 (and a 405) says the declared URL is not a login endpoint at all:
+     * the operator's declaration is wrong, not the credentials. Saying "did not
+     * answer these credentials with a token" here sends a visitor hunting for a
+     * typo in an address that was never the problem. */
+    const urlWrong = r.status === 404 || r.status === 405;
+    acct.note = urlWrong
+      ? 'the declared login URL answered HTTP ' + r.status + ' — that address is not a login endpoint'
+        + ' (an operator setting: GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN') + '_LOGIN_URL); these credentials'
+        + ' were not judged and nothing was stored'
+      : 'the declared login answered HTTP ' + r.status
+        + (answer && !token ? ' without a "' + acct.tokenField + '" field' : '')
+        + (acct.token ? '; token unchanged' : '; no token was stored');
     probeNote = acct.note; probeStatus = r.status;   // surfaced by the contribute probe
     log('account ' + src + ' re-login refused: HTTP ' + r.status + '; keeping the old token');
     return false;
@@ -3569,9 +3578,22 @@ const server = createServer(async (req, res) => {
       lastStatus: null, reloginUntil: 0, note: '',
     }, 'contribution check');
     if (!probe) {
+      // A 404/405 from the declared URL is the operator's declaration being
+      // wrong, not the caller's credentials: say that in the headline too, so
+      // the first line a visitor reads is not "did not answer these credentials".
+      const badUrl = probeStatus === 404 || probeStatus === 405;
       return json(res, 400, {
-        error: 'the declared login did not answer these credentials with a token',
+        error: badUrl
+          ? 'this hub\'s declared login URL for ' + source + ' answered HTTP ' + probeStatus
+            + ', so it is not a login endpoint — the email and password were not judged and'
+            + ' nothing was stored. That URL is GLM_' + (source === 'z.ai' ? 'ZAI' : 'CN')
+            + '_LOGIN_URL, an operator setting; only the operator can fix it.'
+          : 'the declared login did not answer these credentials with a token',
         source,
+        // The caller's input was fine; the operator's declaration needs fixing.
+        // A page can drop its passing format checks on this instead of burying
+        // the one line that matters under three fragments.
+        operatorFix: badUrl,
         checks: checks.concat('login: ' + (probeNote || 'no token came back')),
       });
     }

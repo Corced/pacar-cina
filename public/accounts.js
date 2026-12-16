@@ -379,6 +379,11 @@
           // The hub cannot take this kind at all: the format checks passed and
           // would only bury the one thing to know under fragment soup.
           uaSay(keysReason(o.status, d), 'bad');
+        } else if (d && d.operatorFix) {
+          // The input was fine; the hub's declared login URL is not a login
+          // endpoint. The error says it in one sentence — the passing format
+          // checks would only bury that.
+          uaSay(keysReason(o.status, d), 'bad');
         } else {
           uaSay(keysReason(o.status, d)
             + (checksOf(d).length ? ' — ' + checksOf(d).join(' · ') : ''), 'bad');

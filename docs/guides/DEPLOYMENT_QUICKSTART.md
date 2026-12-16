@@ -46,6 +46,14 @@ source has no `GLM_*_LOGIN_URL` set on the running hub. Set it (and restart) —
 their email and password were fine, the format checks passed, and nothing was
 stored.
 
+If instead they report a **400** whose text mentions a **404** or **405** from
+"the declared login URL": the variable is set but that address is not a login
+endpoint (a typo, a path that does not exist, the bare origin, or a page that
+only accepts another verb). The hub POSTs `{email, password}` to exactly that
+URL and reads the token field (`GLM_*_TOKEN_FIELD`, default `token`) from the
+JSON answer. Fix the URL, or the note — nothing about the visitor's credentials
+was judged and nothing was stored.
+
 Verify either way on `/status` (admin): the `upstreamAccounts` row flips to
 `hasToken: true` on first use, and `relogins` climbing means the account is
 healing its own dead sessions.

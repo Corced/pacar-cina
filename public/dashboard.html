@@ -277,7 +277,7 @@
     <div class="card">
       <h2>Lend an email+password account — the self-renewing kind</h2>
       <p class="note" style="margin-top:0;margin-bottom:10px">The account kind of the pool: a throwaway address works. The hub proves the credentials by <b>really logging in</b> through the login exchange your operator declared for the source — a login that answers no token stores nothing. Afterwards it re-logs in by itself when the upstream refuses the session. What you cannot bring is the login contract: that stays the operator's declaration, so a pasted URL would be ignored. The password is kept in memory only, never written, shown or logged.</p>
-      <p class="note" style="margin-top:0;margin-bottom:10px">If this hub has no exchange declared for a source (<span class="mono">GLM_ZAI_LOGIN_URL</span> / <span class="mono">GLM_CN_LOGIN_URL</span> unset), contributing that source answers <b>501</b> and says so: the hub does not guess a login URL. That is a deployment setting, not a problem with the email or password you typed.</p>
+      <p class="note" style="margin-top:0;margin-bottom:10px">If this hub's declared exchange cannot be used — unset (<span class="mono">GLM_ZAI_LOGIN_URL</span> / <span class="mono">GLM_CN_LOGIN_URL</span>), or a URL that answers <b>404</b>/<b>405</b> because it is not a login endpoint — contributing answers <b>501</b> or <b>400</b> and says so: the hub does not guess a login URL. Both are deployment settings, not a problem with the email or password you typed, and nothing is stored.</p>
       <form class="uk-form" id="ua-form" autocomplete="off">
         <div class="row">
           <select class="in uk-src" id="ua-source" aria-label="which upstream the account is for">

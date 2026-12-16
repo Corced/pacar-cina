@@ -132,7 +132,11 @@ itself**.
    **Contribute**.
 2. The hub **really logs in** with those credentials through the login exchange
    the operator declared for that source. Answers:
-   - **400** — the declared login did not answer with a token; nothing stored;
+   - **400** — the declared login answered, but not with a token for these
+     credentials; nothing stored. **A 404/405 from that URL is different**: the
+     declared URL is not a login endpoint at all (an operator setting,
+     `GLM_*_LOGIN_URL`), the credentials were never judged, and nothing was
+     stored;
    - **501** — this hub has no login exchange declared for that source
      (`GLM_ZAI_LOGIN_URL` / `GLM_CN_LOGIN_URL` unset). Nothing you typed caused
      it and nothing was stored: the hub guesses no login URL. Only an operator
@@ -232,6 +236,7 @@ contributed credential — they are memory-only by design.
 | `403` on the donation card | Donating captcha values is for the partner or admin role. |
 | `401` on a contribute form | No session — sign in first; every role may contribute upstream credentials. |
 | `501` on account contribute | No login exchange declared for that source (`GLM_*_LOGIN_URL`). |
+| `400` on account contribute, mentioning `404`/`405` | The declared login URL is not a login endpoint — the operator's `GLM_*_LOGIN_URL`, not your credentials. Nothing was stored. |
 | `400` on account contribute | The declared login did not answer those credentials with a token — nothing was stored. |
 | `409` on contribute | The same credential is already contributed; revoke the row first to replace it. |
 | `EADDRINUSE` when starting | Another hub is on the port. Stop it first. |
