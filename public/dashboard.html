@@ -178,7 +178,7 @@
       <div class="logo">◆</div>
       <div class="grow" style="flex:1 1 200px">
         <h1><b>accounts</b> · lend accounts</h1>
-        <div class="sub">tokens and sessions that unlock more of the pool</div>
+        <div class="sub">three different things on one tab — captcha values, upstream tokens, email+password accounts</div>
       </div>
       <span class="who" id="who">no role chosen</span>
     </div>
@@ -186,26 +186,53 @@
     <div class="warnbox" id="arm"><b style="color:var(--bad)">Tap anywhere to arm background mode</b> — until then this tab may be throttled or frozen when you switch away.</div>
 
     <div class="card">
-      <h2>What you have contributed</h2>
-      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
-        <span class="k">Tokens added</span><span class="v mono" id="c-tokens">—</span>
-        <span class="k">Sessions added</span><span class="v mono" id="c-sessions">—</span>
-        <span class="k">Yours, with status</span><span class="v mono" id="c-mine">—</span>
-        <span class="k">Pool allowance these unlock</span><span class="v">0 accounts</span>
-        <span class="k">Your egress IP</span><span class="v mono" id="ip">…</span>
-        <span class="k">This tab has been open</span><span class="v" id="uptime">0s</span>
+      <h2>Three cards, three different things</h2>
+      <p class="note" style="margin-top:0">The word <b>token</b> means two unrelated things here. This table is the fastest way to pick the right card.</p>
+      <div class="tbl-scroll" style="overflow-x:auto">
+        <table class="tbl">
+          <thead><tr><th>Card</th><th>What it takes</th><th>What the hub does with it</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>Add a token or a session</b><br><span style="color:var(--mut)">the captcha donation</span></td>
+              <td>A <b>captcha value</b> — the single-use Aliyun answer the minter produces (a device token or a signed-in session), <b>not</b> a z.ai or chatglm.cn credential</td>
+              <td>Fingerprints it and records it as a donation; an admin can prove it against Aliyun. <b>Nothing here is spent on chat.</b></td>
+            </tr>
+            <tr>
+              <td><b>Lend an upstream bearer token</b><br><span style="color:var(--mut)">the chat credential, kind 1</span></td>
+              <td>A <b>chat.z.ai or chatglm.cn bearer token</b> — the value that goes in an <span class="mono">Authorization: Bearer …</span> header, copied from the site's browser storage</td>
+              <td>Probes it once against the upstream. If the upstream accepts it, the hub keeps it in memory and spends it on anyone's <span class="mono">/v1/chat/completions</span> call.</td>
+            </tr>
+            <tr>
+              <td><b>Lend an email+password account</b><br><span style="color:var(--mut)">the chat credential, kind 2</span></td>
+              <td>The <b>email and password</b> of a chat.z.ai or chatglm.cn account — a throwaway address works</td>
+              <td>Logs in once through the operator-declared exchange to prove it, then <b>re-logs in by itself</b> when the upstream refuses the session. The password is kept in memory only.</td>
+            </tr>
+          </tbody>
+        </table>
       </div>
-      <p class="note">The counts come from the hub's <span class="mono">/tokens</span> endpoint and cover every partner, not just you. A donation's status is <b>unverified</b> until an admin proves it against Aliyun's captcha API (then valid or invalid). "Pool allowance" is still 0: how many accounts a donated value unlocks is a hub policy that has not been decided. Pasting a hundred sessions adds no chat capacity — each one is verified and recorded, never replayed upstream — and the hub checks four at a time, so a fifth paste in a row is refused with a short wait rather than queued.</p>
+      <p class="hint" style="margin-top:12px">Signed-in role does not change the answer: <b>every</b> role may use the two upstream cards. The captcha donation card needs a <b>partner</b> or admin session.</p>
     </div>
 
     <div class="card">
-      <h2>Add a token or a session</h2>
+      <h2>What you have contributed</h2>
+      <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
+        <span class="k">Captcha values added (device kind)</span><span class="v mono" id="c-tokens">—</span>
+        <span class="k">Captcha values added (session kind)</span><span class="v mono" id="c-sessions">—</span>
+        <span class="k">Donated captcha values, with status</span><span class="v mono" id="c-mine">—</span>
+        <span class="k">Your egress IP</span><span class="v mono" id="ip">…</span>
+        <span class="k">This tab has been open</span><span class="v" id="uptime">0s</span>
+      </div>
+      <p class="note">The counts come from the hub's <span class="mono">/tokens</span> endpoint and cover every contributor's <b>captcha donations</b>, not just yours — they say nothing about the two upstream credential cards below. A donation's status is <b>unverified</b> until an admin proves it against Aliyun's captcha API (then valid or invalid). Nothing a captcha donation holds is ever spent on a chat call — donated values stop at verified-and-recorded. The hub checks four at a time, so a fifth paste in a row is refused with a short wait rather than queued.</p>
+    </div>
+
+    <div class="card">
+      <h2>Donate a captcha value — a donation, not a chat credential</h2>
       <form id="addform" autocomplete="off">
         <div class="field">
           <label for="kind">What are you adding?</label>
           <select class="in" id="kind">
-            <option value="token">Device token (the pool's usual unit)</option>
-            <option value="session">Session (a signed-in account)</option>
+            <option value="token">Captcha value from the minter's device token</option>
+            <option value="session">Captcha value from a signed-in session</option>
           </select>
         </div>
         <div class="field">
@@ -219,13 +246,13 @@
         </div>
       </form>
       <div style="margin-top:12px">
-        <b style="color:var(--fg)">Read this before pasting anything real.</b> With a hub listening and you signed in, submitting sends the value to the hub over HTTPS/localhost, which keeps only a fingerprint (a short SHA-256 hash) of it — never the value itself, in its log or anywhere else — plus your person name if you signed in with one. The hub then <b>checks it straight away</b> against Aliyun's captcha API and records what came back: <b>valid</b>, <b>invalid</b>, or <b>unverified</b> when it could not reach Aliyun at all. So the starting status is "verifying", and it settles within seconds — an <b>unverified</b> donation means "never proven", not "proven good". Nothing spends a held token yet. Do not paste a credential you could not afford to lose.
+        <b style="color:var(--fg)">Read this before pasting anything real.</b> With a hub listening and you signed in, submitting sends the value to the hub over HTTPS/localhost, which keeps only a fingerprint (a short SHA-256 hash) of it — never the value itself, in its log or anywhere else — plus your person name if you signed in with one. The hub then <b>checks it straight away</b> against Aliyun's captcha API and records what came back: <b>valid</b>, <b>invalid</b>, or <b>unverified</b> when it could not reach Aliyun at all. So the starting status is "verifying", and it settles within seconds — an <b>unverified</b> donation means "never proven", not "proven good". A captcha donation is recorded and verified, and nothing spends a donated value on a chat call. Do not paste a credential you could not afford to lose.
       </div>
     </div>
 
     <div class="card">
-      <h2>Lend an upstream bearer token</h2>
-      <p class="note" style="margin-top:0;margin-bottom:10px">Not the captcha values above: this is a full account token for <b>chat.z.ai</b> or <b>chatglm.cn</b>. The hub keeps it in memory, spends it on anyone's chat call in place of its own upstream key, and never returns it to any page.</p>
+      <h2>Lend an upstream bearer token — a chat.z.ai / chatglm.cn credential</h2>
+      <p class="note" style="margin-top:0;margin-bottom:10px">The hub keeps it in memory, spends it on anyone's chat call in place of its own upstream key, and never returns it to any page.</p>
       <form class="uk-form" id="uk-form" autocomplete="off">
         <div class="row">
           <select class="in uk-src" id="uk-source" aria-label="which upstream the token is for">
@@ -248,7 +275,7 @@
     </div>
 
     <div class="card">
-      <h2>Lend an email+password account</h2>
+      <h2>Lend an email+password account — the self-renewing kind</h2>
       <p class="note" style="margin-top:0;margin-bottom:10px">The account kind of the pool: a throwaway address works. The hub proves the credentials by <b>really logging in</b> through the operator-declared exchange for the source — a login that answers no token stores nothing. Afterwards it re-logs in by itself when the upstream refuses the session. What you cannot bring is the login contract: that stays the operator's declaration, so a pasted URL would be ignored. The password is kept in memory only, never written, shown or logged.</p>
       <form class="uk-form" id="ua-form" autocomplete="off">
         <div class="row">
@@ -276,15 +303,15 @@
     <div class="card">
       <h2>What accounts adds over user</h2>
       <ul class="privacy">
-        <li class="has"><b>Add tokens and sessions</b> — the account-pool unlock</li>
-        <li class="has"><b>Raise how many accounts the pool may hold</b></li>
-        <li class="has"><b>See your own contribution, not everyone's</b></li>
-        <li class="has"><b>Everything a user can do, including egress and minting</b></li>
+        <li class="has"><b>Everything a user can do</b> — chat, minting, egress, and contributing upstream tokens or accounts (any signed-in role may)</li>
+        <li class="has"><b>Donate captcha values</b> — recorded and verified, never spent on chat</li>
+        <li class="has"><b>See your own contributions, not everyone's</b></li>
       </ul>
+      <p class="note">The old "pool allowance" idea is gone: contributing adds real chat capacity now — a lent token or account is spent on callers' chat calls — so there is no unlock counter to raise.</p>
     </div>
 
     <div class="card">
-      <h2>Where tokens come from</h2>
+      <h2>Where captcha values come from</h2>
       <div class="sw" style="display:flex;gap:12px;flex-wrap:wrap">
         <div style="flex:1 1 200px">
           <div class="nm" style="font-weight:700">chatglm.cn</div>
