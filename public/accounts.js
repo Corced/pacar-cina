@@ -375,7 +375,14 @@
           refreshMyAccounts();
           return;
         }
-        uaSay(keysReason(o.status, d) + (checksOf(d).length ? ' — ' + checksOf(d).join(' · ') : ''), 'bad');
+        if (o.status === 501) {
+          // The hub cannot take this kind at all: the format checks passed and
+          // would only bury the one thing to know under fragment soup.
+          uaSay(keysReason(o.status, d), 'bad');
+        } else {
+          uaSay(keysReason(o.status, d)
+            + (checksOf(d).length ? ' — ' + checksOf(d).join(' · ') : ''), 'bad');
+        }
         log('The hub refused a contributed account: ' + keysReason(o.status, d) + ' (nothing was stored).');
       })
       .catch(function () {

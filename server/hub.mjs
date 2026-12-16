@@ -3549,10 +3549,14 @@ const server = createServer(async (req, res) => {
     const loginUrl = operatorLoginUrl(source);
     if (!loginUrl) {
       return json(res, 501, {
-        error: 'no login exchange is declared for ' + source
-          + ' (the operator sets GLM_' + (source === 'z.ai' ? 'ZAI' : 'CN') + '_LOGIN_URL)',
+        error: 'this hub cannot take an email+password account for ' + source
+          + ' yet: no login exchange is declared (the operator sets GLM_'
+          + (source === 'z.ai' ? 'ZAI' : 'CN') + '_LOGIN_URL), and the hub invents'
+          + ' no exchange of its own. The email and password are not the problem'
+          + ' — the format checks passed, the login was never attempted, and'
+          + ' nothing was stored.',
         source,
-        checks: checks.concat('login: not attempted — the hub knows no exchange for this source, and invents none'),
+        checks: checks.concat('login: not attempted — no exchange is declared on this hub'),
       });
     }
 

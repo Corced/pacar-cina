@@ -41,6 +41,11 @@ Two ways in:
   really calling the source's declared login; a login that answers no token
   stores nothing. A visitor brings credentials, never the contract.
 
+If a visitor reports a **501** on that form, the cause is on this side: that
+source has no `GLM_*_LOGIN_URL` set on the running hub. Set it (and restart) —
+their email and password were fine, the format checks passed, and nothing was
+stored.
+
 Verify either way on `/status` (admin): the `upstreamAccounts` row flips to
 `hasToken: true` on first use, and `relogins` climbing means the account is
 healing its own dead sessions.

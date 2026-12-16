@@ -1281,7 +1281,8 @@ try {
       source: 'cn', email: 'throwaway-c@example.com', password: 'pw-contrib-c',
     });
     check('a source with no declared login exchange is refused instead of invented',
-      noExchange.status === 501 && /GLM_CN_LOGIN_URL/.test(noExchange.text),
+      noExchange.status === 501 && /GLM_CN_LOGIN_URL/.test(noExchange.text)
+        && /not the problem/.test(noExchange.text) && /nothing was stored/.test(noExchange.text),
       'HTTP ' + noExchange.status + ' body=' + JSON.stringify(noExchange.body).slice(0, 260));
 
     // A second contributor, so ownership is real and not a formality.

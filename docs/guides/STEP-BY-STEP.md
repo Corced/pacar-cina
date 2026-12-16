@@ -129,8 +129,10 @@ itself**.
 2. The hub **really logs in** with those credentials through the login exchange
    the operator declared for that source. Answers:
    - **400** — the declared login did not answer with a token; nothing stored;
-   - **501** — the source has no declared login URL (`GLM_*_LOGIN_URL` unset);
-     the hub invents none;
+   - **501** — this hub has no login exchange declared for that source
+     (`GLM_ZAI_LOGIN_URL` / `GLM_CN_LOGIN_URL` unset). Nothing you typed caused
+     it and nothing was stored: the hub guesses no login URL. Only an operator
+     can fix it, by setting the variable and restarting;
    - **409** — these exact credentials are already contributed (one row each).
 3. A success returns an `id` and `health: ok`. Your table shows the account by
    id — the email is shown nowhere, and the password is held in memory only.

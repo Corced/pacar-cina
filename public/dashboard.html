@@ -271,12 +271,13 @@
           <tbody id="uk-body"><tr><td colspan="5" style="color:var(--mut)">not read yet</td></tr></tbody>
         </table>
       </div>
-      <p class="note"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it, so it is not a claim that it works. <b>dead</b> is a 429 hold. A <b>refused</b> token is never stored. Revoking a row drops it from the hub's memory.</p>
+      <p class="note"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it, so it is not a claim that it works. <b>dead</b> is a 10-minute hold after the upstream refused the token (401, 403 or 429). A <b>refused</b> token is never stored. Revoking a row drops it from the hub's memory.</p>
     </div>
 
     <div class="card">
       <h2>Lend an email+password account — the self-renewing kind</h2>
-      <p class="note" style="margin-top:0;margin-bottom:10px">The account kind of the pool: a throwaway address works. The hub proves the credentials by <b>really logging in</b> through the operator-declared exchange for the source — a login that answers no token stores nothing. Afterwards it re-logs in by itself when the upstream refuses the session. What you cannot bring is the login contract: that stays the operator's declaration, so a pasted URL would be ignored. The password is kept in memory only, never written, shown or logged.</p>
+      <p class="note" style="margin-top:0;margin-bottom:10px">The account kind of the pool: a throwaway address works. The hub proves the credentials by <b>really logging in</b> through the login exchange your operator declared for the source — a login that answers no token stores nothing. Afterwards it re-logs in by itself when the upstream refuses the session. What you cannot bring is the login contract: that stays the operator's declaration, so a pasted URL would be ignored. The password is kept in memory only, never written, shown or logged.</p>
+      <p class="note" style="margin-top:0;margin-bottom:10px">If this hub has no exchange declared for a source (<span class="mono">GLM_ZAI_LOGIN_URL</span> / <span class="mono">GLM_CN_LOGIN_URL</span> unset), contributing that source answers <b>501</b> and says so: the hub does not guess a login URL. That is a deployment setting, not a problem with the email or password you typed.</p>
       <form class="uk-form" id="ua-form" autocomplete="off">
         <div class="row">
           <select class="in uk-src" id="ua-source" aria-label="which upstream the account is for">
@@ -706,7 +707,7 @@
           <tr><td>5. Probe</td><td>The hub sends one signed 5 s probe of its own prompt.</td><td>ok / refused / dead</td></tr>
         </tbody>
       </div>
-      <p class="note" style="margin-top:10px"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it yet. <b>dead</b> is a 429 hold. A <b>refused</b> token is never stored. The token lives in memory only: it is never written to the state file, never logged, and never returned by any route.</p>
+      <p class="note" style="margin-top:10px"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it yet. <b>dead</b> is a 10-minute hold after the upstream refused the token (401, 403 or 429). A <b>refused</b> token is never stored. The token lives in memory only: it is never written to the state file, never logged, and never returned by any route.</p>
     </div>
 
     <div class="card">
@@ -913,7 +914,7 @@
           <tbody id="up-body"><tr><td colspan="7" style="color:var(--mut)">none contributed</td></tr></tbody>
         </table>
       </div>
-      <p class="note" style="margin-top:8px"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it, so it is not a claim that it works. <b>dead</b> is a 429 hold. A <b>refused</b> token is never stored. Revoking a row drops it from the hub's memory.</p>
+      <p class="note" style="margin-top:8px"><b>ok</b> means one 5 s probe got a 2xx from the upstream. <b>unverified</b> means not yet proven — nothing has checked it, so it is not a claim that it works. <b>dead</b> is a 10-minute hold after the upstream refused the token (401, 403 or 429). A <b>refused</b> token is never stored. Revoking a row drops it from the hub's memory.</p>
     </div>
 
     <div class="card">
