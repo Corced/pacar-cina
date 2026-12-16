@@ -4219,6 +4219,13 @@ const server = createServer(async (req, res) => {
         if (cred.entry) {
           cred.entry.uses = (cred.entry.uses || 0) + 1;
           cred.entry.lastUsed = Date.now();
+          // A real completion through the token is stronger proof than the
+          // one-shot contribute-time probe: promote an unverified row here, or
+          // it would stay unverified forever — nothing else re-probes it.
+          if (up.ok && cred.entry.health === 'unverified') {
+            cred.entry.health = 'ok';
+            cred.entry.deadUntil = 0;
+          }
         }
         state.chat.lastStatus = up.status;
         state.chat.lastAt = Date.now();

@@ -108,8 +108,12 @@ browser** — the hub never logs in for you on this path.
    If the upstream refused the token, the hub answers **400** with the probe
    reason and **stores nothing**.
 5. The token appears in your table below with its health:
-   - **ok** — one 5-second probe got a 2xx from the upstream;
-   - **unverified** — not yet proven (an "unverified" row is *not* a claim that it works);
+   - **ok** — the upstream accepted it: the 5-second probe at contribution time
+     answered 2xx, **or** a real chat call went through it successfully;
+   - **unverified** — not yet proven: the probe got no clear answer (no upstream
+     configured on this hub, a timeout, a 5xx). It is *not* a claim that the
+     token works, and the pool still spends it as a fallback — so a working
+     token becomes **ok** on the first call that answers through it;
    - **dead** — a 10-minute hold after the upstream refused it (401, 403 or 429)
      on a call or probe; the row returns to `unverified` when the hold expires.
 
@@ -223,7 +227,8 @@ contributed credential — they are memory-only by design.
 |---|---|
 | `501` with a reason on a chat call | No upstream configured (`GLM_UPSTREAM` unset). Design, not a bug. |
 | `401` on a script call | Chat auth is on: pass `Authorization: Bearer <hub key>` or sign in. |
-| A contributed token goes `dead` | The upstream refused it (401, 403 or 429); held 10 minutes, then it reads `unverified` until the next probe. |
+| A contributed token goes `dead` | The upstream refused it (401, 403 or 429); held 10 minutes, then it reads `unverified` and is spent again. |
+| A token sits at `unverified` | The contribute-time probe got no clear answer (no upstream on this hub, a timeout, a 5xx). Send one chat call — when the upstream answers 2xx through it, the row becomes `ok`. |
 | `403` on the donation card | Donating captcha values is for the partner or admin role. |
 | `401` on a contribute form | No session — sign in first; every role may contribute upstream credentials. |
 | `501` on account contribute | No login exchange declared for that source (`GLM_*_LOGIN_URL`). |

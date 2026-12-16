@@ -421,9 +421,13 @@ shares one person's key is that person.
   an account tries that source's declared login inline, once and cooldown-gated, and
   the same call can answer on the fresh token. The whole chain is bounded at two
   attempts per call, so a row added to the pool is fallback capacity, not unbounded
-  retry depth. With nothing set the endpoint answers 501 honestly rather than faking
-  200s. No credential ships with the repo, so a plain checkout refuses until one is
-  contributed.
+  retry depth. A pool token's health is proved two ways: the one 5 s probe at
+  contribution time, or a real chat call that answers 2xx through it — that call
+  promotes an `unverified` row to `ok` (the reply's `x-glm-key` still names what was
+  spent, `pool-unverified`). Nothing else re-probes a row, so without that promotion
+  an honest "never proven" would be permanent. With nothing set the endpoint answers
+  501 honestly rather than faking 200s. No credential ships with the repo, so a plain
+  checkout refuses until one is contributed.
 - **It persists the pool when you ask it to.** With `GLM_STATE_FILE` set, minted
   params survive a restart until they expire (the file is `0600`, filtered to
   entries still inside their TTL, and expired ones are dropped on load), and the

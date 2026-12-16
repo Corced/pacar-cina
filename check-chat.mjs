@@ -931,6 +931,29 @@ try {
     check('revoking removes the key from /status/self.myKeys',
       selfBefore.myKeys.some((k) => k.id === keyId) && selfAfter.myKeys.length === 0,
       'before=' + selfBefore.myKeys.length + ' after=' + selfAfter.myKeys.length);
+
+    // The contribute-time probe answers a 5xx — "says nothing about the token"
+    // — so the row must land `unverified`, never implied good. The pool still
+    // spends it (unverified is the fallback, not a refusal).
+    stubStatus = 500;
+    const shaky = await contribute(partner2, 'z.ai', token + 'b');
+    const shakyId = String((shaky.body && shaky.body.id) || '');
+    check('a probe that answers 5xx stores the token as unverified, not ok',
+      shaky.status === 200 && shaky.body && shaky.body.health === 'unverified',
+      'HTTP ' + shaky.status + ' health=' + String(shaky.body && shaky.body.health)
+        + ' checks=' + JSON.stringify((shaky.body && shaky.body.checks) || []).slice(0, 160));
+
+    // Nothing re-probes the row later, so the one real path to `ok` is a chat
+    // call answering 2xx through it. This is the promotion, pinned here. The
+    // header still reads pool-unverified: that is the label of what was spent.
+    stubStatus = 200; seen.length = 0;
+    const healed = await chat2('z.ai/glm-5.3');
+    const healedRow = (await listKeys2(admin2)).keys.find((k) => k.id === shakyId);
+    check('a real call through an unverified token promotes it to ok',
+      healed.status === 200 && healed.headers.get('x-glm-key') === 'pool-unverified'
+        && healedRow && healedRow.health === 'ok',
+      'HTTP ' + healed.status + ' x-glm-key=' + String(healed.headers.get('x-glm-key'))
+        + ' health=' + (healedRow && healedRow.health));
   } finally {
     hub2.kill('SIGTERM');
     await sleep(150);

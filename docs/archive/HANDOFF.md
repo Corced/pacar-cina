@@ -283,7 +283,10 @@ signed-in visitor contributes a bearer token for `z.ai` or `cn` at
 `POST /upstream/keys`. The gate runs in a fixed order — shape, then the JWT
 claims offline (`exp` in the future, `id`/`sub` captured), then a duplicate
 check, then one signed 5 s probe — and stores the outcome as `ok`, `unverified`,
-`refused` or `dead`, never as "valid" when the probe could not run. The token
+`refused` or `dead`, never as "valid" when the probe could not run. A row that
+landed `unverified` is promoted to `ok` by a real chat call that answers 2xx
+through it (nothing else re-probes a row, so without that an honest "never
+proven" would be permanent). The token
 lives in memory only: it is never written to `GLM_STATE_FILE` (the file's
 `tokens` array is the captcha pool, a different and single-use thing), never
 logged, and never returned by any route — `/status.upstreamKeys` and
