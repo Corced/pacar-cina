@@ -69,11 +69,18 @@ const FE_VERSION = process.env.FE_VERSION || 'prod-fe-1.1.79';
 const CONFIG = {
   captcha: {
     // The public verify endpoint and the scene/appkey the widget is built with.
+    // captcha.aliyun.com no longer resolves (NXDOMAIN on multiple networks);
+    // captcha.aliyuncs.com is the live Aliyun captcha API host. A real verdict
+    // needs an Aliyun-signed request from the operator's own account, so the
+    // unsigned exchange here is answered with a refusal, never a verdict.
     verifyUrl: process.env.GLM_CAPTCHA_VERIFY_URL
-      || 'https://captcha.aliyun.com/captcha/v3/verify',
-    scene: process.env.GLM_CAPTCHA_SCENE || 'no8xfe',
-    appkey: process.env.GLM_CAPTCHA_APPKEY || 'FFFF0N00000000007EC0',
-    prefix: process.env.GLM_CAPTCHA_PREFIX || 'didk33e0',
+      || 'https://captcha.aliyuncs.com/captcha/v3/verify',
+    scene: process.env.GLM_CAPTCHA_SCENE || 'didk33e0',
+    // The sgp key from the SDK's own Mt table (AliyunCaptcha.js). Public by
+    // design: every browser that loads the widget receives it. The old
+    // FFFF0N… value is Aliyun's demo appkey and belongs to no scene.
+    appkey: process.env.GLM_CAPTCHA_APPKEY || '3795d28242a11619bc25f786f84e53d4',
+    prefix: process.env.GLM_CAPTCHA_PREFIX || 'no8xfe',
     region: process.env.GLM_CAPTCHA_REGION || 'sgp',
     lang: process.env.GLM_CAPTCHA_LANG || 'en',
     // Where the browser loads the SDK from. Pinned to the documented CDN, but
@@ -1944,15 +1951,39 @@ function modelBucket(id) {
  * and the integrity counters read this one pass: content for the history,
  * tool_calls for the relay counters, usage for the zero-token flag. */
 function replyMeta(text, streaming) {
-  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false };
+  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false, sawDone: !streaming };
+  // z.ai rewrites already-sent text with edit_content, a full replacement
+  // starting at edit_index (UTF-16 code units, like the frontend's
+  // substring()). Appending instead would store a garbled mix of the
+  // pre- and post-edit fragments. An absent edit_index keeps the old
+  // append behavior; an index past the end truncates, as substring() does.
+  const applyEdit = (ec, editIndex) => {
+    if (editIndex < 0) { out.content += ec; return; }
+    let units = 0;
+    let at = out.content.length;
+    for (let i = 0; i < out.content.length; i++) {
+      if (units >= editIndex) { at = i; break; }
+      const cp = out.content.codePointAt(i);
+      units += cp > 0xffff ? 2 : 1;
+      if (cp > 0xffff) i++;
+    }
+    out.content = out.content.slice(0, at) + ec;
+  };
   const readObject = (d) => {
     if (!d || typeof d !== 'object') return;
     // Both shapes land here: a whole answer ({choices:[{message}]}), one SSE
     // frame ({choices:[{delta}]}) — descend into choices[0] first.
     const c0 = (Array.isArray(d.choices) && d.choices[0]) || d;
     const msg = c0.message || c0.delta || {};
-    const c = msg.content;
-    if (typeof c === 'string') out.content += c;
+    const data = d.data && typeof d.data === 'object' ? d.data : d;
+    if (data.phase === 'done') out.sawDone = true;
+    const ec = data.edit_content;
+    if (typeof ec === 'string' && ec) {
+      applyEdit(ec, Number.isFinite(Number(data.edit_index)) ? Number(data.edit_index) : -1);
+    } else {
+      const c = msg.content !== undefined ? msg.content : data.delta_content;
+      if (typeof c === 'string') out.content += c;
+    }
     const calls = msg.tool_calls;
     if (Array.isArray(calls) && calls.length) {
       // Counted per frame that carries one; the hub relays verbatim and never
@@ -1969,7 +2000,8 @@ function replyMeta(text, streaming) {
     for (const line of String(text).split(/\r?\n/)) {
       if (!line.startsWith('data:')) continue;
       const chunk = line.slice(5).trim();
-      if (!chunk || chunk === '[DONE]') continue;
+      if (!chunk) continue;
+      if (chunk === '[DONE]') { out.sawDone = true; continue; }
       try { readObject(JSON.parse(chunk)); } catch { /* keep reading */ }
     }
     return out;
@@ -4306,24 +4338,36 @@ const server = createServer(async (req, res) => {
         // an answer that called tools is not flagged as a zero-token success:
         // it answered with work to do, which is not silence.
         const meta = replyMeta(text, Boolean(body.stream));
-        const reply = meta.content;
-        if (reply) chatRow.turns.push({ role: 'assistant', content: reply });
-        trimChat(chatRow);
-        state.chat.ok++;
-        const bucket = modelBucket(entry.id);
-        bucket.ok++;
-        if (meta.toolCalls) {
-          state.chat.toolCalls += meta.toolCalls;
-          bucket.toolCalls += meta.toolCalls;
+        // z.ai ends every stream with a done-phase ([DONE] or phase "done").
+        // Without one the connection dropped mid-answer: the partial text was
+        // relayed as it arrived, but it is not a completed reply, so it is
+        // counted failed and never remembered as the assistant turn.
+        if (body.stream && !meta.sawDone) {
+          chatRow.turns = before || [];
+          state.chat.failed++;
+          modelBucket(entry.id).failed++;
+          log('chat ' + chatId + ' (' + who + ') -> ' + entry.id
+            + ' stream cut before its done-phase; the partial reply is not kept');
+        } else {
+          const reply = meta.content;
+          if (reply) chatRow.turns.push({ role: 'assistant', content: reply });
+          trimChat(chatRow);
+          state.chat.ok++;
+          const bucket = modelBucket(entry.id);
+          bucket.ok++;
+          if (meta.toolCalls) {
+            state.chat.toolCalls += meta.toolCalls;
+            bucket.toolCalls += meta.toolCalls;
+          }
+          if (meta.zeroToken && !meta.sawToolCalls) {
+            state.chat.zeroToken++;
+            bucket.zeroToken++;
+          }
+          log('chat ' + chatId + (' (' + who + ')') + ' -> ' + entry.id + ' ok, '
+            + chatRow.turns.length + ' turn(s) kept'
+            + (meta.toolCalls ? ', ' + meta.toolCalls + ' tool call(s) relayed' : '')
+            + (meta.zeroToken && !meta.sawToolCalls ? ', ZERO-TOKEN SUCCESS' : ''));
         }
-        if (meta.zeroToken && !meta.sawToolCalls) {
-          state.chat.zeroToken++;
-          bucket.zeroToken++;
-        }
-        log('chat ' + chatId + (' (' + who + ')') + ' -> ' + entry.id + ' ok, '
-          + chatRow.turns.length + ' turn(s) kept'
-          + (meta.toolCalls ? ', ' + meta.toolCalls + ' tool call(s) relayed' : '')
-          + (meta.zeroToken && !meta.sawToolCalls ? ', ZERO-TOKEN SUCCESS' : ''));
       } else {
         // Nothing was answered, so the unanswered turn must not be remembered:
         // a retry would otherwise see it twice.

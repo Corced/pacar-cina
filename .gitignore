@@ -6,7 +6,9 @@
 # `npm run build` output. The hub serves public/, not this, and check-html
 # reads it after a build — so it is regenerated, never edited.
 dist/
-
+captcha/
+captcha-example/
+example-captcha/
 # Codemap tool state (file fingerprints for change detection). Local only.
 .slim/
 

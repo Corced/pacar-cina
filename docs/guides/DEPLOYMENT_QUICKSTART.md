@@ -71,7 +71,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 ## Gap 2: Aliyun Captcha
 
 1. Sign up at <https://www.alibabacloud.com/product/captcha>. Check <https://free.aliyun.com> for current trial packs. Pricing is pay-as-you-go; there is no standing free quota.
-2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID (`no8xfe`-shaped) and client prefix (`didk33e0`-shaped).
+2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID and client prefix. The z.ai values observed in its SDK are scene `didk33e0` and prefix `no8xfe`.
 3. Put those values in `.env`:
 
    ```bash
@@ -85,7 +85,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 
 This repo does not accept an Aliyun RAM AccessKey. The hub POSTs `{sceneId, appkey, data}` to `GLM_CAPTCHA_VERIFY_URL`; the appkey is the public demo value. RAM policies and signed `VerifyIntelligentCaptcha` calls belong to a different verifier, not this one. See `../research/FREE_TIER_RESEARCH.md` §1.
 
-The captured scene (`no8xfe`) ends real mints at `captcha mint timeout`. A scene from your own console is part of what closes this gap.
+The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap.
 
 ## Gap 4: minter tab stability
 

@@ -105,7 +105,7 @@ Without `GLM_UPSTREAM`, `/v1/chat/completions` answers `501` with the reason. Th
 
 Then, in rougher order of surprise:
 
-8. The Aliyun appkey is public by design (`FFFF0N00000000007EC0`). The widget ships it to every browser. Do not treat it as a leaked secret.
+8. The Aliyun appkey is public by design (`3795d28242a11619bc25f786f84e53d4`). The widget ships it to every browser. Do not treat it as a leaked secret.
 9. Keys pinned in the environment win. A person or superadmin defined by `GLM_PEOPLE` or `GLM_SUPERADMIN` cannot be revoked or rotated through the API. Remove the value from the environment and restart.
 10. `GLM_STATE_FILE` holds names, roles, salts and scrypt hashes, never keys. Losing it costs you the seeded superadmin key unless `GLM_SUPERADMIN` is set. It is written `0600` on POSIX; on Windows the folder is the real control. Keep it out of the repo.
 11. Hashing protects the store, not the wire. A key is posted to `/session` in the request body. From another machine it needs TLS in front of the hub.

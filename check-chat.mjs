@@ -39,6 +39,7 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
+let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' — what the SSE frames carry
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 const stub = createServer((req, res) => {
   let raw = '';
@@ -62,6 +63,20 @@ const stub = createServer((req, res) => {
     if (stubStatus === 200) {
       if (stubStream) {
         res.writeHead(200, { 'content-type': 'text/event-stream' });
+        if (stubStreamMode === 'edit') {
+          // z.ai's own shape: delta_content first, then a full-tail rewrite
+          // via edit_content + edit_index (edit_index counts UTF-16 units).
+          res.write('data: ' + JSON.stringify({ data: { phase: 'stream', delta_content: 'Hello wrld' } }) + '\n\n');
+          res.write('data: ' + JSON.stringify({ data: { phase: 'stream', edit_content: 'world', edit_index: 6 } }) + '\n\n');
+          res.end('data: ' + JSON.stringify({ data: { phase: 'done' } }) + '\n\n');
+          return;
+        }
+        if (stubStreamMode === 'cut') {
+          // Half an answer, then the stream closes with no done-phase.
+          res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'half an answer' } }] }) + '\n\n');
+          res.end();
+          return;
+        }
         for (const piece of ['streamed ', 'answer']) {
           res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: piece } }] }) + '\n\n');
         }
@@ -691,6 +706,36 @@ try {
     seen[0] && seen[0].body.messages[1]
       && seen[0].body.messages[1].content === 'streamed answer',
     JSON.stringify(seen[0] && seen[0].body.messages[1]));
+
+  // edit_content is a full-tail rewrite, not a delta: appending it would
+  // store 'Hello wrldworld' instead of 'Hello world'.
+  stubStream = true;
+  stubStreamMode = 'edit';
+  const edited = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  stubStreamMode = 'plain';
+  stubStream = false;
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', aliceCookie, {
+    chat_id: edited.headers.get('x-glm-chat'),
+    messages: [{ role: 'user', content: 'continue' }],
+  });
+  check('an edit_content rewrite replaces the tail instead of appending',
+    seen[0] && seen[0].body.messages[1]
+      && seen[0].body.messages[1].content === 'Hello world',
+    JSON.stringify(seen[0] && seen[0].body.messages[1]));
+
+  // A stream with no done-phase was cut: the caller saw partial text, but the
+  // hub must not remember it as the assistant's completed turn.
+  stubStream = true;
+  stubStreamMode = 'cut';
+  const preCut = await status(adminCookie);
+  const cut = await chat('z.ai/glm-5.3-streamcut', aliceCookie, { stream: true });  stubStreamMode = 'plain';
+  stubStream = false;
+  const cutRow = (await status(adminCookie)).chatLedger.recent.find((c) => c.id === cut.headers.get('x-glm-chat'));
+  check('a cut stream is counted as failed, not as a finished answer',
+    cut.status === 200 && cutRow && cutRow.status === 200 && (cutRow.turns || 0) === 0
+      && (await status(adminCookie)).chat.failed > preCut.chat.failed,
+    'turns=' + (cutRow && cutRow.turns) + ' status=' + (cutRow && cutRow.status));
 
   /* ── 5. an empty pool still forwards, and says so ── */
   // Take the partner offline first, or the refill loop refills faster than the

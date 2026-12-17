@@ -51,6 +51,7 @@
   /** @typedef {Window & {
    *   GLM_HUB_URL?: string,
    *   GLM_MINT_SCENE?: { scene: string, prefix: string, region?: string, lang?: string, sdkUrl?: string },
+   *   AliyunCaptchaConfig?: { region?: string, prefix?: string, verifyType?: string },
    *   initAliyunCaptcha?: (opts: AliyunOptions) => void,
    *   GLM?: GlmClient
    * }} ClientWindow */
@@ -185,6 +186,10 @@
         if (!done) { done = true; reject(GLMError('captcha mint timeout')); }
       }, MINT_TIMEOUT_MS);
 
+      // The SDK reads this when the script runs, to pick its region, appkey and
+      // device endpoints; handing region/prefix to initAliyunCaptcha is too late
+      // for that first pass. The reference widget sets it before loading too.
+      win.AliyunCaptchaConfig = { region: scene.region || 'sgp', prefix: scene.prefix };
       loadSdk(scene.sdkUrl).then(function () {
         try {
           /** @type {(opts: AliyunOptions) => void} */ (win.initAliyunCaptcha)({
@@ -199,12 +204,30 @@
               if (done) return;
               done = true;
               clearTimeout(timer);
-              resolve(param);
+              // The SDK calls this with its failover object when init failed
+              // ({sceneId, certifyId, failover, err:{code}}). That is an error,
+              // not a param: resolving it would put garbage in the pool.
+              var err = param && param.err;
+              if (err) reject(GLMError('captcha init failed: ' + (err.code || err.msg || 'unknown')));
+              else resolve(param);
             },
             onBizResultCallback: function () {},
             getInstance: function (i) { els.instance = i; },
             slideStyle: { width: 320, height: 40 },
           });
+          // Popup mode starts nothing until its trigger is clicked: the SDK only
+          // binds the challenge to button.onclick, and only after its async init
+          // exchange settles. Click a few times at growing gaps, never in a loop:
+          // each click can restart the challenge, so retries are bounded.
+          var waits = [1500, 8000, 10000, 10000];
+          (function poke(i) {
+            if (done || i >= waits.length) return;
+            setTimeout(function () {
+              if (done) return;
+              els.btn.click();
+              poke(i + 1);
+            }, waits[i]);
+          })(0);
         } catch (e) {
           if (!done) { done = true; clearTimeout(timer); reject(GLMError('captcha fail: ' + (e instanceof Error ? e.message : String(e)))); }
         }
@@ -254,7 +277,8 @@
       }
       if (scene && scene.scene && scene.prefix) {
         return mintCaptcha(scene).then(function (param) {
-          return JSON.stringify(param);
+          // Already a JSON string from the SDK; re-wrapping would double-encode.
+          return typeof param === 'string' ? param : JSON.stringify(param);
         });
       }
       return mintCaptchaSimulated().then(function (param) {
@@ -283,7 +307,9 @@
       btn.textContent = 'solve the captcha';
       host.appendChild(btn);
       return runWidget(scene, { el: el, btn: btn }).then(function (param) {
-        return JSON.stringify(param);
+        // The SDK hands back the param as a JSON string already; wrapping that
+        // would double-encode it, so only an object is serialized.
+        return typeof param === 'string' ? param : JSON.stringify(param);
       });
     });
   }

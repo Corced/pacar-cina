@@ -32,11 +32,11 @@ Services covered:
 
 | Env var | Looks like | Notes |
 |---|---|---|
-| `GLM_CAPTCHA_APPKEY` | `FFFF0N00000000007EC0` | Aliyun's public demo appkey, shipped to every browser by design. Source: <https://www.alibabacloud.com/help/en/captcha/captcha2-0/embed-web-client> |
-| `GLM_CAPTCHA_SCENE` | `no8xfe` | Scene id created in the Captcha console. The captured default scene times out on real mints, so a real deployment needs its own. |
-| `GLM_CAPTCHA_PREFIX` | `didk33e0` | Widget element-id prefix. |
+| `GLM_CAPTCHA_APPKEY` | `3795d28242a11619bc25f786f84e53d4` | The Aliyun appkey the z.ai SDK uses for `sgp`, read from its own `Mt` table in `AliyunCaptcha.js`. Public by design: it ships to every browser. |
+| `GLM_CAPTCHA_SCENE` | `didk33e0` | The z.ai popup scene on chat.z.ai. A scene id created in your own console also works. |
+| `GLM_CAPTCHA_PREFIX` | `no8xfe` | Widget element-id prefix. |
 | `GLM_CAPTCHA_REGION` | `sgp` | Widget region: `cn-hangzhou` or `sgp`. |
-| `GLM_CAPTCHA_VERIFY_URL` | `https://captcha.aliyun.com/captcha/v3/verify` | Where the hub POSTs `{sceneId, appkey, data}`. |
+| `GLM_CAPTCHA_VERIFY_URL` | `https://captcha.aliyuncs.com/captcha/v3/verify` | Where the hub POSTs `{sceneId, appkey, data}`. The old `captcha.aliyun.com` host is NXDOMAIN; the live API host is `captcha.aliyuncs.com`. An unsigned call is refused by Aliyun, so a real verdict needs an Aliyun-signed request. |
 
 The hub does **not** accept or sign with a RAM AccessKey. `verifyCaptchaParam()` in `server/hub.mjs` posts the scene id, public appkey and serialized param as form fields to `GLM_CAPTCHA_VERIFY_URL`, then treats Aliyun code `100` as valid. Aliyun's signed `VerifyIntelligentCaptcha` OpenAPI and its RAM policy are relevant if you build a different verifier; they are not wired into this repo.
 

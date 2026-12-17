@@ -38,9 +38,9 @@ function check(name, ok, extra = '') {
 /* The values the recorded original used. Any of these changing under an empty
  * environment would mean the faithful default was lost. */
 const CAPTURED = {
-  scene: 'no8xfe',
-  prefix: 'didk33e0',
-  appkey: 'FFFF0N00000000007EC0',
+  scene: 'didk33e0',
+  prefix: 'no8xfe',
+  appkey: '3795d28242a11619bc25f786f84e53d4',
   region: 'sgp',
   lang: 'en',
   sdkUrl: 'https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js',

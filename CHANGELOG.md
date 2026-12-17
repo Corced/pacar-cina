@@ -45,6 +45,23 @@ See the `0.1.0` entry below.
 
 ---
 
+## Unreleased
+
+### Fixed
+- The default `GLM_CAPTCHA_VERIFY_URL` pointed at `captcha.aliyun.com`, which no longer resolves (NXDOMAIN on the operator's network and on Google/Cloudflare DNS, while other Aliyun names resolve). It now points at the live Aliyun captcha API host, `https://captcha.aliyuncs.com/captcha/v3/verify`. An unsigned exchange there is refused by Aliyun, so the hub still records `unverified` with the reason rather than a verdict.
+- Captcha widget defaults now match the z.ai widget instead of a demo: scene `didk33e0`, prefix `no8xfe`, appkey `3795d28242a11619bc25f786f84e53d4` (the `sgp` key in the SDK's own `Mt` table). The previous values were swapped (scene/prefix) and used Aliyun's public demo appkey, which belongs to no scene.
+- `glm-client.js` sets `window.AliyunCaptchaConfig = {region, prefix}` before loading the SDK, as the reference widget does. The SDK reads it at script load to choose its region, appkey and device endpoints; passing region/prefix to `initAliyunCaptcha()` afterwards is too late for that first pass.
+- `glm-client.js` clicks the widget's trigger button after init (bounded retries, not a loop). Popup mode binds the challenge to `button.onclick` only after its async init settles, so without a click every mint sat idle until `captcha mint timeout`. Proved in a browser: the live SDK now answers with a `certifyId` param through `GLM.mintCaptchaIn`, where it used to time out.
+- A minted param is no longer double-encoded: the SDK hands back a JSON string, so it is passed through unchanged and only an object is `JSON.stringify`-ed.
+- A streamed answer that z.ai rewrites with `edit_content` (+ `edit_index`) is remembered from the rewritten text, not from appended deltas. Appending would store a garbled mix of pre- and post-edit fragments; the index is UTF-16 code units, like the frontend's `substring()`.
+- A stream that ends without z.ai's done-phase (`[DONE]` or `phase: "done"`) is counted failed and its partial reply is not remembered as the assistant turn. The caller still received the partial text as it arrived; the hub just no longer records it as a completed answer.
+
+### Changed
+- `GET /config`'s `captcha.scene` still resolves through `activeCaptchaSource()`, so the `aliyun-cn` source now reports `didk33e0`.
+- The research note and reference call these the z.ai widget's values, not a demo's; the appkey is still public by design.
+
+---
+
 ## 0.1.0 — spec-driven reorg
 
 ### Added
