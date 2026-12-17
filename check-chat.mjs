@@ -39,7 +39,7 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
-let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' — what the SSE frames carry
+let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'html' — what the SSE frames carry
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 const stub = createServer((req, res) => {
   let raw = '';
@@ -77,6 +77,14 @@ const stub = createServer((req, res) => {
           res.end();
           return;
         }
+        if (stubStreamMode === 'usage' || stubStreamMode === 'zero-usage') {
+          // z.ai reports usage under data.usage; total 0 there is the
+          // silently-dropped answer, a real total is not.
+          const total = stubStreamMode === 'usage' ? 42 : 0;
+          res.write('data: ' + JSON.stringify({ data: { phase: 'stream', delta_content: 'hi' } }) + '\n\n');
+          res.end('data: ' + JSON.stringify({ data: { phase: 'done', usage: { total_tokens: total } } }) + '\n\n');
+          return;
+        }
         for (const piece of ['streamed ', 'answer']) {
           res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: piece } }] }) + '\n\n');
         }
@@ -85,6 +93,12 @@ const stub = createServer((req, res) => {
       }
       res.writeHead(200, { 'content-type': 'application/json' });
       res.end(JSON.stringify(stubBody || { choices: [{ message: { role: 'assistant', content: 'pong' } }] }));
+      return;
+    }
+    if (stubStreamMode === 'html') {
+      // An edge/WAF page, not a JSON error: what a blocked address gets back.
+      res.writeHead(403, { 'content-type': 'text/html' });
+      res.end('<!DOCTYPE html><html><body>blocked</body></html>');
       return;
     }
     res.writeHead(stubStatus, { 'content-type': 'application/json' });
@@ -289,6 +303,10 @@ try {
     typeof sent.body.captcha_verify_param === 'string' && sent.body.captcha_verify_param.length > 0,
     String(sent.body.captcha_verify_param));
   check('the model id is rewritten to the plain base', sent.body.model === 'glm-5.3', String(sent.body.model));
+  check('the request carries a per-request id, distinct from the chat id',
+    typeof sent.body.id === 'string' && /^[0-9a-f-]{36}$/.test(sent.body.id)
+      && sent.body.id !== sent.body.chat_id,
+    'id=' + String(sent.body.id) + ' chat_id=' + String(sent.body.chat_id));
   check('the signature prompt is the flattened conversation',
     sent.body.signature_prompt === 'hello there', JSON.stringify(sent.body.signature_prompt));
   check('-think reaches the wire as enable_thinking in the reference shape',
@@ -454,11 +472,32 @@ try {
 
   // The sum rule (criterion 1): the buckets reconcile to the flat counters.
   const sum = (k) => (afterTel.chat.byModel || []).reduce((a, b) => a + (b[k] || 0), 0);
-  check('per-model ok + failed sums to the flat total, and requests does too',
+  check('the sum rule: per-model ok + failed sums to the flat total, and requests does too',
     sum('ok') === afterTel.chat.ok && sum('failed') === afterTel.chat.failed
       && sum('requests') === afterTel.chat.requests,
     'ok ' + sum('ok') + '/' + afterTel.chat.ok + ', failed ' + sum('failed') + '/' + afterTel.chat.failed
       + ', requests ' + sum('requests') + '/' + afterTel.chat.requests);
+
+  // z.ai reports usage under data.usage, not at the OpenAI-envelope positions:
+  // a zero total there is the silently-dropped answer and must be flagged, a
+  // real total must not be.
+  const preUsage = await status(adminCookie);
+  stubStream = true;
+  stubStreamMode = 'zero-usage';
+  await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  stubStreamMode = 'usage';
+  await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterUsage = await status(adminCookie);
+  check('a data.usage zero-token stream frame is flagged zero-token',
+    afterUsage.chat.zeroToken - (preUsage.chat.zeroToken || 0) === 1,
+    'Δ=' + (afterUsage.chat.zeroToken - (preUsage.chat.zeroToken || 0)));
+  check('a data.usage frame with real tokens is not flagged',
+    afterUsage.chat.ok - (preUsage.chat.ok || 0) === 2
+      && afterUsage.chat.zeroToken - (preUsage.chat.zeroToken || 0) === 1,
+    'ok Δ=' + (afterUsage.chat.ok - (preUsage.chat.ok || 0))
+      + ' zeroToken Δ=' + (afterUsage.chat.zeroToken - (preUsage.chat.zeroToken || 0)));
 
   // Criterion 4, teeth: the /status copy must be a single honest source.
   check('/status.chat states what it counts and what it must sum to',
@@ -914,6 +953,16 @@ try {
     check('the response says the pool credential answered',
       pooled.status === 200 && pooled.headers.get('x-glm-key') === 'pool',
       'HTTP ' + pooled.status + ' x-glm-key=' + String(pooled.headers.get('x-glm-key')));
+
+    // A WAF page (HTML, status 403) is not the model refusing the key: the key
+    // must stay healthy, or a blocked address would burn every good token.
+    stubStatus = 403; stubStreamMode = 'html';
+    const wafCall = await chat2('z.ai/glm-5.3');
+    stubStreamMode = 'plain'; stubStatus = 200;
+    const wafRow = (await listKeys2(admin2)).keys.find((k) => k.id === keyId);
+    check('an HTML WAF page is passed through without marking the pool key dead',
+      wafCall.status === 403 && wafRow && wafRow.health === 'ok',
+      'HTTP ' + wafCall.status + ' health=' + (wafRow && wafRow.health));
 
     stubStatus = 401; seen.length = 0;
     const deadCall = await chat2('z.ai/glm-5.3');

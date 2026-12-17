@@ -9,6 +9,8 @@ dist/
 captcha/
 captcha-example/
 example-captcha/
+# example-js-captcha/
+
 # Codemap tool state (file fingerprints for change detection). Local only.
 .slim/
 

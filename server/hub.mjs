@@ -1991,7 +1991,9 @@ function replyMeta(text, streaming) {
       out.toolCalls += calls.length;
       out.sawToolCalls = true;
     }
-    const u = d.usage || c0.usage || msg.usage;
+    // z.ai reports usage under data.usage (the reference bridge reads it
+    // there), not only at the OpenAI-envelope positions.
+    const u = d.usage || c0.usage || msg.usage || data.usage;
     if (u && typeof u === 'object' && Number.isFinite(Number(u.total_tokens))) {
       if (Number(u.total_tokens) === 0) out.zeroToken = true;
     }
@@ -4183,6 +4185,9 @@ const server = createServer(async (req, res) => {
     }
 
     const payload = {
+      // Per-request id, as the reference bridge sends: z.ai keys its answer
+      // frames on it, and a missing one is what its MISSING_MESSAGE_ID says.
+      id: randomUuid(),
       model: entry.base,
       chat_id: chatId,
       messages,
@@ -4285,14 +4290,19 @@ const server = createServer(async (req, res) => {
         state.chat.lastAt = Date.now();
         chatRow.status = up.status;
         if (up.ok) break;
+        // An HTML body is a WAF/edge page, not the model's answer: no credential
+        // was judged, so the refusal actions must not blame one. The retry and
+        // refund rules below still key on the status alone.
+        const wafPage = /^\s*(<!doctype|<html)/i.test(text);
         const refused = up.status === 401 || up.status === 403 || up.status === 429;
+        const blamed = refused && !wafPage;
         // A pool token the upstream will not take is held dead, so the next
         // call does not spend an entry on it. One log line, the id only.
-        if (refused && cred.entry) markUpstreamKeyDead(cred.entry, up.status);
+        if (blamed && cred.entry) markUpstreamKeyDead(cred.entry, up.status);
         // The account kind has one move the others do not: the declared
         // login exchange, tried inline once (cooldown-gated). A fresh token
         // becomes the next attempt — still bounded by the two-attempt cap.
-        if (refused && cred.account
+        if (blamed && cred.account
             && await markAccountRefused(cred.account, up.status)) {
           creds.splice(i + 1, 0, { key: cred.account.token, kind: 'account', entry: null, account: cred.account });
           log('chat -> ' + entry.id + ' re-logged the ' + cred.account.source
@@ -4331,6 +4341,14 @@ const server = createServer(async (req, res) => {
         'x-glm-egress': egress.label,
       });
       res.end(text);
+      if (!up.ok && /^\s*(<!doctype|<html)/i.test(text)) {
+        // Aliyun's WAF answers with an HTML page, not a JSON error. Relaying it
+        // as-is would read as "some 4xx/5xx" and blame the credential; the page
+        // is what a blocked address looks like, so say so. The upstream's status
+        // is kept: this renames the reason, it does not invent a verdict.
+        log('chat ' + chatId + ' (' + who + ') -> HTTP ' + up.status
+          + ' with an HTML body: blocked by a WAF/edge, not answered by the model');
+      }
       if (up.ok) {
         // What the answer carried: the reply for the conversation, tool_calls
         // and usage for the integrity counters. The relay is pass-through —

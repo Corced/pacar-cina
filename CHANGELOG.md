@@ -55,6 +55,11 @@ See the `0.1.0` entry below.
 - A minted param is no longer double-encoded: the SDK hands back a JSON string, so it is passed through unchanged and only an object is `JSON.stringify`-ed.
 - A streamed answer that z.ai rewrites with `edit_content` (+ `edit_index`) is remembered from the rewritten text, not from appended deltas. Appending would store a garbled mix of pre- and post-edit fragments; the index is UTF-16 code units, like the frontend's `substring()`.
 - A stream that ends without z.ai's done-phase (`[DONE]` or `phase: "done"`) is counted failed and its partial reply is not remembered as the assistant turn. The caller still received the partial text as it arrived; the hub just no longer records it as a completed answer.
+- Usage reported under `data.usage` (the shape z.ai sends) is now read, so the zero-token detector no longer misses a silently-dropped answer that carries its usage there.
+- An HTML body from the upstream (an edge/WAF page) is logged as a block, not as the model's answer, and it no longer marks the pool or account credential dead: no credential was judged. The upstream status is still passed through unchanged.
+
+### Added
+- The completion payload carries a per-request `id` (a fresh UUID, distinct from `chat_id`), as the reference bridge sends; z.ai keys its answer frames on it.
 
 ### Changed
 - `GET /config`'s `captcha.scene` still resolves through `activeCaptchaSource()`, so the `aliyun-cn` source now reports `didk33e0`.
