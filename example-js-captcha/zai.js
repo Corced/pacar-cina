@@ -1,49 +1,25 @@
 // src/zai.js — Z.AI session, HMAC-SHA256 signature, and SSE streaming
 const crypto = require('crypto');
 const https = require('https');
-const { SocksProxyAgent } = require('socks-proxy-agent');
-const { HttpsProxyAgent } = require('https-proxy-agent');
+const http = require('http');
 const config = require('./config');
 const { computeCaptchaParam } = require('./captcha');
-const { ReasoningSplitter, splitReasoningInline } = require('./tools');
+const { ReasoningSplitter } = require('./tools');
+const {
+  KNOWN_MODELS,
+  DEFAULT_MODEL,
+  MODEL_ALIASES,
+  ALWAYS_THINK_MODELS,
+  normalizeModel,
+  newZAIRequestBody,
+} = require('./model');
 
-const BASE_URL = 'https://chat.z.ai';
+// ZAI_BASE_URL lets tests point at a local stub; production stays on chat.z.ai.
+function baseUrl() {
+  return (process.env.ZAI_BASE_URL || 'https://chat.z.ai').replace(/\/+$/, '');
+}
 const SALT_KEY = 'key-@@@@)))()((9))-xxxx&&&%%%%%';
 const DEFAULT_FE_VERSION = 'prod-fe-1.0.185';
-
-const KNOWN_MODELS = ['glm-5.3', 'glm-5.3-flash', 'glm-5.2'];
-const DEFAULT_MODEL = 'glm-5.3-flash';
-
-const MODEL_ALIASES = {
-  'glm-5.3': 'glm-5.3',
-  'glm-5.3-flash': 'x-preview-l',
-  'glm-5.3-flashx': 'x-preview-l',
-  'glm-5.2': 'glm-5.2',
-  'glm-4.7': 'x-preview-l',
-  'glm-5.1': 'glm-5.3',
-  'glm-5': 'glm-5.3',
-  'glm-5-turbo': 'x-preview-l',
-  'glm-5v-turbo': 'x-preview-l',
-  'x-preview-l': 'x-preview-l',
-};
-
-const ALWAYS_THINK_MODELS = {
-  'x-preview-l': true,
-  'glm-5.3': true,
-};
-
-function normalizeModel(m, hasZaiToken = true) {
-  const model = (m || '').toLowerCase().trim();
-  if (!model) return DEFAULT_MODEL;
-  let resolved = MODEL_ALIASES[model] || model;
-  if (!hasZaiToken) {
-    if (resolved === 'glm-5.3' || resolved === 'glm-5.2') {
-      console.log(`[Model] Guest mode: remapping ${model} -> glm-5.3-flash (x-preview-l)`);
-      return 'x-preview-l';
-    }
-  }
-  return resolved;
-}
 
 function jwtPayload(token) {
   try {
@@ -58,13 +34,22 @@ function jwtPayload(token) {
   }
 }
 
+// Proxy agents are optional add-ons, not runtime deps: zero-dep installs have
+// neither package, so asking for a proxy without them is an honest refusal.
 function getProxyAgent() {
   const proxy = config.httpsProxy || config.httpProxy;
   if (!proxy) return undefined;
-  if (proxy.startsWith('socks')) {
-    return new SocksProxyAgent(proxy);
+  try {
+    if (proxy.startsWith('socks')) {
+      return new (require('socks-proxy-agent').SocksProxyAgent)(proxy);
+    }
+    return new (require('https-proxy-agent').HttpsProxyAgent)(proxy);
+  } catch (e) {
+    throw new Error(
+      'proxy configured (' + proxy.replace(/:\/\/[^@]+@/, '://***@') + ') but its agent package is not installed; ' +
+        'this example is zero-dependency - unset HTTP(S)_PROXY or install the agent yourself'
+    );
   }
-  return new HttpsProxyAgent(proxy);
 }
 
 class ZaiSession {
@@ -107,7 +92,7 @@ class ZaiSession {
 
   async scrapeConfig() {
     try {
-      const resp = await fetch(BASE_URL, {
+      const resp = await fetch(baseUrl(), {
         headers: { 'User-Agent': 'Mozilla/5.0' },
       });
       const html = await resp.text();
@@ -150,14 +135,14 @@ class ZaiSession {
       await this.scrapeConfig();
 
       const headers = {
-        Origin: BASE_URL,
-        Referer: `${BASE_URL}/`,
+        Origin: baseUrl(),
+        Referer: `${baseUrl()}/`,
         'Content-Type': 'application/json',
       };
 
       // Warm up guest endpoint
       try {
-        await fetch(`${BASE_URL}/api/v1/auths/guest`, {
+        await fetch(`${baseUrl()}/api/v1/auths/guest`, {
           method: 'POST',
           headers,
           body: '{}',
@@ -165,7 +150,7 @@ class ZaiSession {
       } catch (e) {}
 
       // Get session
-      const authResp = await fetch(`${BASE_URL}/api/v1/auths/`, { headers });
+      const authResp = await fetch(`${baseUrl()}/api/v1/auths/`, { headers });
       let token = '';
       if (authResp.ok) {
         const authData = await authResp.json();
@@ -173,7 +158,7 @@ class ZaiSession {
       }
 
       if (!token) {
-        const retryResp = await fetch(`${BASE_URL}/api/v1/auths/guest`, {
+        const retryResp = await fetch(`${baseUrl()}/api/v1/auths/guest`, {
           method: 'POST',
           headers,
           body: '{}',
@@ -213,39 +198,6 @@ class ZaiSession {
       initialized: this.initialized,
     };
   }
-}
-
-function newZAIRequestBody(opts, captchaParam, messages, prompt) {
-  const features = {
-    image_generation: opts.imageGen || false,
-    web_search: opts.webSearch || false,
-    auto_web_search: opts.webSearch || false,
-    preview_mode: opts.previewMode || false,
-    flags: [],
-    enable_thinking: opts.thinking || false,
-  };
-
-  if (ALWAYS_THINK_MODELS[opts.model]) {
-    features.enable_thinking = true;
-    if (opts.effort) {
-      features.reasoning_effort = opts.effort;
-    } else if (opts.thinking) {
-      features.reasoning_effort = 'high';
-    } else {
-      features.reasoning_effort = 'low';
-    }
-  }
-
-  return {
-    id: crypto.randomUUID(),
-    model: opts.model,
-    chat_id: opts.chatID,
-    messages: messages,
-    signature_prompt: prompt,
-    stream: true,
-    captcha_verify_param: captchaParam,
-    features: features,
-  };
 }
 
 class ConversationStore {
@@ -323,7 +275,7 @@ function doZAIRequest(server, prompt, opts, callbacks) {
 
   return new Promise(async (resolve, reject) => {
     try {
-      const captchaParam = await computeCaptchaParam(tokens);
+      const captchaParam = await (server.computeCaptcha || computeCaptchaParam)(tokens);
       if (!captchaParam) {
         return reject(new Error('captcha verification failed — check tokens.sqlite'));
       }
@@ -353,7 +305,8 @@ function doZAIRequest(server, prompt, opts, callbacks) {
         console.log('[DEBUG] Z.AI request body:', bodyStr);
       }
 
-      const url = new URL(`${BASE_URL}/api/v2/chat/completions`);
+      const url = new URL(`${baseUrl()}/api/v2/chat/completions`);
+      const transport = url.protocol === 'http:' ? http : https;
       const options = {
         method: 'POST',
         headers: {
@@ -364,7 +317,7 @@ function doZAIRequest(server, prompt, opts, callbacks) {
         timeout: 90000,
       };
 
-      const req = https.request(url, options, (res) => {
+      const req = transport.request(url, options, (res) => {
         if (srvConfig.logLevel === 'debug') {
           console.log(`[DEBUG] Z.AI response status: ${res.statusCode} ${res.statusMessage}`);
         }

@@ -1,8 +1,7 @@
-// src/config.js — Environment variable loader and configuration
+// src/config.js - Environment variable loader and configuration (zero dependencies)
+// dotenv is gone: run with `node --env-file=.env server.js` (Node >= 20) or export
+// the variables yourself; process.env is all this reads.
 const path = require('path');
-const dotenv = require('dotenv');
-
-dotenv.config();
 
 const rawAuthToken = process.env.AUTH_TOKEN !== undefined ? process.env.AUTH_TOKEN.trim() : 'd3vin';
 const authDisabled =

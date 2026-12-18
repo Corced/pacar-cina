@@ -1,12 +1,20 @@
 // src/collector.js — Playwright deviceToken collector with stealth plugin
 const fs = require('fs');
 const path = require('path');
-const { chromium } = require('playwright-extra');
-const StealthPlugin = require('puppeteer-extra-plugin-stealth');
+// The browser packages are optional: without them the module still loads (so
+// the server and worker can be imported zero-dep) and collection refuses with
+// a reason instead of crashing on require.
+let chromium = null;
+let StealthPlugin = null;
+try {
+  chromium = require('playwright-extra').chromium;
+  StealthPlugin = require('puppeteer-extra-plugin-stealth');
+  chromium.use(StealthPlugin());
+} catch (e) {
+  chromium = null;
+}
 const TokenStore = require('./db');
 const config = require('./config');
-
-chromium.use(StealthPlugin());
 
 const ZAI_URL = 'https://chat.z.ai';
 
@@ -41,6 +49,12 @@ function findExecutablePath() {
 }
 
 async function launchBrowser(headless = true, proxy = '') {
+  if (!chromium) {
+    throw new Error(
+      'token collection needs the optional browser packages (playwright-extra, puppeteer-extra-plugin-stealth); ' +
+        'install them in this folder or pre-fill tokens.sqlite another way'
+    );
+  }
   const launchOpts = {
     headless: headless,
     args: [

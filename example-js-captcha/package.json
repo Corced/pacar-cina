@@ -1,5 +1,9 @@
 {
   "name": "example-js-captcha",
   "private": true,
-  "type": "commonjs"
+  "type": "commonjs",
+  "scripts": {
+    "test": "node --test",
+    "start": "node server.js"
+  }
 }

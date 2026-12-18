@@ -14,7 +14,7 @@
     "hub": "node server/hub.mjs",
     "hub:env": "node --env-file=.env server/hub.mjs",
     "doctor": "node doctor.mjs",
-    "check": "node check-html.mjs && node check-links.mjs && node check-doc-links.mjs && node check-types.mjs && node check-hub.mjs && node check-hub-multi.mjs && node check-config.mjs && node check-chat.mjs && node check-people.mjs && node check-docs.mjs && node doctor.mjs --self-test",
+    "check": "node check-html.mjs && node check-links.mjs && node check-doc-links.mjs && node check-types.mjs && node check-hub.mjs && node check-hub-multi.mjs && node check-config.mjs && node check-chat.mjs && node check-people.mjs && node check-docs.mjs && node doctor.mjs --self-test && node --test example-js-captcha/captcha.test.js example-js-captcha/config.test.js example-js-captcha/db.test.js example-js-captcha/model.test.js example-js-captcha/server.test.js example-js-captcha/tools.test.js example-js-captcha/worker.test.js",
     "check:hub": "node check-hub.mjs",
     "check:multi": "node check-hub-multi.mjs",
     "check:config": "node check-config.mjs",
@@ -22,6 +22,7 @@
     "check:people": "node check-people.mjs",
     "check:docs": "node check-docs.mjs",
     "check:doc-links": "node check-doc-links.mjs",
-    "check:types": "node check-types.mjs"
+    "check:types": "node check-types.mjs",
+    "check:example-js": "node --test example-js-captcha/captcha.test.js example-js-captcha/config.test.js example-js-captcha/db.test.js example-js-captcha/model.test.js example-js-captcha/server.test.js example-js-captcha/tools.test.js example-js-captcha/worker.test.js"
   }
 }

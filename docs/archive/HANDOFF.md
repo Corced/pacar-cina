@@ -701,7 +701,8 @@ body, which is the finding.
 npm run check
 ```
 
-Nine suites and the doctor's self-test, all must exit 0:
+Nine suites, the doctor's self-test and the standalone `example-js-captcha`
+suite (`node --test example-js-captcha/*.test.js`, 64 tests), all must exit 0:
 
 | Suite                 | Assertions           | Covers                                                                                                 |
 | --------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |

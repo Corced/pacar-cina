@@ -11,6 +11,10 @@ captcha-example/
 example-captcha/
 # example-js-captcha/
 
+# example-js-captcha runtime state: the collected device-token pool.
+tokens.sqlite
+tokens.sqlite-*
+
 # Codemap tool state (file fingerprints for change detection). Local only.
 .slim/
 

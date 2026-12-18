@@ -1,5 +1,6 @@
-// src/worker.js — Native background supervisor for automatic token replenishment
-const { collectTokens } = require('./collector');
+// src/worker.js - Native background supervisor for automatic token replenishment
+// The collector is loaded lazily: it needs optional browser packages, and the
+// worker itself (and its tests) must load in a zero-dependency install.
 
 class TokenWorker {
   constructor(tokenStore, config) {
@@ -8,6 +9,8 @@ class TokenWorker {
     this.isCollecting = false;
     this.timer = null;
     this.running = false;
+    // Test seam: replace the browser collector with a stand-in.
+    this.collect = null;
   }
 
   start() {
@@ -58,7 +61,8 @@ class TokenWorker {
     this.isCollecting = true;
     try {
       console.log(`[Worker] 🚀 ${label}: Collecting batch of ${this.config.tokenBatch} tokens...`);
-      await collectTokens({
+      const collect = this.collect || require('./collector').collectTokens;
+      await collect({
         count: this.config.tokenBatch,
         dbPath: this.config.dbPath,
         proxy: this.config.httpsProxy || this.config.httpProxy,
