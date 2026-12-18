@@ -1,12 +1,12 @@
-# example-js-captcha
+# zai-bridge
 
-A dependency-free port of the `GLM-ZAI-2API` Node reference (`src/index.js` and
-friends), kept beside `example-captcha/` as the JavaScript twin: Aliyun Captcha
-V3 param minting, a device-token pool, an OpenAI-compatible HTTP endpoint, and
-the tool-calling adapter.
+A dependency-free Z.AI API bridge: a JS port of the `GLM-ZAI-2API` Node
+reference (`src/index.js` and friends): Aliyun Captcha V3 param minting, a
+device-token pool, an OpenAI-compatible HTTP endpoint, and the tool-calling
+adapter.
 
-It is a standalone example. `npm run hub` does **not** load it — the hub has its
-own bridge — so this folder can be read, run and tested on its own.
+It is a standalone service. `npm run hub` does **not** load it - the hub has
+its own chat relay - so this folder can be read, run and tested on its own.
 
 ## What is here
 

@@ -9,9 +9,8 @@ dist/
 captcha/
 captcha-example/
 example-captcha/
-# example-js-captcha/
 
-# example-js-captcha runtime state: the collected device-token pool.
+# zai-bridge runtime state: the collected device-token pool.
 tokens.sqlite
 tokens.sqlite-*
 

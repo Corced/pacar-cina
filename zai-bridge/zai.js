@@ -47,7 +47,7 @@ function getProxyAgent() {
   } catch (e) {
     throw new Error(
       'proxy configured (' + proxy.replace(/:\/\/[^@]+@/, '://***@') + ') but its agent package is not installed; ' +
-        'this example is zero-dependency - unset HTTP(S)_PROXY or install the agent yourself'
+        'zai-bridge is zero-dependency - unset HTTP(S)_PROXY or install the agent yourself'
     );
   }
 }

@@ -1,6 +1,6 @@
 // model.js - Model catalog, normalization and Z.AI request-body shaping.
 // Pure module (no config, no network) so it can be tested without a session.
-// Port of the model half of example-js-captcha/zai.js (GLM-ZAI-2API reference).
+// Port of the model half of zai.js (GLM-ZAI-2API reference).
 const crypto = require('crypto');
 
 const KNOWN_MODELS = ['glm-5.3', 'glm-5.3-flash', 'glm-5.2'];

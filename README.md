@@ -38,6 +38,7 @@ One always-on process, one replica, one persistent volume when `GLM_STATE_FILE` 
 app/
 ├── public/              browser pages, scripts and styles
 ├── server/              hub, WebSocket and SOCKS5 implementations
+├── zai-bridge/          standalone zero-dep Z.AI API bridge (captcha mint, /v1/chat/completions, /v1/messages, /v1/responses)
 ├── docs/                all project documentation
 │   ├── start/           newcomer orientation
 │   ├── guides/          operator, hosting and credential guides
