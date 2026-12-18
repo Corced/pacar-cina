@@ -702,7 +702,7 @@ npm run check
 ```
 
 Nine suites, the doctor's self-test and the standalone `example-js-captcha`
-suite (`node --test example-js-captcha/*.test.js`, 96 tests), all must exit 0:
+suite (`node --test example-js-captcha/*.test.js`, 145 tests), all must exit 0:
 
 | Suite                 | Assertions           | Covers                                                                                                 |
 | --------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |

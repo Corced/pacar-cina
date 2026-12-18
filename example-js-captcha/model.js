@@ -64,6 +64,7 @@ function newZAIRequestBody(opts, captchaParam, messages, prompt) {
     stream: true,
     captcha_verify_param: captchaParam,
     features,
+    ...(Array.isArray(opts.files) && opts.files.length ? { files: opts.files } : {}),
   };
 }
 

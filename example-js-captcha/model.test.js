@@ -110,3 +110,24 @@ test('newZAIRequestBody - features and prompt pass through', () => {
   assert.equal(body.features.enable_thinking, true);
   assert.deepEqual(body.features.flags, []);
 });
+
+test('newZAIRequestBody - files rides the body only when non-empty', () => {
+  const files = [{ type: 'image', id: 'file-1', url: '/api/v1/files/file-1' }];
+  const withFiles = newZAIRequestBody(
+    { model: 'glm-5.2', chatID: 'c', thinking: false, files },
+    'cap',
+    [],
+    'prompt'
+  );
+  assert.deepEqual(withFiles.files, files);
+
+  for (const empty of [undefined, null, []]) {
+    const body = newZAIRequestBody(
+      { model: 'glm-5.2', chatID: 'c', thinking: false, files: empty },
+      'cap',
+      [],
+      'prompt'
+    );
+    assert.equal('files' in body, false, `files key must be absent for ${JSON.stringify(empty)}`);
+  }
+});

@@ -1,4 +1,10 @@
-// src/tools.js — Tool calling adapter for models without native function calling
+// src/tools.js - Tool calling adapter for models without native function calling
+const crypto = require('crypto');
+
+function generateID() {
+  return crypto.randomBytes(16).toString('hex');
+}
+
 const jsonToolRegex = /```json\s*(\{[\s\S]*?\})\s*```/g;
 const toolTagRegex = /<<TOOL>>\s*(\{[\s\S]*?\})\s*<<\/TOOL>>/g;
 
@@ -374,8 +380,12 @@ function filterValidCalls(calls, schemas) {
 function parseToolCalls(content, tools) {
   const schemas = buildSchemaMap(tools);
 
+  // Strategy 0: <<<TOOL_CALL>>> contract blocks (streaming contract)
+  let calls = filterValidCalls(dedupCalls(parseAgentMarkerCalls(content)), schemas);
+  if (calls.length > 0) return calls;
+
   // Strategy 1: ```json code blocks
-  let calls = filterValidCalls(dedupCalls(parseJSONToolCalls(content)), schemas);
+  calls = filterValidCalls(dedupCalls(parseJSONToolCalls(content)), schemas);
   if (calls.length > 0) return calls;
 
   // Strategy 2: Direct JSON
@@ -504,13 +514,165 @@ function splitReasoningInline(s) {
   return splitter.process(s);
 }
 
+const AGENT_TOOL_CALL_START = '<<<TOOL_CALL>>>';
+const AGENT_TOOL_CALL_END = '<<<END_TOOL_CALL>>>';
+const AGENT_TOOL_CALL_END_RE = /<<<END_TOOL_CALL\s*>>>/;
+
+// Escape stray double quotes and raw control chars inside JSON string values:
+// a quote closes the string only when the next non-space char is a structural
+// one (, } ] :). Salvage only - strict parsing always runs first.
+function repairJSONQuotes(s) {
+  let out = '';
+  let inStr = false;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (!inStr) {
+      out += c;
+      if (c === '"') inStr = true;
+      continue;
+    }
+    switch (c) {
+      case '\\':
+        out += c;
+        if (i + 1 < s.length) {
+          out += s[i + 1];
+          i++;
+        }
+        break;
+      case '\n':
+        out += '\\n';
+        break;
+      case '\r':
+        out += '\\r';
+        break;
+      case '\t':
+        out += '\\t';
+        break;
+      case '"': {
+        let j = i + 1;
+        while (j < s.length && (s[j] === ' ' || s[j] === '\t' || s[j] === '\n' || s[j] === '\r')) j++;
+        if (j >= s.length || s[j] === ',' || s[j] === '}' || s[j] === ']' || s[j] === ':') {
+          out += c;
+          inStr = false;
+        } else {
+          out += '\\"';
+        }
+        break;
+      }
+      default:
+        out += c;
+    }
+  }
+  return out;
+}
+
+function parseToolCallRegion(region) {
+  try {
+    const parsed = JSON.parse(region);
+    if (parsed && typeof parsed === 'object') return parsed;
+  } catch (e) {}
+  const repaired = repairJSONQuotes(region);
+  if (repaired !== region) {
+    try {
+      const parsed = JSON.parse(repaired);
+      if (parsed && typeof parsed === 'object') return parsed;
+    } catch (e) {}
+  }
+  return null;
+}
+
+function prepareAgentMarkerCalls(content) {
+  const out = [];
+  let idx = 0;
+  while (true) {
+    const start = content.indexOf(AGENT_TOOL_CALL_START, idx);
+    if (start < 0) break;
+    const afterStart = start + AGENT_TOOL_CALL_START.length;
+    const m = AGENT_TOOL_CALL_END_RE.exec(content.slice(afterStart));
+    if (!m) break;
+    let region = content.slice(afterStart, afterStart + m.index).trim();
+    region = region.replace(/^```json/, '').replace(/^```/, '').replace(/```$/, '').trim();
+    const parsed = parseToolCallRegion(region);
+    if (parsed) {
+      const name = typeof parsed.name === 'string' ? parsed.name : '';
+      const args = parsed.arguments === undefined || parsed.arguments === null ? {} : parsed.arguments;
+      out.push({
+        id: 'call_' + generateID().slice(0, 8),
+        type: 'function',
+        function: {
+          name,
+          arguments: typeof args === 'string' ? args : JSON.stringify(args),
+        },
+      });
+    }
+    idx = afterStart + m.index + m[0].length;
+  }
+  return out;
+}
+
+function parseAgentMarkerCalls(content) {
+  return prepareAgentMarkerCalls(content)
+    .map((tc, i) => ({ ...tc, id: `call_${i + 1}` }))
+    .filter((tc) => tc.function.name !== '');
+}
+
+// extractAgentToolCalls keeps the Go shape (random-ish ids), used by tests
+// and mirrors toolstream.go's exported helper.
+function extractAgentToolCalls(content) {
+  return prepareAgentMarkerCalls(content);
+}
+
+function stripAgentToolCallBlocks(text) {
+  let out = '';
+  let idx = 0;
+  while (true) {
+    const start = text.indexOf(AGENT_TOOL_CALL_START, idx);
+    if (start < 0) {
+      out += text.slice(idx);
+      break;
+    }
+    out += text.slice(idx, start);
+    const afterStart = start + AGENT_TOOL_CALL_START.length;
+    const m = AGENT_TOOL_CALL_END_RE.exec(text.slice(afterStart));
+    if (!m) break;
+    idx = afterStart + m.index + m[0].length;
+    if (idx < text.length && text[idx] === '\n') idx++;
+  }
+  return out.trim();
+}
+
+// Remove a bare {"name":"<tool>","arguments":{...}} object emitted inline
+// without markers. Only spans that parse as a named call are removed;
+// legitimate JSON answers (no "name") survive.
+function stripNakedToolJSON(content) {
+  const first = content.indexOf('{');
+  if (first < 0) return content;
+  const last = content.lastIndexOf('}');
+  if (last <= first) return content;
+  const span = content.slice(first, last + 1);
+  let probe;
+  try {
+    probe = JSON.parse(span);
+  } catch (e) {
+    return content;
+  }
+  if (!probe || typeof probe !== 'object' || typeof probe.name !== 'string' || probe.name === '') {
+    return content;
+  }
+  return (content.slice(0, first) + content.slice(last + 1)).trim();
+}
+
 function stripToolContent(content) {
-  return content.replace(toolTagRegex, '').replace(jsonToolRegex, '').trim();
+  let cleaned = stripAgentToolCallBlocks(content);
+  cleaned = cleaned.replace(toolTagRegex, '').replace(jsonToolRegex, '');
+  cleaned = stripNakedToolJSON(cleaned);
+  return cleaned.trim();
 }
 
 function convertToolMessages(messages, tools) {
   const framing = buildToolsSystemPrompt(tools);
   let lastUserIdx = -1;
+  let framingPlaced = false;
 
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = typeof messages[i] === 'string' ? JSON.parse(messages[i]) : messages[i];
@@ -565,11 +727,21 @@ function convertToolMessages(messages, tools) {
       }
       case 'user': {
         if (i === lastUserIdx) {
+          // Multipart content (e.g. OpenAI image parts): string reduction would
+          // destroy the attachments, so keep the message untouched and ride the
+          // contract on an adjacent system message instead.
+          if (typeof msg.content !== 'string') {
+            result.push({ role: 'system', content: framing });
+            result.push(raw);
+            framingPlaced = true;
+            break;
+          }
           const orig = msg.content || '';
           result.push({
             role: 'user',
             content: `${framing}User request: ${orig}`,
           });
+          framingPlaced = true;
         } else {
           result.push(raw);
         }
@@ -581,20 +753,281 @@ function convertToolMessages(messages, tools) {
     }
   }
 
-  if (lastUserIdx < 0) {
+  if (!framingPlaced) {
     result.unshift({ role: 'system', content: framing });
   }
 
   return result;
 }
 
+// Streaming interceptor for <<<TOOL_CALL>>> blocks: strips tool-call blocks
+// from text deltas (holding back a tail that could be a partial marker) and
+// streams OpenAI-style tool_calls deltas for chat clients.
+class AgentToolStreamInterceptor {
+  constructor() {
+    this.buf = '';
+    this.flushed = 0;
+    this.emitting = false;
+    this.callIndex = -1;
+    this.resetToolCallState();
+  }
+
+  resetToolCallState() {
+    this.tcNameFound = false;
+    this.tcName = '';
+    this.tcId = '';
+    this.tcArgsFound = false;
+    this.tcArgsPos = 0;
+    this.tcArgsStreamed = 0;
+    this.tcBraceDepth = 0;
+    this.tcInString = false;
+    this.tcEscapeNext = false;
+    this.tcArgsDone = false;
+    this.tcFallback = false;
+  }
+
+  feed(chunk) {
+    this.buf += chunk;
+    const data = this.buf;
+    let contentDelta = '';
+    const toolCalls = [];
+    let finishToolCalls = false;
+
+    while (true) {
+      if (this.emitting) {
+        const rawData = data.slice(this.flushed);
+        const endLoc = AGENT_TOOL_CALL_END_RE.exec(rawData);
+        const complete = Boolean(endLoc);
+        const jsonEnd = complete ? endLoc.index : rawData.length;
+        const endLen = complete ? endLoc[0].length : 0;
+        const jsonText = rawData.slice(0, jsonEnd);
+
+        if (this.tcFallback) {
+          if (!complete) return { contentDelta, toolCalls, finishToolCalls };
+          let region = jsonText.trim();
+          region = region.replace(/^```json/, '').replace(/^```/, '').replace(/```$/, '').trim();
+          const parsed = parseToolCallRegion(region);
+          if (parsed) {
+            const name = typeof parsed.name === 'string' ? parsed.name : '';
+            const args = parsed.arguments == null ? {} : parsed.arguments;
+            this.callIndex++;
+            toolCalls.push({
+              index: this.callIndex,
+              id: `call_${generateID().slice(0, 8)}_${this.callIndex}`,
+              type: 'function',
+              function: {
+                name,
+                arguments: typeof args === 'string' ? args : JSON.stringify(args),
+              },
+            });
+            finishToolCalls = true;
+          }
+          this.resetToolCallState();
+          this.emitting = false;
+          this.flushed += jsonEnd + endLen;
+          while (this.flushed < data.length && (data[this.flushed] === '\n' || data[this.flushed] === '\r')) {
+            this.flushed++;
+          }
+          continue;
+        }
+
+        // Phase 1: name header
+        if (!this.tcNameFound) {
+          const found = tryExtractName(jsonText);
+          if (found.name) {
+            this.tcName = found.name;
+            this.tcNameFound = true;
+            this.callIndex++;
+            this.tcId = `call_${generateID().slice(0, 8)}_${this.callIndex}`;
+            toolCalls.push({
+              index: this.callIndex,
+              id: this.tcId,
+              type: 'function',
+              function: { name: found.name, arguments: '' },
+            });
+          } else if (!complete) {
+            return { contentDelta, toolCalls, finishToolCalls };
+          }
+        }
+
+        // Phase 2: arguments value start
+        if (this.tcNameFound && !this.tcArgsFound && !this.tcArgsDone) {
+          const argsPos = findArgsStart(jsonText);
+          if (argsPos >= 0) {
+            this.tcArgsFound = true;
+            this.tcArgsPos = this.flushed + argsPos;
+            this.tcArgsStreamed = 0;
+            this.tcBraceDepth = 0;
+            this.tcInString = false;
+            this.tcEscapeNext = false;
+          } else if (!complete) {
+            return { contentDelta, toolCalls, finishToolCalls };
+          } else {
+            this.tcFallback = true;
+            continue;
+          }
+        }
+
+        // Phase 3: stream argument bytes
+        if (this.tcArgsFound && !this.tcArgsDone) {
+          const streamEnd = complete ? this.flushed + jsonEnd : data.length;
+          const argsText = data.slice(this.tcArgsPos, streamEnd);
+          let argsDelta = '';
+          let i = this.tcArgsStreamed;
+          while (i < argsText.length) {
+            const c = argsText[i];
+            if (this.tcEscapeNext) {
+              this.tcEscapeNext = false;
+              argsDelta += c;
+              i++;
+              continue;
+            }
+            if (c === '\\') {
+              this.tcEscapeNext = true;
+              argsDelta += c;
+              i++;
+              continue;
+            }
+            if (c === '"') {
+              this.tcInString = !this.tcInString;
+              argsDelta += c;
+              i++;
+              continue;
+            }
+            if (this.tcInString) {
+              argsDelta += c;
+              i++;
+              continue;
+            }
+            if (c === '{') {
+              this.tcBraceDepth++;
+            } else if (c === '}') {
+              this.tcBraceDepth--;
+              if (this.tcBraceDepth === 0) {
+                argsDelta += c;
+                i++;
+                this.tcArgsDone = true;
+                break;
+              }
+            }
+            argsDelta += c;
+            i++;
+          }
+          this.tcArgsStreamed = i;
+          if (argsDelta) {
+            toolCalls.push({
+              index: this.callIndex,
+              function: { arguments: argsDelta },
+            });
+          }
+        }
+
+        // Phase 4: finalize
+        if (complete) {
+          if (!this.tcNameFound) {
+            this.tcFallback = true;
+            continue;
+          }
+          this.resetToolCallState();
+          this.emitting = false;
+          this.flushed += jsonEnd + endLen;
+          while (this.flushed < data.length && (data[this.flushed] === '\n' || data[this.flushed] === '\r')) {
+            this.flushed++;
+          }
+          finishToolCalls = true;
+          continue;
+        }
+        return { contentDelta, toolCalls, finishToolCalls };
+      }
+
+      // Not emitting - look for start marker
+      const relIdx = data.indexOf(AGENT_TOOL_CALL_START, this.flushed);
+      if (relIdx < 0) {
+        const safe = data.length - this.flushed;
+        const tail = AGENT_TOOL_CALL_START.length - 1;
+        if (safe > tail) {
+          const emit = safe - tail;
+          contentDelta += data.slice(this.flushed, this.flushed + emit);
+          this.flushed += emit;
+        }
+        return { contentDelta, toolCalls, finishToolCalls };
+      }
+      if (relIdx > this.flushed) {
+        contentDelta += data.slice(this.flushed, relIdx);
+        this.flushed = relIdx;
+      }
+      this.flushed += AGENT_TOOL_CALL_START.length;
+      this.emitting = true;
+      this.resetToolCallState();
+      while (this.flushed < data.length && (data[this.flushed] === '\n' || data[this.flushed] === '\r')) {
+        this.flushed++;
+      }
+    }
+  }
+
+  // Remaining buffered text at stream end; "" if mid-tool-call (discarded).
+  flushFinal() {
+    if (this.emitting) return '';
+    const data = this.buf;
+    if (this.flushed >= data.length) return '';
+    const rem = data.slice(this.flushed);
+    this.flushed = data.length;
+    return rem;
+  }
+}
+
+// Extract the "name" field value from partial JSON (only before "arguments").
+function tryExtractName(text) {
+  let searchEnd = text.length;
+  const argsIdx = text.indexOf('"arguments"');
+  if (argsIdx >= 0) searchEnd = argsIdx;
+  const keyIdx = text.slice(0, searchEnd).indexOf('"name"');
+  if (keyIdx < 0) return { name: '', end: -1 };
+  let pos = keyIdx + '"name"'.length;
+  const isWs = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+  while (pos < text.length && isWs(text[pos])) pos++;
+  if (pos >= text.length || text[pos] !== ':') return { name: '', end: -1 };
+  pos++;
+  while (pos < text.length && isWs(text[pos])) pos++;
+  if (pos >= text.length || text[pos] !== '"') return { name: '', end: -1 };
+  pos++;
+  const nameStart = pos;
+  while (pos < text.length) {
+    if (text[pos] === '"' && (pos === 0 || text[pos - 1] !== '\\')) {
+      return { name: text.slice(nameStart, pos), end: pos + 1 };
+    }
+    pos++;
+  }
+  return { name: '', end: -1 };
+}
+
+// Start position of the "arguments" value if it is an object.
+function findArgsStart(text) {
+  const keyIdx = text.indexOf('"arguments"');
+  if (keyIdx < 0) return -1;
+  let pos = keyIdx + '"arguments"'.length;
+  const isWs = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r';
+  while (pos < text.length && isWs(text[pos])) pos++;
+  if (pos >= text.length || text[pos] !== ':') return -1;
+  pos++;
+  while (pos < text.length && isWs(text[pos])) pos++;
+  if (pos >= text.length) return -1;
+  if (text[pos] !== '{') return -1;
+  return pos;
+}
+
 module.exports = {
   ReasoningSplitter,
+  AgentToolStreamInterceptor,
   buildToolsSystemPrompt,
   buildCompactToolList,
   extractParamSignature,
   repairUnescapedQuotes,
   parseToolCalls,
+  parseAgentMarkerCalls,
+  extractAgentToolCalls,
+  stripAgentToolCallBlocks,
+  stripNakedToolJSON,
   stripFraming,
   stripReasoning,
   flushReasoningFree,

@@ -20,9 +20,11 @@ own bridge — so this folder can be read, run and tested on its own.
 | `model.js` | Model aliases, catalog, and the Z.AI request body |
 | `models.js` | Live model catalog from Z.AI `/api/models` (5-min cache, WAF-aware backoff, static fallback) and the `/admin/models` view |
 | `anthropic.js` | Anthropic Messages API translation: Claude↔GLM model names, block→OpenAI messages, tool framing |
-| `tools.js` | Tool-call parsing and reasoning-block stripping |
+| `tools.js` | Tool-call parsing, agent tool-call stream interceptor, and reasoning-block stripping |
+| `vision.js` | Image upload to Z.AI `/api/v1/files/` and message rewriting for chat, Anthropic and Responses requests |
+| `responses.js` | OpenAI Responses API (`POST /v1/responses`) translation and SSE event writer |
 | `zai.js` | Z.AI session, signature, SSE stream |
-| `server.js` | `node:http` OpenAI-compatible endpoint (`/v1/chat/completions`, `/v1/messages`, `/v1/models`, `/status`, `/admin/*`) |
+| `server.js` | `node:http` OpenAI-compatible endpoint (`/v1/chat/completions`, `/v1/messages`, `/v1/responses`, `/v1/models`, `/status`, `/admin/*`) |
 | `dashboard.js` | The HTML dashboard served at `/` |
 
 ## Run it
@@ -49,13 +51,18 @@ appends `[1m]`, `CLAUDE_DESKTOP_FORCE_GLM` pins one GLM model, and
 fetch is WAF-gated for non-browser clients, so a refused fetch serves the static
 fallback list and backs off for a minute instead of hammering upstream.
 
+Codex CLI talks to `POST /v1/responses` (stateless, `previous_response_id` is
+refused with a 400). Image inputs on all three endpoints are uploaded to Z.AI
+first and replaced with the returned file ids; the upload endpoint only accepts
+a logged-in `ZAI_TOKEN`, so guest sessions fail with an honest 401 error.
+
 ## Test it
 
 ```sh
 node --test
 ```
 
-96 tests, no network and no credentials: the server suite starts a local SSE +
+145 tests, no network and no credentials: the server suite starts a local SSE +
 catalog stub, and the captcha suite replays vectors pinned by the Go port
 (`../example-captcha/captcha.go`).
 

@@ -16,12 +16,24 @@ const {
 const {
   convertToolMessages,
   parseToolCalls,
+  stripAgentToolCallBlocks,
+  AgentToolStreamInterceptor,
   stripFraming,
   stripReasoning,
   stripReasoningTags,
   flushReasoningFree,
   stripToolContent,
 } = require('./tools');
+const { VisionProcessor } = require('./vision');
+const {
+  convertResponsesInput,
+  convertResponsesTools,
+  responsesUsage,
+  responsesOutputMessage,
+  responsesOutputFunctionCall,
+  buildResponsesOutput,
+  createResponsesSSE,
+} = require('./responses');
 const { renderDashboard } = require('./dashboard');
 const { ModelCatalog, adminModelsView } = require('./models');
 const {
@@ -175,6 +187,25 @@ function createServer(options = {}) {
       },
     });
 
+  // Vision uploads hit the same Z.AI base as the chat endpoint and ride the
+  // session token; a 401 re-initializes the session once and retries.
+  const vision =
+    options.vision ||
+    new VisionProcessor({
+      baseUrl: () =>
+        (options.zaiBaseUrl || process.env.ZAI_BASE_URL || 'https://chat.z.ai').replace(/\/+$/, ''),
+      getToken: () => zaiSession.token || cfg.zaiToken,
+      refreshToken: async () => {
+        zaiSession.initialized = false;
+        await zaiSession.initialize(cfg.zaiToken);
+        return zaiSession.token || cfg.zaiToken;
+      },
+      fetchImpl: options.visionFetch,
+      log: (msg) => {
+        if (cfg.logLevel === 'debug') console.log(msg);
+      },
+    });
+
   const authorized = (req) => {
     if (!cfg.authEnabled) return true;
     const header = req.headers.authorization || '';
@@ -194,7 +225,7 @@ function createServer(options = {}) {
 
   /* ---- chat handlers ---- */
 
-  async function handleChatWithTools(res, body, prompt, model, requestID, conv, features) {
+  async function handleChatWithTools(res, body, prompt, model, requestID, conv, features, visionFiles) {
     const convertedMsgs = convertToolMessages(body.messages, body.tools);
     const convertedPrompt = messagesToPrompt(convertedMsgs);
     const opts = {
@@ -206,6 +237,7 @@ function createServer(options = {}) {
       chatID: conv.chatID,
       messages: conv.messages,
       clientMessages: convertedMsgs,
+      ...(visionFiles ? { files: visionFiles } : {}),
     };
     if (body.deepThink) opts.effort = 'max';
 
@@ -609,7 +641,22 @@ function createServer(options = {}) {
       openAITools = [];
     }
 
-    const prompt = messagesToPrompt(openAIMsgs);
+    let prompt = messagesToPrompt(openAIMsgs);
+
+    // Vision: upload image_url parts (from converted image blocks), rewrite
+    // urls to Z.AI file ids, collect the "files" payload.
+    let visionFiles = null;
+    try {
+      const processed = await vision.process(openAIMsgs);
+      if (processed.files) {
+        openAIMsgs = processed.messages;
+        prompt = messagesToPrompt(openAIMsgs);
+        visionFiles = processed.files;
+      }
+    } catch (err) {
+      return writeAnthropicError(res, new Error('invalid_request_error: ' + err.message));
+    }
+
     const opts = {
       model: glmModel,
       webSearch: Boolean(body.webSearch ?? zaiSession.features.webSearch),
@@ -619,6 +666,7 @@ function createServer(options = {}) {
       chatID: conv.chatID,
       messages: conv.messages,
       clientMessages: openAIMsgs,
+      ...(visionFiles ? { files: visionFiles } : {}),
     };
     if (body.deepThink) opts.effort = 'max';
 
@@ -634,6 +682,10 @@ function createServer(options = {}) {
       const calls = dropEmptyRequiredToolCalls(parseToolCalls(stripReasoning(content), openAITools), openAITools);
       if (calls.length > 0) {
         return writeAnthropicTools(res, claudeModel, requestID, stripToolContent(content), calls, stream);
+      }
+      // No parsable calls: don't leak raw contract markers to the client.
+      if (content.includes('<<<TOOL_CALL>>>')) {
+        content = stripAgentToolCallBlocks(content);
       }
       return writeAnthropicText(res, claudeModel, requestID, stripFraming(content).trim(), stream);
     }
@@ -696,6 +748,235 @@ function createServer(options = {}) {
     }
   }
 
+  /* ---- OpenAI Responses API (/v1/responses) ---- */
+  // Codex CLI talks only to /v1/responses. Map input items onto the same Z.AI
+  // pipeline as /v1/chat/completions, then assemble message / function_call
+  // output items. Stateless: Codex resends the full history each request.
+
+  async function responsesRun(prompt, opts, tools, onDelta) {
+    let interceptor = null;
+    let onContent = onDelta;
+    if (tools.length > 0) {
+      interceptor = new AgentToolStreamInterceptor();
+      onContent = (delta) => {
+        const { contentDelta } = interceptor.feed(delta);
+        if (contentDelta && onDelta) onDelta(contentDelta);
+      };
+    }
+    let content = '';
+    try {
+      await sendToZAI(ctx, prompt, opts, {
+        onChunk: (c) => {
+          content += c;
+          if (onContent) onContent(c);
+        },
+        onUsage: () => {},
+        onReasoning: () => {},
+      });
+    } catch (err) {
+      return { error: err };
+    }
+    if (interceptor) {
+      const tail = interceptor.flushFinal();
+      if (tail && onDelta) onDelta(tail);
+    }
+    const clean = stripAgentToolCallBlocks(content);
+    const calls = tools.length > 0 ? parseToolCalls(content, tools) : [];
+    return {
+      message: clean,
+      textEmitted: clean.trim() !== '',
+      calls,
+    };
+  }
+
+  async function handleResponses(req, res, body) {
+    if (body.previous_response_id) {
+      return json(res, 400, {
+        error: 'previous_response_id is not supported - this bridge is stateless, resend the full input',
+      });
+    }
+
+    let msgs;
+    try {
+      msgs = convertResponsesInput(body.input);
+    } catch (err) {
+      return json(res, 400, { error: err.message });
+    }
+    if (typeof body.instructions === 'string' && body.instructions !== '') {
+      msgs = [{ role: 'system', content: body.instructions }, ...msgs];
+    }
+
+    const knownIds = await catalog.ids();
+    const model = resolveGLMModel(body.model, knownIds, { force: claude.forceGlm });
+    const tools = convertResponsesTools(body.tools);
+
+    const sessionID = req.headers['x-session-id'] || 'responses-default';
+    const conv = conversations.getOrCreate(sessionID, false);
+    const requestID = generateID();
+
+    // Vision: upload input_image parts, rewrite urls to Z.AI file ids.
+    let visionFiles = null;
+    try {
+      const processed = await vision.process(msgs);
+      if (processed.files) {
+        msgs = processed.messages;
+        visionFiles = processed.files;
+      }
+    } catch (err) {
+      return json(res, 400, { error: { message: err.message, type: 'invalid_request_error' } });
+    }
+
+    if (tools.length > 0) {
+      msgs = convertToolMessages(msgs, tools);
+    }
+    const prompt = messagesToPrompt(msgs);
+    const opts = {
+      model,
+      chatID: conv.chatID,
+      messages: conv.messages,
+      clientMessages: msgs,
+      ...(visionFiles ? { files: visionFiles } : {}),
+    };
+    const stream = body.stream === true;
+
+    if (!stream) {
+      const result = await responsesRun(prompt, opts, tools, null);
+      if (result.error) {
+        return json(res, 502, {
+          error: { message: result.error.message, type: 'bridge_error' },
+        });
+      }
+      const output = buildResponsesOutput(requestID, result);
+      return json(res, 200, {
+        id: 'resp_' + requestID,
+        object: 'response',
+        created_at: Math.floor(Date.now() / 1000),
+        status: 'completed',
+        model,
+        output,
+        parallel_tool_calls: true,
+        tool_choice: 'auto',
+        usage: responsesUsage(prompt, result.message),
+      });
+    }
+
+    const respID = 'resp_' + requestID;
+    const sse = createResponsesSSE(res);
+    const created = { id: respID, object: 'response', status: 'in_progress', model };
+    sse('response.created', { type: 'response.created', response: created });
+    sse('response.in_progress', { type: 'response.in_progress', response: created });
+
+    let outputIdx = 0;
+    let textStarted = false;
+    const startMessage = () => {
+      if (textStarted) return;
+      textStarted = true;
+      sse('response.output_item.added', {
+        type: 'response.output_item.added',
+        output_index: outputIdx,
+        item: {
+          id: 'msg_' + requestID,
+          type: 'message',
+          status: 'in_progress',
+          role: 'assistant',
+          content: [],
+        },
+      });
+      sse('response.content_part.added', {
+        type: 'response.content_part.added',
+        item_id: 'msg_' + requestID,
+        output_index: outputIdx,
+        content_index: 0,
+        part: { type: 'output_text', text: '', annotations: [] },
+      });
+    };
+
+    const result = await responsesRun(prompt, opts, tools, (delta) => {
+      startMessage();
+      sse('response.output_text.delta', {
+        type: 'response.output_text.delta',
+        item_id: 'msg_' + requestID,
+        output_index: outputIdx,
+        content_index: 0,
+        delta,
+      });
+    });
+    if (result.error) {
+      sse('response.failed', {
+        type: 'response.failed',
+        response: {
+          id: respID,
+          object: 'response',
+          status: 'failed',
+          model,
+          error: { code: 'bridge_error', message: result.error.message },
+        },
+      });
+      return res.end();
+    }
+
+    const output = [];
+    if (textStarted || result.textEmitted || result.calls.length === 0) {
+      sse('response.output_text.done', {
+        type: 'response.output_text.done',
+        item_id: 'msg_' + requestID,
+        output_index: outputIdx,
+        content_index: 0,
+        text: result.message,
+      });
+      const item = responsesOutputMessage(requestID, result.message);
+      sse('response.output_item.done', {
+        type: 'response.output_item.done',
+        output_index: outputIdx,
+        item,
+      });
+      output.push(item);
+      outputIdx++;
+    }
+
+    result.calls.forEach((c, i) => {
+      const item = responsesOutputFunctionCall(requestID, i, c);
+      sse('response.output_item.added', {
+        type: 'response.output_item.added',
+        output_index: outputIdx,
+        item: {
+          id: item.id,
+          type: 'function_call',
+          status: 'in_progress',
+          call_id: item.call_id,
+          name: item.name,
+          arguments: '',
+        },
+      });
+      sse('response.function_call_arguments.delta', {
+        type: 'response.function_call_arguments.delta',
+        item_id: item.id,
+        output_index: outputIdx,
+        delta: c.function.arguments,
+      });
+      sse('response.output_item.done', {
+        type: 'response.output_item.done',
+        output_index: outputIdx,
+        item,
+      });
+      output.push(item);
+      outputIdx++;
+    });
+
+    sse('response.completed', {
+      type: 'response.completed',
+      response: {
+        id: respID,
+        object: 'response',
+        status: 'completed',
+        model,
+        output,
+        usage: responsesUsage(prompt, result.message),
+      },
+    });
+    res.end();
+  }
+
   /* ---- one handler, one switch ---- */
 
   async function handle(req, res) {
@@ -719,12 +1000,14 @@ function createServer(options = {}) {
       'GET /models': true,
       'POST /v1/chat/completions': true,
       'POST /v1/messages': true,
+      'POST /v1/responses': true,
       'GET /admin/models': true,
       'POST /admin/session/clear': true,
       'POST /stop': true,
     };
     const needsAuth =
       authRoutes[method + ' ' + pathname] === true ||
+      pathname === '/v1/responses' ||
       pathname.startsWith('/admin/clients/');
 
     if (needsAuth && !authorized(req)) return deny(res);
@@ -825,6 +1108,14 @@ function createServer(options = {}) {
       return json(res, 200, { models: ids, currentModel: ids[0] || DEFAULT_MODEL });
     }
 
+    if (pathname === '/v1/responses' && method !== 'POST') {
+      return json(res, 405, { error: 'method not allowed - POST /v1/responses' });
+    }
+
+    if (method === 'POST' && pathname === '/v1/responses') {
+      return handleResponses(req, res, body);
+    }
+
     if (method === 'POST' && pathname === '/v1/messages') {
       return handleAnthropicMessages(req, res, body);
     }
@@ -843,11 +1134,25 @@ function createServer(options = {}) {
       const fresh = req.headers['x-fresh-session'] === 'true';
       const conv = conversations.getOrCreate(sessionID, fresh);
       const requestID = generateID();
+
+      // Vision: upload image_url parts, rewrite urls to Z.AI file ids, collect
+      // the "files" payload. Text-only requests never get a files key.
+      let visionFiles = null;
+      try {
+        const processed = await vision.process(body.messages);
+        if (processed.files) {
+          body.messages = processed.messages;
+          visionFiles = processed.files;
+        }
+      } catch (err) {
+        return json(res, 400, formatOpenAIError(err.message, 'invalid_request_error'));
+      }
+
       const prompt = messagesToPrompt(body.messages);
       const features = zaiSession.features;
 
       if (Array.isArray(body.tools) && body.tools.length > 0) {
-        return handleChatWithTools(res, body, prompt, model, requestID, conv, features);
+        return handleChatWithTools(res, body, prompt, model, requestID, conv, features, visionFiles);
       }
 
       const opts = {
@@ -859,6 +1164,7 @@ function createServer(options = {}) {
         chatID: conv.chatID,
         messages: conv.messages,
         clientMessages: body.messages,
+        ...(visionFiles ? { files: visionFiles } : {}),
       };
       if (body.deepThink) opts.effort = 'max';
 
