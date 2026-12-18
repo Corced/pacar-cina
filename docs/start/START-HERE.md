@@ -77,7 +77,7 @@ a state file silently lose each other's people.
 `npm run check` - nine suites plus the doctor's self-test, all exit 0. Five are
 behavioural and carry **470 assertions** (73 hub, 157 config, 9 multi-partner,
 155 chat, 76 people); the rest check structure and documentation. The chain
-also runs the standalone `example-js-captcha` module tests (64 tests, local
+also runs the standalone `example-js-captcha` module tests (96 tests, local
 stubs only).
 
 The ones worth knowing about:

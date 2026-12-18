@@ -11,14 +11,31 @@ const path = require('path');
 const { createServer } = require('./server');
 
 // ---- upstream stub -------------------------------------------------------
-// Streams whatever SSE frames a test queues, in z.ai's `data: {...}` shape.
+// Streams whatever SSE frames a test queues, in z.ai's `data: {...}` shape,
+// and answers the browser-shaped model catalog at GET /api/models.
+const LIVE_MODELS = {
+  data: [
+    { id: 'x-preview-l', name: 'GLM-5.3-Flash', info: { name: 'GLM-5.3-Flash', meta: { description: 'lightweight', capabilities: { reasoning_effort: true } } } },
+    { id: 'glm-5.3', name: 'GLM-5.3', info: { name: 'GLM-5.3', meta: { description: 'flagship', capabilities: { reasoning_effort: true } } } },
+    { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash', info: { meta: { description: 'fast' } } },
+    { id: 'glm-5.2', name: 'GLM-5.2', info: { meta: { description: 'previous' } } },
+    { id: 'glm-4.7', name: 'GLM-4.7', info: { meta: { description: 'classic' } } },
+    { id: 'glm-4.5', name: 'GLM-4.5', info: { meta: { description: 'below the cutoff' } } },
+  ],
+};
+
 function startUpstream() {
-  const state = { frames: [], lastBody: null, status: 200 };
+  const state = { frames: [], lastBody: null, status: 200, modelStatus: 200 };
   const server = http.createServer((req, res) => {
     let body = '';
     req.on('data', (c) => (body += c));
     req.on('end', () => {
-      state.lastBody = JSON.parse(body);
+      if (req.method === 'GET' && req.url.startsWith('/api/models')) {
+        res.writeHead(state.modelStatus, { 'Content-Type': 'application/json' });
+        if (state.modelStatus !== 200) return res.end('{"error":"nope"}');
+        return res.end(JSON.stringify(LIVE_MODELS));
+      }
+      state.lastBody = JSON.parse(body || '{}');
       if (state.status !== 200) {
         res.writeHead(state.status, { 'Content-Type': 'text/plain' });
         return res.end('upstream refused');
@@ -43,6 +60,7 @@ let API;
 async function startBridge(t, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'js-captcha-'));
   const bridge = createServer({
+    ...options,
     config: {
       dbPath: path.join(dir, 'tokens.sqlite'),
       authToken: 'test-key',
@@ -51,7 +69,8 @@ async function startBridge(t, options = {}) {
       ...(options.config || {}),
     },
     computeCaptcha: async () => 'stub-captcha-param',
-    ...options,
+    // No inter-call throttle in tests: the 1.5s default is for live Claude Desktop bursts.
+    anthropic: { minGapMs: 0, ...(options.anthropic || {}) },
   });
   await new Promise((r) => bridge.listen(0, '127.0.0.1', r));
   t.after(async () => {
@@ -89,19 +108,46 @@ test('/v1/models requires the bearer token', async (t) => {
   assert.equal(okRes.status, 200);
   const list = await okRes.json();
   assert.equal(list.object, 'list');
-  assert.deepEqual(list.data.map((m) => m.id), ['glm-5.3', 'glm-5.3-flash', 'glm-5.2']);
+  // The live catalog is cut at glm-4.7 (inclusive), so glm-4.5 is absent.
+  assert.deepEqual(list.data.map((m) => m.id), ['x-preview-l', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7']);
   assert.equal(list.data[0].owned_by, 'z-ai');
+  assert.equal(list.data[0].display_name, 'GLM-5.3-Flash');
+  assert.equal(list.data[1].description, 'flagship');
 });
 
 test('/models and /v1 advertise the catalog', async (t) => {
   API = await startBridge(t);
   const models = await (await fetch(`${API}/models`, { headers: auth() })).json();
-  assert.deepEqual(models.models, ['glm-5.3', 'glm-5.3-flash', 'glm-5.2']);
-  assert.equal(models.currentModel, 'glm-5.3-flash');
+  assert.deepEqual(models.models, ['x-preview-l', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7']);
+  assert.equal(models.currentModel, 'x-preview-l');
 
   const v1 = await (await fetch(`${API}/v1`)).json();
   assert.equal(v1.status, 'ready');
   assert.equal(v1.endpoints.chat, '/v1/chat/completions');
+});
+
+test('/admin/models reports the catalog with capability stats', async (t) => {
+  API = await startBridge(t);
+  const denied = await fetch(`${API}/admin/models`);
+  assert.equal(denied.status, 401);
+
+  const view = await (await fetch(`${API}/admin/models`, { headers: auth() })).json();
+  assert.equal(view.count, 5);
+  assert.equal(view.cutoff, 'glm-4.7');
+  assert.deepEqual(view.capabilities.reasoning_effort.models, ['x-preview-l', 'glm-5.3']);
+});
+
+test('a model catalog the WAF refuses falls back to the static list', async (t) => {
+  upstream.state.modelStatus = 403;
+  API = await startBridge(t);
+  t.after(() => {
+    upstream.state.modelStatus = 200;
+  });
+
+  const list = await (await fetch(`${API}/v1/models`, { headers: auth() })).json();
+  const ids = list.data.map((m) => m.id);
+  assert.ok(ids.includes('x-preview-l'), 'fallback list wins when the live fetch fails');
+  assert.equal(ids.length, 6);
 });
 
 test('CORS preflight answers 200 with the allow headers', async (t) => {
@@ -266,6 +312,186 @@ test('upstream failure surfaces as an OpenAI error, not a fake answer', async (t
   assert.equal(res.status, 500);
   const body = await res.json();
   assert.match(body.error.message, /Z\.AI error 500/);
+});
+
+// ---- Anthropic Messages API (/v1/messages) -------------------------------
+
+test('/v1/messages requires the bearer token', async (t) => {
+  API = await startBridge(t);
+  const res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: 'claude-opus-4-7', messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(res.status, 401);
+});
+
+test('/v1/messages non-streaming answers in Anthropic shape', async (t) => {
+  upstream.state.frames = [
+    { data: { delta_content: 'Hello' } },
+    { data: { delta_content: ' from GLM' } },
+    { data: { phase: 'done' } },
+  ];
+  API = await startBridge(t);
+
+  const res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      model: 'claude-opus-4-7',
+      max_tokens: 100,
+      system: 'be brief',
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(res.status, 200);
+  const body = await res.json();
+  assert.equal(body.type, 'message');
+  assert.equal(body.role, 'assistant');
+  assert.equal(body.model, 'claude-opus-4-7', 'the client sees its own model name');
+  assert.equal(body.stop_reason, 'end_turn');
+  assert.deepEqual(body.content, [{ type: 'text', text: 'Hello from GLM' }]);
+  // The upstream got the mapped GLM id, not the Claude id.
+  assert.equal(upstream.state.lastBody.model, 'glm-4.7');
+  assert.match(upstream.state.lastBody.signature_prompt, /be brief/);
+});
+
+test('/v1/messages streaming emits the Anthropic event sequence', async (t) => {
+  upstream.state.frames = [
+    { data: { delta_content: 'Hi' } },
+    { data: { delta_content: ' there' } },
+    { data: { phase: 'done' } },
+  ];
+  API = await startBridge(t);
+
+  const res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      model: 'claude-opus-4-6',
+      stream: true,
+      messages: [{ role: 'user', content: 'hi' }],
+    }),
+  });
+  assert.equal(res.status, 200);
+  assert.match(res.headers.get('content-type'), /text\/event-stream/);
+  const text = await res.text();
+  const events = [...text.matchAll(/^event: (.+)$/gm)].map((m) => m[1]);
+  assert.deepEqual(events, [
+    'message_start',
+    'content_block_start',
+    'ping',
+    'content_block_delta',
+    'content_block_delta',
+    'content_block_stop',
+    'message_delta',
+    'message_stop',
+  ]);
+  const streamed = [...text.matchAll(/"type":"text_delta","text":"([^"]*)"/g)].map((m) => m[1]).join('');
+  assert.equal(streamed, 'Hi there');
+  assert.match(text, /"stop_reason":"end_turn"/);
+  // mapped upstream model for claude-opus-4-6 is glm-5.2
+  assert.equal(upstream.state.lastBody.model, 'glm-5.2');
+});
+
+test('/v1/messages tool_use: streaming sends input_json_delta, not start-input', async (t) => {
+  const call = { name: 'Bash', arguments: { command: 'ls -la' } };
+  upstream.state.frames = [
+    { data: { delta_content: JSON.stringify(call) } },
+    { data: { phase: 'done' } },
+  ];
+  API = await startBridge(t);
+
+  const tools = [
+    {
+      name: 'Bash',
+      description: 'run a command',
+      input_schema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] },
+    },
+  ];
+  const res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      model: 'claude-opus-4-7',
+      stream: true,
+      tools,
+      messages: [{ role: 'user', content: 'list files' }],
+    }),
+  });
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  assert.match(text, /"type":"tool_use","id":"toolu_1","name":"Bash","input":\{\}/);
+  assert.match(text, /"type":"input_json_delta","partial_json":"\{\\"command\\":\\"ls -la\\"\}"/);
+  assert.match(text, /"stop_reason":"tool_use"/);
+  assert.doesNotMatch(text, /<<<TOOL_CALL>>>/);
+});
+
+test('/v1/messages non-streaming tool_use returns blocks and stop_reason tool_use', async (t) => {
+  upstream.state.frames = [
+    { data: { delta_content: 'running\n{"name":"Bash","arguments":{"command":"pwd"}}' } },
+    { data: { phase: 'done' } },
+  ];
+  API = await startBridge(t);
+
+  const res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      model: 'claude-opus-4-7',
+      tools: [{ name: 'Bash', input_schema: { type: 'object', properties: { command: { type: 'string' } }, required: ['command'] } }],
+      messages: [{ role: 'user', content: 'where am I' }],
+    }),
+  });
+  const body = await res.json();
+  assert.equal(body.stop_reason, 'tool_use');
+  const toolBlock = body.content.find((b) => b.type === 'tool_use');
+  assert.equal(toolBlock.name, 'Bash');
+  assert.deepEqual(toolBlock.input, { command: 'pwd' });
+});
+
+test('/v1/messages auxiliary prompts are answered without tools', async (t) => {
+  upstream.state.frames = [
+    { data: { delta_content: 'Here is a suggestion.' } },
+    { data: { phase: 'done' } },
+  ];
+  API = await startBridge(t);
+
+  const res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      model: 'claude-opus-4-7',
+      tools: [{ name: 'Bash', input_schema: { type: 'object', properties: {} } }],
+      messages: [{ role: 'user', content: '[SUGGESTION MODE: suggest next input]' }],
+    }),
+  });
+  const body = await res.json();
+  assert.equal(body.stop_reason, 'end_turn');
+  assert.equal(body.content[0].type, 'text');
+  // Tools were stripped, so no tool framing rode the prompt.
+  assert.doesNotMatch(upstream.state.lastBody.signature_prompt, /Available functions/);
+});
+
+test('/v1/messages maps an unknown Claude model to glm-4.7', async (t) => {
+  upstream.state.frames = [{ data: { delta_content: 'ok' } }, { data: { phase: 'done' } }];
+  API = await startBridge(t);
+  const res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ model: 'claude-unknown-9', messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-4.7');
+});
+
+test('CLAUDE_DESKTOP renames /v1/models to Anthropic ids', async (t) => {
+  API = await startBridge(t, { anthropic: { enabled: true } });
+  const list = await (await fetch(`${API}/v1/models`, { headers: auth() })).json();
+  assert.equal(list.data[0].owned_by, 'anthropic');
+  const ids = list.data.map((m) => m.id);
+  assert.ok(ids.includes('claude-opus-4-7'), 'glm-4.7 announced as claude-opus-4-7');
+  assert.ok(ids.includes('claude-opus-4-6'), 'glm-5.2 announced as claude-opus-4-6');
 });
 
 // ---- legacy + admin ------------------------------------------------------

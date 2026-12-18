@@ -11,7 +11,6 @@ const {
   ConversationStore,
   normalizeModel,
   sendToZAI,
-  KNOWN_MODELS,
   DEFAULT_MODEL,
 } = require('./zai');
 const {
@@ -24,6 +23,20 @@ const {
   stripToolContent,
 } = require('./tools');
 const { renderDashboard } = require('./dashboard');
+const { ModelCatalog, adminModelsView } = require('./models');
+const {
+  resolveGLMModel,
+  getClaudeName,
+  anthropicConfig,
+  isAuxiliaryClaudeCodeRequest,
+  sanitizeAnthropicMessages,
+  anthropicToOpenAIMessages,
+  anthropicToolsToOpenAI,
+  limitAnthropicTools,
+  convertAnthropicToolMessages,
+  dropEmptyRequiredToolCalls,
+  toolCallsToAnthropicBlocks,
+} = require('./anthropic');
 
 const BODY_LIMIT = 50 * 1024 * 1024;
 
@@ -151,6 +164,16 @@ function createServer(options = {}) {
     conversations,
     computeCaptcha: options.computeCaptcha,
   };
+  const catalog =
+    options.catalog ||
+    new ModelCatalog({
+      baseUrl: options.zaiBaseUrl,
+      getToken: () => zaiSession.token || cfg.zaiToken,
+      fetchImpl: options.fetch,
+      log: (msg) => {
+        if (cfg.logLevel === 'debug') console.log(msg);
+      },
+    });
 
   const authorized = (req) => {
     if (!cfg.authEnabled) return true;
@@ -385,6 +408,294 @@ function createServer(options = {}) {
     json(res, 200, newCompletion(content, prompt, model, requestID, zaiUsage));
   }
 
+  /* ---- Anthropic Messages API (/v1/messages) ---- */
+  // Claude Desktop / Claude Code speak Anthropic's block format; Z.AI speaks
+  // OpenAI strings. anthropic.js holds the translation, this holds the wire.
+
+  const claude = { ...anthropicConfig(), ...(options.anthropic || {}) };
+  let lastZaiCall = 0;
+  const waitZaiGap = async () => {
+    const wait = claude.minGapMs - (Date.now() - lastZaiCall);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    lastZaiCall = Date.now();
+  };
+  const isWafError = (err) => /WAF|405/.test(String((err && err.message) || err));
+
+  async function anthropicSendToZAI(prompt, opts, onChunk) {
+    let lastErr;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if (attempt > 0) {
+        await new Promise((r) => setTimeout(r, attempt * 2000));
+        if (cfg.logLevel === 'debug') console.log(`[Anthropic] WAF retry ${attempt}/2`);
+      }
+      await waitZaiGap();
+      let text = '';
+      try {
+        await sendToZAI(ctx, prompt, opts, {
+          onChunk: (c) => {
+            text += c;
+            if (onChunk) onChunk(c);
+          },
+          onUsage: () => {},
+          onReasoning: () => {},
+        });
+        return text;
+      } catch (err) {
+        lastErr = err;
+        if (!isWafError(err)) throw err;
+      }
+    }
+    throw lastErr;
+  }
+
+  function writeAnthropicError(res, err) {
+    const message = String((err && err.message) || err);
+    const status = message.includes('401') ? 401 : isWafError(err) ? 529 : 500;
+    if (status === 529) res.setHeader('Retry-After', '15');
+    json(res, status, { type: 'error', error: { type: 'api_error', message } });
+  }
+
+  function anthropicSSE(res) {
+    res.writeHead(200, {
+      'Content-Type': 'text/event-stream',
+      'Cache-Control': 'no-cache',
+      Connection: 'keep-alive',
+    });
+    return (event, data) => res.write(`event: ${event}\ndata: ${data}\n\n`);
+  }
+
+  function messageStart(write, msgID, model) {
+    write(
+      'message_start',
+      JSON.stringify({
+        type: 'message_start',
+        message: { id: msgID, type: 'message', role: 'assistant', model, content: [] },
+      })
+    );
+  }
+
+  // Anthropic's stop sequence: one message_delta, then message_stop.
+  function messageEnd(write, stopReason) {
+    write(
+      'message_delta',
+      JSON.stringify({ type: 'message_delta', delta: { stop_reason: stopReason, stop_sequence: null } })
+    );
+    write('message_stop', '{"type":"message_stop"}');
+  }
+
+  // UTF-16 safe split: never cut a surrogate pair in half.
+  function textChunks(text, size = 2000) {
+    const out = [];
+    let i = 0;
+    while (i < text.length) {
+      let end = Math.min(i + size, text.length);
+      const code = text.charCodeAt(end - 1);
+      if (end < text.length && code >= 0xd800 && code <= 0xdbff) end++;
+      out.push(text.slice(i, end));
+      i = end;
+    }
+    return out;
+  }
+
+  function writeAnthropicText(res, claudeModel, requestID, text, stream) {
+    const msgID = `msg_${requestID}`;
+    if (!stream) {
+      return json(res, 200, {
+        id: msgID,
+        type: 'message',
+        role: 'assistant',
+        model: claudeModel,
+        content: [{ type: 'text', text }],
+        stop_reason: 'end_turn',
+      });
+    }
+    const write = anthropicSSE(res);
+    messageStart(write, msgID, claudeModel);
+    write('content_block_start', '{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}');
+    for (const chunk of textChunks(text)) {
+      write(
+        'content_block_delta',
+        JSON.stringify({
+          type: 'content_block_delta',
+          index: 0,
+          delta: { type: 'text_delta', text: chunk },
+        })
+      );
+    }
+    write('content_block_stop', '{"type":"content_block_stop","index":0}');
+    messageEnd(write, 'end_turn');
+    res.end();
+  }
+
+  function writeAnthropicTools(res, claudeModel, requestID, text, calls, stream) {
+    const msgID = `msg_${requestID}`;
+    const blocks = toolCallsToAnthropicBlocks(calls, text);
+
+    if (!stream) {
+      return json(res, 200, {
+        id: msgID,
+        type: 'message',
+        role: 'assistant',
+        model: claudeModel,
+        content: blocks,
+        stop_reason: 'tool_use',
+      });
+    }
+
+    const write = anthropicSSE(res);
+    messageStart(write, msgID, claudeModel);
+    let index = 0;
+    const t = String(text || '').trim();
+    if (t) {
+      write(
+        'content_block_start',
+        JSON.stringify({ type: 'content_block_start', index, content_block: { type: 'text', text: '' } })
+      );
+      write(
+        'content_block_delta',
+        JSON.stringify({ type: 'content_block_delta', index, delta: { type: 'text_delta', text: t } })
+      );
+      write('content_block_stop', JSON.stringify({ type: 'content_block_stop', index }));
+      index++;
+    }
+    calls.forEach((c, i) => {
+      // Tool input MUST arrive as input_json_delta: clients ignore an `input`
+      // in content_block_start and the tool then runs with empty arguments.
+      const id = /^toolu_/.test(c.id || '') ? c.id : `toolu_${i + 1}`;
+      write(
+        'content_block_start',
+        JSON.stringify({
+          type: 'content_block_start',
+          index,
+          content_block: { type: 'tool_use', id, name: c.function.name, input: {} },
+        })
+      );
+      const partial = String(c.function.arguments || '').trim() || '{}';
+      write(
+        'content_block_delta',
+        JSON.stringify({
+          type: 'content_block_delta',
+          index,
+          delta: { type: 'input_json_delta', partial_json: partial },
+        })
+      );
+      write('content_block_stop', JSON.stringify({ type: 'content_block_stop', index }));
+      index++;
+    });
+    messageEnd(write, 'tool_use');
+    res.end();
+  }
+
+  async function handleAnthropicMessages(req, res, body) {
+    if (!Array.isArray(body.messages) || body.messages.length === 0) {
+      return json(res, 400, { error: 'messages is required' });
+    }
+
+    const knownIds = await catalog.ids();
+    const glmModel = resolveGLMModel(body.model, knownIds, { force: claude.forceGlm });
+    const claudeModel = body.model;
+
+    const sessionID = req.headers['x-session-id'] || 'default';
+    const conv = conversations.getOrCreate(sessionID, req.headers['x-fresh-session'] === 'true');
+    const requestID = generateID();
+    const stream = body.stream === true;
+
+    let openAIMsgs = sanitizeAnthropicMessages(anthropicToOpenAIMessages(body.messages, body.system));
+    let openAITools = anthropicToolsToOpenAI(limitAnthropicTools(Array.isArray(body.tools) ? body.tools : []));
+
+    // CLI auxiliary prompts must be answered without tools, or the CLI rejects
+    // the reply and the error lands in the main conversation.
+    if (isAuxiliaryClaudeCodeRequest(body.messages) && openAITools.length > 0) {
+      openAITools = [];
+    }
+
+    const prompt = messagesToPrompt(openAIMsgs);
+    const opts = {
+      model: glmModel,
+      webSearch: Boolean(body.webSearch ?? zaiSession.features.webSearch),
+      thinking: Boolean(body.deepThink ?? zaiSession.features.thinking),
+      imageGen: zaiSession.features.imageGen,
+      previewMode: zaiSession.features.previewMode,
+      chatID: conv.chatID,
+      messages: conv.messages,
+      clientMessages: openAIMsgs,
+    };
+    if (body.deepThink) opts.effort = 'max';
+
+    if (openAITools.length > 0) {
+      const converted = convertAnthropicToolMessages(openAIMsgs, openAITools);
+      const toolOpts = { ...opts, clientMessages: converted };
+      let content;
+      try {
+        content = await anthropicSendToZAI(messagesToPrompt(converted), toolOpts, null);
+      } catch (err) {
+        return writeAnthropicError(res, err);
+      }
+      const calls = dropEmptyRequiredToolCalls(parseToolCalls(stripReasoning(content), openAITools), openAITools);
+      if (calls.length > 0) {
+        return writeAnthropicTools(res, claudeModel, requestID, stripToolContent(content), calls, stream);
+      }
+      return writeAnthropicText(res, claudeModel, requestID, stripFraming(content).trim(), stream);
+    }
+
+    if (stream) {
+      const write = anthropicSSE(res);
+      const msgID = `msg_${requestID}`;
+      messageStart(write, msgID, claudeModel);
+      write(
+        'content_block_start',
+        '{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}'
+      );
+      write('ping', '{"type":"ping"}');
+
+      let full = '';
+      let stopReason = 'end_turn';
+      try {
+        const finalText = await anthropicSendToZAI(prompt, opts, (chunk) => {
+          full += chunk;
+          write(
+            'content_block_delta',
+            JSON.stringify({
+              type: 'content_block_delta',
+              index: 0,
+              delta: { type: 'text_delta', text: chunk },
+            })
+          );
+        });
+        if (!full) full = finalText;
+      } catch (err) {
+        stopReason = 'error';
+        if (cfg.logLevel === 'debug') console.log('[Anthropic Stream] Error:', err.message);
+      }
+
+      write('content_block_stop', '{"type":"content_block_stop","index":0}');
+      messageEnd(write, stopReason);
+      res.end();
+
+      if (zaiSession.features.persistHistory && stopReason === 'end_turn' && full) {
+        conv.messages.push(
+          { role: 'user', content: prompt },
+          { role: 'assistant', content: full }
+        );
+      }
+      return;
+    }
+
+    let text;
+    try {
+      text = await anthropicSendToZAI(prompt, opts, null);
+    } catch (err) {
+      return writeAnthropicError(res, err);
+    }
+    writeAnthropicText(res, claudeModel, requestID, text, false);
+    if (zaiSession.features.persistHistory) {
+      conv.messages.push(
+        { role: 'user', content: prompt },
+        { role: 'assistant', content: text }
+      );
+    }
+  }
+
   /* ---- one handler, one switch ---- */
 
   async function handle(req, res) {
@@ -407,6 +718,8 @@ function createServer(options = {}) {
       'GET /v1/models': true,
       'GET /models': true,
       'POST /v1/chat/completions': true,
+      'POST /v1/messages': true,
+      'GET /admin/models': true,
       'POST /admin/session/clear': true,
       'POST /stop': true,
     };
@@ -483,18 +796,37 @@ function createServer(options = {}) {
 
     if (method === 'GET' && pathname === '/v1/models') {
       const now = Math.floor(Date.now() / 1000);
-      const data = KNOWN_MODELS.map((m) => ({
-        id: m,
-        object: 'model',
-        created: now,
-        owned_by: 'z-ai',
-        display_name: m,
-      }));
+      const models = await catalog.list();
+      // CLAUDE_DESKTOP announces the catalog under Anthropic names, so a
+      // Claude client can pick a model it recognises (same list, renamed).
+      const data = models.map((m) =>
+        claude.enabled
+          ? {
+              id: getClaudeName(m.id, claude.prefer1m),
+              object: 'model',
+              created: now,
+              owned_by: 'anthropic',
+              display_name: getClaudeName(m.id, claude.prefer1m),
+            }
+          : {
+              id: m.id,
+              object: 'model',
+              created: now,
+              owned_by: 'z-ai',
+              display_name: m.name || m.id,
+              description: m.description || '',
+            }
+      );
       return json(res, 200, { object: 'list', data });
     }
 
     if (method === 'GET' && pathname === '/models') {
-      return json(res, 200, { models: KNOWN_MODELS, currentModel: DEFAULT_MODEL });
+      const ids = await catalog.ids();
+      return json(res, 200, { models: ids, currentModel: ids[0] || DEFAULT_MODEL });
+    }
+
+    if (method === 'POST' && pathname === '/v1/messages') {
+      return handleAnthropicMessages(req, res, body);
     }
 
     if (method === 'POST' && pathname === '/v1/chat/completions') {
@@ -602,6 +934,10 @@ function createServer(options = {}) {
       });
     }
 
+    if (method === 'GET' && pathname === '/admin/models') {
+      return json(res, 200, adminModelsView(await catalog.list()));
+    }
+
     if (method === 'GET' && pathname === '/admin/clients') {
       return json(res, 200, {
         clients: zaiSession.initialized ? [{ id: 'session', status: 'idle' }] : [],
@@ -640,6 +976,7 @@ function createServer(options = {}) {
     });
   });
   server.context = ctx;
+  ctx.catalog = catalog;
   return server;
 }
 
