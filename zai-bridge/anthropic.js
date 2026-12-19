@@ -71,7 +71,9 @@ function sanitizeAnthropicMessages(msgs) {
   return out;
 }
 
-// Anthropic ID -> GLM, per the reference's DESKTOP-GLM-TEST table.
+// Official Claude ids -> GLM, per the reference's DESKTOP-GLM-TEST table.
+// Only exact official ids map: a suffixed id like claude-opus-4-7-think has to
+// fall through to the plain GLM path so parseModelId can peel the suffix off.
 const CLAUDE_TO_GLM = {
   'claude-opus-4-7': 'glm-4.7',
   'claude-opus-4-8': 'GLM-5.1',
@@ -100,11 +102,23 @@ function getClaudeName(glmModel, prefer1m = false) {
   return name;
 }
 
-// The CLI may send GLM ids directly (`/model GLM-5v-Turbo`).
+// The CLI may send GLM ids directly (`/model GLM-5v-Turbo`), with or without
+// the hub's <source>/ prefix and feature words (`z.ai/glm-5.3-think-max`, or
+// `claude-opus-4-7-think`). An id carrying either is handed through so the
+// suffix parser can peel the words; an official Claude id keeps its words and
+// maps its base to GLM. Everything else keeps the old mapping-to-glm-4.7 rule.
 function resolveGLMModel(model, knownIds, opts = {}) {
   if (opts.force) return opts.force;
   const clean = String(model || '').replace(/\[1m\]$/, '');
   if (knownIds.some((id) => id.toLowerCase() === clean.toLowerCase())) return clean;
+  const lower = clean.toLowerCase();
+  const bare = lower.replace(/^z\.ai\//, '');
+  const peeled = bare.replace(/(-(think|search|deepresearch|low|high|max))+$/, '');
+  if (bare !== lower || peeled !== bare) {
+    if (!/^[a-z0-9][a-z0-9._-]*$/.test(peeled)) return clean;
+    const mapped = CLAUDE_TO_GLM[peeled];
+    return mapped ? mapped + clean.slice(clean.length - (bare.length - peeled.length)) : clean;
+  }
   return convertClaudeModelToGLM(model, knownIds) || 'glm-4.7';
 }
 

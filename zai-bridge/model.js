@@ -29,10 +29,58 @@ const ALWAYS_THINK_MODELS = {
   'glm-5.3': true,
 };
 
+// Request ids may carry the hub's z.ai/ prefix and stack feature/effort words
+// from the right: z.ai/glm-5.3-flash-think-search, glm-5.3-think-max,
+// glm-5.3-max-think. Effort words only peel off when the remainder is a model
+// this file knows, so an unknown upstream name like glm-9-max stays literal.
+// `cn/` is not stripped on purpose: this bridge only speaks chat.z.ai, and a
+// cn/ id must fail upstream rather than quietly route to the wrong site.
+const PREFIX = 'z.ai/';
+const SUFFIX_WORDS = {
+  think: 'thinking',
+  search: 'webSearch',
+  deepresearch: 'deepResearch',
+};
+const EFFORTS = ['low', 'high', 'max'];
+
+// Grammar only: returns the base id with source prefix and trailing words
+// removed, plus which words were there. Case of the base is preserved.
+function parseModelId(raw) {
+  const original = String(raw || '').trim();
+  let base = original;
+  let lower = original.toLowerCase();
+  const id = { base: '', thinking: false, webSearch: false, deepResearch: false, effort: '' };
+  if (lower.startsWith(PREFIX)) {
+    base = base.slice(PREFIX.length);
+    lower = lower.slice(PREFIX.length);
+  }
+  let effort = '';
+  for (;;) {
+    const m = /-(think|search|deepresearch|low|high|max)$/.exec(lower);
+    if (!m) break;
+    const tok = m[1];
+    if (tok in SUFFIX_WORDS) {
+      id[SUFFIX_WORDS[tok]] = true;
+    } else {
+      if (effort) break;
+      effort = tok;
+    }
+    base = base.slice(0, -m[0].length);
+    lower = lower.slice(0, -m[0].length);
+  }
+  const known = Object.hasOwn(MODEL_ALIASES, lower) || KNOWN_MODELS.includes(lower);
+  if (effort && !known) base += '-' + effort;
+  else id.effort = EFFORTS.includes(effort) ? effort : '';
+  id.base = base;
+  return id;
+}
+
+// String API kept for callers that only want a wire model id: lowercased,
+// aliases applied, guest sessions remapped to the one model they may use.
 function normalizeModel(m, hasZaiToken = true) {
-  const model = (m || '').toLowerCase().trim();
-  if (!model) return DEFAULT_MODEL;
-  const resolved = MODEL_ALIASES[model] || model;
+  const key = parseModelId(m).base.toLowerCase();
+  if (!key) return DEFAULT_MODEL;
+  const resolved = MODEL_ALIASES[key] || key;
   if (!hasZaiToken && resolved !== GUEST_MODEL && (KNOWN_MODELS.includes(resolved) || resolved === 'x-preview-l')) {
     return GUEST_MODEL;
   }
@@ -49,7 +97,7 @@ function newZAIRequestBody(opts, captchaParam, messages, prompt) {
     enable_thinking: opts.thinking || false,
   };
 
-  if (ALWAYS_THINK_MODELS[opts.model]) {
+  if (ALWAYS_THINK_MODELS[opts.model] || opts.effort) {
     features.enable_thinking = true;
     if (opts.effort) {
       features.reasoning_effort = opts.effort;
@@ -69,6 +117,7 @@ function newZAIRequestBody(opts, captchaParam, messages, prompt) {
     stream: true,
     captcha_verify_param: captchaParam,
     features,
+    ...(opts.deepResearch ? { deep_research: true } : {}),
     ...(Array.isArray(opts.files) && opts.files.length ? { files: opts.files } : {}),
   };
 }
@@ -79,6 +128,7 @@ module.exports = {
   GUEST_MODEL,
   MODEL_ALIASES,
   ALWAYS_THINK_MODELS,
+  parseModelId,
   normalizeModel,
   newZAIRequestBody,
 };

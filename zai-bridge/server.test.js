@@ -285,6 +285,107 @@ test('streaming completion emits content chunks then [DONE]', async (t) => {
   assert.equal(finish.length, 1);
 });
 
+test('chat model ids: z.ai/ prefix and stacked -think/-search/-deepresearch/-max words', async (t) => {
+  upstream.state.frames = [{ data: { delta_content: 'ok' } }, { data: { phase: 'done' } }];
+  API = await startBridge(t);
+  const post = (payload) => fetch(`${API}/v1/chat/completions`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }], ...payload }),
+  });
+
+  // Prefix + one word: the wire model is the plain base, thinking flag on.
+  let res = await post({ model: 'z.ai/glm-5.3-flash-think' });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
+  assert.equal(upstream.state.lastBody.features.enable_thinking, true);
+  assert.equal(upstream.state.lastBody.features.web_search, false);
+  assert.equal('deep_research' in upstream.state.lastBody, false);
+
+  // Three words stacked in any order.
+  res = await post({ model: 'glm-5.3-flash-deepresearch-search-think' });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
+  assert.equal(upstream.state.lastBody.features.enable_thinking, true);
+  assert.equal(upstream.state.lastBody.features.web_search, true);
+  assert.equal(upstream.state.lastBody.features.auto_web_search, true);
+  assert.equal(upstream.state.lastBody.deep_research, true);
+
+  // Effort word: base is glm-5.3, reasoning_effort=max, thinking forced on.
+  res = await post({ model: 'z.ai/glm-5.3-think-max' });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3');
+  assert.equal(upstream.state.lastBody.features.enable_thinking, true);
+  assert.equal(upstream.state.lastBody.features.reasoning_effort, 'max');
+
+  // Effort after the feature word, on the other known model too.
+  res = await post({ model: 'glm-5.3-flash-max-search' });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
+  assert.equal(upstream.state.lastBody.features.reasoning_effort, 'max');
+  assert.equal(upstream.state.lastBody.features.enable_thinking, true);
+  assert.equal(upstream.state.lastBody.features.web_search, true);
+
+  // Unknown names keep their trailing word: glm-9-max is a literal model id.
+  res = await post({ model: 'glm-9-max' });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-9-max');
+  assert.equal(upstream.state.lastBody.features.reasoning_effort, undefined);
+});
+
+test('chat model ids: tool path and the suffix feature turn on together', async (t) => {
+  upstream.state.frames = [{ data: { delta_content: 'ok' } }, { data: { phase: 'done' } }];
+  API = await startBridge(t);
+  const res = await fetch(`${API}/v1/chat/completions`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({
+      model: 'z.ai/glm-5.3-flash-search-deepresearch',
+      messages: [{ role: 'user', content: 'hi' }],
+      tools: [{ type: 'function', function: { name: 'ping', parameters: { type: 'object', properties: {} } } }],
+    }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
+  assert.equal(upstream.state.lastBody.features.web_search, true);
+  assert.equal(upstream.state.lastBody.deep_research, true);
+});
+
+test('/v1/messages and /v1/responses accept the same prefixed/suffixed ids', async (t) => {
+  upstream.state.frames = [{ data: { delta_content: 'ok' } }, { data: { phase: 'done' } }];
+  API = await startBridge(t);
+
+  let res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ model: 'z.ai/glm-5.3-flash-think-search', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
+  assert.equal(upstream.state.lastBody.features.enable_thinking, true);
+  assert.equal(upstream.state.lastBody.features.web_search, true);
+
+  res = await fetch(`${API}/v1/messages`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ model: 'claude-opus-4-7-think-max', max_tokens: 16, messages: [{ role: 'user', content: 'hi' }] }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-4.7');
+  assert.equal(upstream.state.lastBody.features.reasoning_effort, 'max');
+
+  res = await fetch(`${API}/v1/responses`, {
+    method: 'POST',
+    headers: auth(),
+    body: JSON.stringify({ model: 'z.ai/glm-5.3-flash-deepresearch-max', input: 'hi' }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
+  assert.equal(upstream.state.lastBody.deep_research, true);
+  assert.equal(upstream.state.lastBody.features.reasoning_effort, 'max');
+  assert.equal(upstream.state.lastBody.features.enable_thinking, true);
+});
+
 test('reasoning blocks are stripped from non-streaming content', async (t) => {
   upstream.state.frames = [
     { data: { delta_content: '<details type="reasoning" done="false">\n> thinking\n</details>\nThe answer.' } },

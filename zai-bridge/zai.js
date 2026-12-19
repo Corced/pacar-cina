@@ -10,6 +10,7 @@ const {
   DEFAULT_MODEL,
   MODEL_ALIASES,
   ALWAYS_THINK_MODELS,
+  parseModelId,
   normalizeModel,
   newZAIRequestBody,
 } = require('./model');
@@ -448,6 +449,7 @@ function doZAIRequest(server, prompt, opts, callbacks) {
 module.exports = {
   ZaiSession,
   ConversationStore,
+  parseModelId,
   normalizeModel,
   newZAIRequestBody,
   sendToZAI,

@@ -66,6 +66,13 @@ test('Claude <-> GLM model names map both ways', () => {
   assert.equal(resolveGLMModel('GLM-5v-Turbo', KNOWN), 'GLM-5v-Turbo');
   assert.equal(resolveGLMModel('claude-opus-4-7', KNOWN), 'glm-4.7');
   assert.equal(resolveGLMModel('claude-opus-4-7', KNOWN, { force: 'glm-5.3' }), 'glm-5.3');
+
+  // Prefixed / suffixed ids keep their words for the suffix parser; an official
+  // Claude id maps its base but keeps its words.
+  assert.equal(resolveGLMModel('z.ai/glm-5.3-think', KNOWN), 'z.ai/glm-5.3-think');
+  assert.equal(resolveGLMModel('glm-5.3-max-think', KNOWN), 'glm-5.3-max-think');
+  assert.equal(resolveGLMModel('claude-opus-4-7-think', KNOWN), 'glm-4.7-think');
+  assert.equal(resolveGLMModel('claude-opus-4-7-search-max', KNOWN), 'glm-4.7-search-max');
 });
 
 test('isAuxiliaryClaudeCodeRequest checks only the last user message', () => {

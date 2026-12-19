@@ -4,6 +4,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {
   normalizeModel,
+  parseModelId,
   newZAIRequestBody,
   KNOWN_MODELS,
   DEFAULT_MODEL,
@@ -43,6 +44,55 @@ test('guest mode (no ZAI token) remaps paid models to glm-5.3-flash', () => {
   assert.equal(normalizeModel('weird', false), 'weird');
   // Empty still means the default guest model.
   assert.equal(normalizeModel('', false), DEFAULT_MODEL);
+});
+
+test('parseModelId - prefix, feature words and effort words stack from the right', () => {
+  const p = (s) => parseModelId(s);
+
+  assert.deepEqual(p('z.ai/glm-5.3-flash-think'), {
+    base: 'glm-5.3-flash', thinking: true, webSearch: false, deepResearch: false, effort: '',
+  });
+  assert.deepEqual(p('z.ai/glm-5.3-flash-think-search-deepresearch'), {
+    base: 'glm-5.3-flash', thinking: true, webSearch: true, deepResearch: true, effort: '',
+  });
+  // Order does not matter for feature words.
+  assert.equal(p('glm-5.3-deepresearch-search-think').base, 'glm-5.3');
+  assert.equal(p('glm-5.3-deepresearch-search-think').webSearch, true);
+  assert.equal(p('GLM-5.3-THINK').base, 'GLM-5.3');
+  assert.equal(p('GLM-5.3-THINK').thinking, true);
+
+  // Effort words are read off when the remainder is a model this bridge knows.
+  assert.deepEqual(p('z.ai/glm-5.3-think-max'), {
+    base: 'glm-5.3', thinking: true, webSearch: false, deepResearch: false, effort: 'max',
+  });
+  assert.equal(p('glm-5.3-flash-max-think').effort, 'max');
+  assert.equal(p('glm-5.3-flash-search-low').effort, 'low');
+  assert.equal(p('glm-5.3-max').effort, 'max');
+
+  // ...and stay in the base when the remainder is not a known model, so an
+  // upstream name like glm-5.3-max-air is never invented or rewritten.
+  assert.deepEqual(p('z.ai/glm-5.3-max-air'), {
+    base: 'glm-5.3-max-air', thinking: false, webSearch: false, deepResearch: false, effort: '',
+  });
+  assert.equal(p('glm-9-max').base, 'glm-9-max');
+  assert.equal(p('glm-9-max').effort, '');
+
+  // No model left: the parser returns an empty base, and normalizeModel's
+  // empty-input rule picks the default (covered in the string API test).
+  assert.equal(p('z.ai/glm-5.3-').base, 'glm-5.3-');
+  assert.equal(p('think').base, 'think');
+  assert.equal(p('').base, '');
+
+  // cn/ is not a prefix this bridge speaks; it must not silently route there.
+  assert.equal(p('cn/glm-5.3').base, 'cn/glm-5.3');
+});
+
+test('normalizeModel strips words before aliasing and guest remap', () => {
+  assert.equal(normalizeModel('z.ai/glm-5.3-flash-think-search'), 'glm-5.3-flash');
+  assert.equal(normalizeModel('glm-5.3-think-max'), 'glm-5.3');
+  assert.equal(normalizeModel('glm-4.7-think'), 'x-preview-l');
+  assert.equal(normalizeModel('glm-5.4-search', false), 'glm-5.3-flash');
+  assert.equal(normalizeModel('z.ai/glm-5.3-max-think', false), 'glm-5.3-flash');
 });
 
 test('KNOWN_MODELS list', () => {
@@ -115,6 +165,30 @@ test('newZAIRequestBody - features and prompt pass through', () => {
   assert.equal(body.features.preview_mode, true);
   assert.equal(body.features.enable_thinking, true);
   assert.deepEqual(body.features.flags, []);
+});
+
+test('newZAIRequestBody - deep_research rides only when asked, effort turns thinking on', () => {
+  const plain = newZAIRequestBody({ model: 'glm-5.2', chatID: 'c', thinking: false }, 'cap', [], 'p');
+  assert.equal('deep_research' in plain, false);
+
+  const deep = newZAIRequestBody(
+    { model: 'glm-5.2', chatID: 'c', thinking: false, deepResearch: true },
+    'cap',
+    [],
+    'p'
+  );
+  assert.equal(deep.deep_research, true);
+
+  // Effort on a model that is not always-think: thinking must be forced on
+  // or the upstream ignores reasoning_effort.
+  const effort = newZAIRequestBody(
+    { model: 'glm-5.3-flash', chatID: 'c', thinking: false, effort: 'max' },
+    'cap',
+    [],
+    'p'
+  );
+  assert.equal(effort.features.enable_thinking, true);
+  assert.equal(effort.features.reasoning_effort, 'max');
 });
 
 test('newZAIRequestBody - files rides the body only when non-empty', () => {

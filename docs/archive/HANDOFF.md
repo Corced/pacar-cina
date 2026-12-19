@@ -702,7 +702,7 @@ npm run check
 ```
 
 Nine suites, the doctor's self-test and the standalone `zai-bridge`
-suite (`node --test zai-bridge/*.test.js`, 145 tests), all must exit 0:
+suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 
 | Suite                 | Assertions           | Covers                                                                                                 |
 | --------------------- | -------------------- | ------------------------------------------------------------------------------------------------------ |

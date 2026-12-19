@@ -62,7 +62,7 @@ a logged-in `ZAI_TOKEN`, so guest sessions fail with an honest 401 error.
 node --test
 ```
 
-145 tests, no network and no credentials: the server suite starts a local SSE +
+151 tests, no network and no credentials: the server suite starts a local SSE +
 catalog stub, and the captcha suite replays vectors pinned by the Go port
 (`../example-captcha/captcha.go`).
 

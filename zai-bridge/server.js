@@ -9,6 +9,7 @@ const TokenStore = require('./db');
 const {
   ZaiSession,
   ConversationStore,
+  parseModelId,
   normalizeModel,
   sendToZAI,
   DEFAULT_MODEL,
@@ -225,21 +226,46 @@ function createServer(options = {}) {
 
   /* ---- chat handlers ---- */
 
-  async function handleChatWithTools(res, body, prompt, model, requestID, conv, features, visionFiles) {
+  // A model id may carry <source>/ and feature words (-think/-search/
+  // -deepresearch/-low/-high/-max, stacked from the right). The words only
+  // ever turn a feature ON, so a panel toggle that is already on still wins.
+  // Chat keeps its old normalizeModel rules (aliases, guest remap); the
+  // Anthropic/Responses routes keep their resolveGLMModel rules and never
+  // alias-remap or guest-remap.
+  const modelRequest = async (body, chat) => {
+    let raw = String(body.model || '');
+    if (!chat) {
+      const knownIds = await catalog.ids();
+      raw = resolveGLMModel(raw, knownIds, { force: claude.forceGlm });
+    }
+    const id = parseModelId(raw);
+    return {
+      // Chat keeps normalizeModel's alias + guest-remap rules on the base id;
+      // the Anthropic/Responses routes take the base as written.
+      model: chat ? normalizeModel(raw, Boolean(cfg.zaiToken)) : id.base || 'glm-4.7',
+      thinking: id.thinking,
+      webSearch: id.webSearch,
+      deepResearch: id.deepResearch,
+      effort: body.deepThink ? 'max' : id.effort,
+    };
+  };
+
+  async function handleChatWithTools(res, body, prompt, model, requestID, conv, features, visionFiles, want) {
     const convertedMsgs = convertToolMessages(body.messages, body.tools);
     const convertedPrompt = messagesToPrompt(convertedMsgs);
     const opts = {
       model,
-      webSearch: Boolean(body.webSearch ?? body.search ?? features.webSearch),
-      thinking: Boolean(body.deepThink ?? features.thinking),
+      webSearch: Boolean(body.webSearch ?? body.search ?? (features.webSearch || want.webSearch)),
+      thinking: Boolean(body.deepThink ?? (features.thinking || want.thinking)),
+      effort: want.effort,
       imageGen: features.imageGen,
       previewMode: features.previewMode,
       chatID: conv.chatID,
       messages: conv.messages,
       clientMessages: convertedMsgs,
       ...(visionFiles ? { files: visionFiles } : {}),
+      ...(want.deepResearch ? { deepResearch: true } : {}),
     };
-    if (body.deepThink) opts.effort = 'max';
 
     let fullContent = '';
     let zaiUsage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -623,8 +649,8 @@ function createServer(options = {}) {
       return json(res, 400, { error: 'messages is required' });
     }
 
-    const knownIds = await catalog.ids();
-    const glmModel = resolveGLMModel(body.model, knownIds, { force: claude.forceGlm });
+    const want = await modelRequest(body, false);
+    const glmModel = want.model;
     const claudeModel = body.model;
 
     const sessionID = req.headers['x-session-id'] || 'default';
@@ -659,16 +685,17 @@ function createServer(options = {}) {
 
     const opts = {
       model: glmModel,
-      webSearch: Boolean(body.webSearch ?? zaiSession.features.webSearch),
-      thinking: Boolean(body.deepThink ?? zaiSession.features.thinking),
+      webSearch: Boolean(body.webSearch ?? (zaiSession.features.webSearch || want.webSearch)),
+      thinking: Boolean(body.deepThink ?? (zaiSession.features.thinking || want.thinking)),
+      effort: want.effort,
       imageGen: zaiSession.features.imageGen,
       previewMode: zaiSession.features.previewMode,
       chatID: conv.chatID,
       messages: conv.messages,
       clientMessages: openAIMsgs,
       ...(visionFiles ? { files: visionFiles } : {}),
+      ...(want.deepResearch ? { deepResearch: true } : {}),
     };
-    if (body.deepThink) opts.effort = 'max';
 
     if (openAITools.length > 0) {
       const converted = convertAnthropicToolMessages(openAIMsgs, openAITools);
@@ -806,8 +833,8 @@ function createServer(options = {}) {
       msgs = [{ role: 'system', content: body.instructions }, ...msgs];
     }
 
-    const knownIds = await catalog.ids();
-    const model = resolveGLMModel(body.model, knownIds, { force: claude.forceGlm });
+    const want = await modelRequest(body, false);
+    const model = want.model;
     const tools = convertResponsesTools(body.tools);
 
     const sessionID = req.headers['x-session-id'] || 'responses-default';
@@ -832,10 +859,14 @@ function createServer(options = {}) {
     const prompt = messagesToPrompt(msgs);
     const opts = {
       model,
+      webSearch: want.webSearch,
+      thinking: want.thinking,
+      effort: want.effort,
       chatID: conv.chatID,
       messages: conv.messages,
       clientMessages: msgs,
       ...(visionFiles ? { files: visionFiles } : {}),
+      ...(want.deepResearch ? { deepResearch: true } : {}),
     };
     const stream = body.stream === true;
 
@@ -1129,7 +1160,8 @@ function createServer(options = {}) {
         );
       }
 
-      const model = normalizeModel(body.model, Boolean(cfg.zaiToken));
+      const want = await modelRequest(body, true);
+      const model = want.model;
       const sessionID = req.headers['x-session-id'] || 'default';
       const fresh = req.headers['x-fresh-session'] === 'true';
       const conv = conversations.getOrCreate(sessionID, fresh);
@@ -1152,21 +1184,22 @@ function createServer(options = {}) {
       const features = zaiSession.features;
 
       if (Array.isArray(body.tools) && body.tools.length > 0) {
-        return handleChatWithTools(res, body, prompt, model, requestID, conv, features, visionFiles);
+        return handleChatWithTools(res, body, prompt, model, requestID, conv, features, visionFiles, want);
       }
 
       const opts = {
         model,
-        webSearch: Boolean(body.webSearch ?? body.search ?? features.webSearch),
-        thinking: Boolean(body.deepThink ?? features.thinking),
+        webSearch: Boolean(body.webSearch ?? body.search ?? (features.webSearch || want.webSearch)),
+        thinking: Boolean(body.deepThink ?? (features.thinking || want.thinking)),
+        effort: want.effort,
         imageGen: features.imageGen,
         previewMode: features.previewMode,
         chatID: conv.chatID,
         messages: conv.messages,
         clientMessages: body.messages,
         ...(visionFiles ? { files: visionFiles } : {}),
+        ...(want.deepResearch ? { deepResearch: true } : {}),
       };
-      if (body.deepThink) opts.effort = 'max';
 
       if (body.stream === true) {
         return handleChatStream(res, prompt, model, requestID, opts, conv, features.persistHistory);
@@ -1177,19 +1210,21 @@ function createServer(options = {}) {
     if (method === 'POST' && pathname === '/prompt') {
       const { prompt, search, deepThink, webSearch } = body;
       if (!prompt) return json(res, 400, { error: 'Prompt is required' });
+      const want = await modelRequest(body, true);
 
       const sessionID = req.headers['x-session-id'] || 'default';
       const fresh = req.headers['x-fresh-session'] === 'true';
       const conv = conversations.getOrCreate(sessionID, fresh);
       const features = zaiSession.features;
       const opts = {
-        model: DEFAULT_MODEL,
-        webSearch: Boolean(webSearch ?? search ?? features.webSearch),
-        thinking: Boolean(deepThink ?? features.thinking),
+        model: want.model,
+        webSearch: Boolean(webSearch ?? search ?? (features.webSearch || want.webSearch)),
+        thinking: Boolean(deepThink ?? (features.thinking || want.thinking)),
+        effort: want.effort,
         chatID: conv.chatID,
         messages: conv.messages,
+        ...(want.deepResearch ? { deepResearch: true } : {}),
       };
-      if (deepThink) opts.effort = 'max';
 
       let fullContent = '';
       try {
