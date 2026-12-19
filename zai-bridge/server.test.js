@@ -15,7 +15,7 @@ const { createServer } = require('./server');
 // and answers the browser-shaped model catalog at GET /api/models.
 const LIVE_MODELS = {
   data: [
-    { id: 'x-preview-l', name: 'GLM-5.3-Flash', info: { name: 'GLM-5.3-Flash', meta: { description: 'lightweight', capabilities: { reasoning_effort: true } } } },
+    { id: 'glm-5.4', name: 'GLM-5.4', info: { name: 'GLM-5.4', meta: { description: 'lightweight flagship', capabilities: { reasoning_effort: true } } } },
     { id: 'glm-5.3', name: 'GLM-5.3', info: { name: 'GLM-5.3', meta: { description: 'flagship', capabilities: { reasoning_effort: true } } } },
     { id: 'glm-5.3-flash', name: 'GLM-5.3-Flash', info: { meta: { description: 'fast' } } },
     { id: 'glm-5.2', name: 'GLM-5.2', info: { meta: { description: 'previous' } } },
@@ -155,17 +155,17 @@ test('/v1/models requires the bearer token', async (t) => {
   const list = await okRes.json();
   assert.equal(list.object, 'list');
   // The live catalog is cut at glm-4.7 (inclusive), so glm-4.5 is absent.
-  assert.deepEqual(list.data.map((m) => m.id), ['x-preview-l', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7']);
+  assert.deepEqual(list.data.map((m) => m.id), ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7']);
   assert.equal(list.data[0].owned_by, 'z-ai');
-  assert.equal(list.data[0].display_name, 'GLM-5.3-Flash');
+  assert.equal(list.data[0].display_name, 'GLM-5.4');
   assert.equal(list.data[1].description, 'flagship');
 });
 
 test('/models and /v1 advertise the catalog', async (t) => {
   API = await startBridge(t);
   const models = await (await fetch(`${API}/models`, { headers: auth() })).json();
-  assert.deepEqual(models.models, ['x-preview-l', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7']);
-  assert.equal(models.currentModel, 'x-preview-l');
+  assert.deepEqual(models.models, ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2', 'glm-4.7']);
+  assert.equal(models.currentModel, 'glm-5.4');
 
   const v1 = await (await fetch(`${API}/v1`)).json();
   assert.equal(v1.status, 'ready');
@@ -180,7 +180,7 @@ test('/admin/models reports the catalog with capability stats', async (t) => {
   const view = await (await fetch(`${API}/admin/models`, { headers: auth() })).json();
   assert.equal(view.count, 5);
   assert.equal(view.cutoff, 'glm-4.7');
-  assert.deepEqual(view.capabilities.reasoning_effort.models, ['x-preview-l', 'glm-5.3']);
+  assert.deepEqual(view.capabilities.reasoning_effort.models, ['glm-5.4', 'glm-5.3']);
 });
 
 test('a model catalog the WAF refuses falls back to the static list', async (t) => {
@@ -192,8 +192,8 @@ test('a model catalog the WAF refuses falls back to the static list', async (t) 
 
   const list = await (await fetch(`${API}/v1/models`, { headers: auth() })).json();
   const ids = list.data.map((m) => m.id);
-  assert.ok(ids.includes('x-preview-l'), 'fallback list wins when the live fetch fails');
-  assert.equal(ids.length, 6);
+  assert.ok(ids.includes('glm-5.4'), 'fallback list wins when the live fetch fails');
+  assert.equal(ids.length, 3);
 });
 
 test('CORS preflight answers 200 with the allow headers', async (t) => {
@@ -249,8 +249,8 @@ test('non-streaming completion returns the upstream text', async (t) => {
   assert.equal(body.choices[0].message.content, 'Hello world');
   assert.equal(body.choices[0].finish_reason, 'stop');
   assert.match(body.id, /^chatcmpl-/);
-  // The bridge sent a shaped Z.AI body: model alias, prompt, captcha param.
-  assert.equal(upstream.state.lastBody.model, 'x-preview-l');
+  // The bridge sent a shaped Z.AI body: guest model, prompt, captcha param.
+  assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
   assert.equal(upstream.state.lastBody.signature_prompt, 'hi');
   assert.equal(upstream.state.lastBody.captcha_verify_param, 'stub-captcha-param');
 });

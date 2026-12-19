@@ -27,12 +27,17 @@
   /** The scene block the widget needs: hub /config's captcha, or window.GLM_MINT_SCENE. */
   /** @typedef {{ scene: string, prefix: string, region?: string, lang?: string, sdkUrl?: string, from?: string }} Scene */
 
-  /** The options object this file hands the Aliyun SDK: exactly the fields it sets. */
+  /** The options object this file hands the Aliyun SDK: the same shape the z.ai
+   *  site's popupCaptcha passes (no captchaVerifyCallback — that switch selects
+   *  the SDK's verifyType 2.0 path, whose callback object is the failover
+   *  blob F002-rejected upstream; verifyType 3.0 answers through `success`). */
   /** @typedef {{
    *   SceneId: string, prefix: string, mode: string, element: string, button: string,
    *   region: string, language: string,
-   *   captchaVerifyCallback: (param: any) => void,
-   *   onBizResultCallback: () => void,
+   *   success: (param: any) => void,
+   *   fail: (reason: any) => void,
+   *   onError: (reason: any) => void,
+   *   onClose: () => void,
    *   getInstance: (i: any) => void,
    *   slideStyle: { width: number, height: number }
    * }} AliyunOptions */
@@ -140,59 +145,70 @@
   /* ---- hidden-element plumbing (mirrors the observed DOM behaviour) ---- */
 
   /** The SDK parks its widget instance on this object, which is all `instance` is. */
-  /** @returns {{ el: HTMLElement, btn: HTMLElement, instance?: any }} */
-  function ensureEls() {
-    var el = document.getElementById('glm-captcha-el');
+  /** @param {Document} doc @returns {{ el: HTMLElement, btn: HTMLElement, instance?: any }} */
+  function ensureEls(doc) {
+    var el = doc.getElementById('glm-captcha-el');
     if (!el) {
-      el = document.createElement('div');
+      el = doc.createElement('div');
       el.id = 'glm-captcha-el';
       el.setAttribute('style', OFFSCREEN_STYLE);
-      document.body.appendChild(el);
+      doc.body.appendChild(el);
     }
-    var btn = document.getElementById('glm-captcha-btn');
+    var btn = doc.getElementById('glm-captcha-btn');
     if (!btn) {
-      btn = document.createElement('button');
+      btn = doc.createElement('button');
       btn.id = 'glm-captcha-btn';
       btn.setAttribute('aria-hidden', 'true');
       btn.setAttribute('style', 'position:absolute;left:-99999px;top:-99999px;width:1px;height:1px;opacity:0');
-      document.body.appendChild(btn);
+      doc.body.appendChild(btn);
     }
     return { el: el, btn: btn };
-  }
-
-  /** @param {string} [url] @returns {Promise<void>} */
-  function loadSdk(url) {
-    return new Promise(function (resolve, reject) {
-      if (win.initAliyunCaptcha) return resolve();
-      var s = document.createElement('script');
-      s.src = url || SDK_URL;
-      s.onload = function () {
-        if (win.initAliyunCaptcha) resolve();
-        else reject(GLMError('initAliyunCaptcha missing after SDK load'));
-      };
-      s.onerror = function () { reject(GLMError('Aliyun SDK load failed')); };
-      document.head.appendChild(s);
-    });
   }
 
   /* ---- REAL mode: run the widget hidden and resolve the param ---- */
 
   /** @param {Scene} scene @param {{ el: HTMLElement, btn: HTMLElement, instance?: any }} els
+   *  @param {ClientWindow} fwin the document the widget lives in (a fresh
+   *  hidden iframe for the minter, the page itself for the visible sign-in one)
+   *  @param {Document} fdoc
    *  @returns {Promise<any>} */
-  function runWidget(scene, els) {
+  function runWidget(scene, els, fwin, fdoc) {
     return new Promise(function (resolve, reject) {
       var done = false;
       var timer = setTimeout(function () {
         if (!done) { done = true; reject(GLMError('captcha mint timeout')); }
       }, MINT_TIMEOUT_MS);
+      /** @param {any} err @param {any} [param] */
+      function settle(err, param) {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (err) reject(err); else resolve(param);
+      }
+      /** @param {any} why */
+      function failWith(why) {
+        settle(GLMError('captcha failed: ' + (why && (why.code || why.msg) || String(why || 'unknown'))));
+      }
+      function click() {
+        if (!done) els.btn.click();
+      }
+      var fails = 0;
 
       // The SDK reads this when the script runs, to pick its region, appkey and
       // device endpoints; handing region/prefix to initAliyunCaptcha is too late
       // for that first pass. The reference widget sets it before loading too.
-      win.AliyunCaptchaConfig = { region: scene.region || 'sgp', prefix: scene.prefix };
-      loadSdk(scene.sdkUrl).then(function () {
+      fwin.AliyunCaptchaConfig = { region: scene.region || 'sgp', prefix: scene.prefix };
+      var s = fdoc.createElement('script');
+      s.src = scene.sdkUrl || SDK_URL;
+      s.onload = function () {
         try {
-          /** @type {(opts: AliyunOptions) => void} */ (win.initAliyunCaptcha)({
+          // Exactly the option shape the z.ai site's popupCaptcha uses: the
+          // verifyType 3.0 exchange answers through `success` with the accepted
+          // btoa({certifyId, sceneId, isSign, securityToken}) blob. Do NOT pass
+          // captchaVerifyCallback: its presence selects the 2.0 path and makes
+          // the SDK hand back the failover object {sceneId, certifyId,
+          // deviceToken, data} instead, which chat.z.ai rejects (F002).
+          /** @type {(opts: AliyunOptions) => void} */ (fwin.initAliyunCaptcha)({
             SceneId: scene.scene,
             prefix: scene.prefix,
             mode: 'popup',
@@ -200,53 +216,75 @@
             button: '#' + els.btn.id,
             region: scene.region || 'sgp',
             language: scene.lang || 'en',
-            captchaVerifyCallback: function (param) {
+            success: function (param) { settle(null, param); },
+            // The site restarts the challenge on `fail` rather than rejecting;
+            // two restarts then give up so a deterministic failure cannot spin.
+            fail: function (reason) {
               if (done) return;
-              done = true;
-              clearTimeout(timer);
-              // The SDK calls this with its failover object when init failed
-              // ({sceneId, certifyId, failover, err:{code}}). That is an error,
-              // not a param: resolving it would put garbage in the pool.
-              var err = param && param.err;
-              if (err) reject(GLMError('captcha init failed: ' + (err.code || err.msg || 'unknown')));
-              else resolve(param);
+              if (fails++ >= 2) failWith(reason);
+              else setTimeout(click, 300);
             },
-            onBizResultCallback: function () {},
-            getInstance: function (i) { els.instance = i; },
+            onError: function (reason) { failWith(reason); },
+            onClose: function () { settle(GLMError('captcha closed before it verified')); },
+            getInstance: function (i) {
+              els.instance = i;
+              // Popup mode binds the challenge to button.onclick; the site
+              // clicks as soon as the instance resolves, and clicking earlier
+              // (before the async verifyType 3.0 init settles) gets an error.
+              click();
+            },
             slideStyle: { width: 320, height: 40 },
           });
-          // Popup mode starts nothing until its trigger is clicked: the SDK only
-          // binds the challenge to button.onclick, and only after its async init
-          // exchange settles. Click a few times at growing gaps, never in a loop:
-          // each click can restart the challenge, so retries are bounded.
-          var waits = [1500, 8000, 10000, 10000];
+          // If getInstance never fires, nudge the trigger a few times at
+          // growing gaps. Never a loop: each click can restart the challenge.
+          var waits = [3000, 8000, 10000, 10000];
           (function poke(i) {
             if (done || i >= waits.length) return;
-            setTimeout(function () {
-              if (done) return;
-              els.btn.click();
-              poke(i + 1);
-            }, waits[i]);
+            setTimeout(function () { click(); poke(i + 1); }, waits[i]);
           })(0);
         } catch (e) {
-          if (!done) { done = true; clearTimeout(timer); reject(GLMError('captcha fail: ' + (e instanceof Error ? e.message : String(e)))); }
+          settle(GLMError('captcha fail: ' + (e instanceof Error ? e.message : String(e))));
         }
-      }).catch(function (e) {
-        if (!done) { done = true; clearTimeout(timer); reject(e); }
-      });
+      };
+      s.onerror = function () { settle(GLMError('Aliyun SDK load failed')); };
+      fdoc.head.appendChild(s);
     });
   }
 
   /** @param {Scene} scene @returns {Promise<any>} */
   function mintCaptcha(scene) {
-    return runWidget(scene, ensureEls());
+    // One fresh hidden iframe per mint: the widget takes over its document
+    // after the first success, so re-initialising it in the parent page (or on
+    // a new element in the same document) silently never answers again. The
+    // hub saw one mint per partner page, then timeouts; a fresh document each
+    // time mints every time (probe 2026-12: same page 1/3, iframe 3/3).
+    return new Promise(function (resolve, reject) {
+      var frame = document.createElement('iframe');
+      frame.src = 'about:blank';
+      frame.setAttribute('aria-hidden', 'true');
+      frame.setAttribute('tabindex', '-1');
+      frame.setAttribute('style', 'position:absolute;left:-99999px;top:-99999px;width:400px;height:400px;border:0');
+      frame.onload = function () {
+        var fwin = /** @type {ClientWindow} */ (/** @type {unknown} */ (frame.contentWindow));
+        var fdoc = frame.contentDocument;
+        if (!fwin || !fdoc || !fdoc.body) {
+          frame.remove();
+          reject(GLMError('captcha iframe unavailable'));
+          return;
+        }
+        runWidget(scene, ensureEls(fdoc), fwin, fdoc).then(
+          function (param) { frame.remove(); resolve(param); },
+          function (err) { frame.remove(); reject(err); }
+        );
+      };
+      document.body.appendChild(frame);
+    });
   }
 
   /* ---- DEMO mode: a simulated mint cycle (no upstream calls) ---- */
 
   /** @returns {Promise<any>} */
   function mintCaptchaSimulated() {
-    ensureEls(); // keep the same hidden DOM in place
     return new Promise(function (resolve) {
       setTimeout(function () {
         resolve({
@@ -306,7 +344,7 @@
       btn.type = 'button';
       btn.textContent = 'solve the captcha';
       host.appendChild(btn);
-      return runWidget(scene, { el: el, btn: btn }).then(function (param) {
+      return runWidget(scene, { el: el, btn: btn }, win, document).then(function (param) {
         // The SDK hands back the param as a JSON string already; wrapping that
         // would double-encode it, so only an object is serialized.
         return typeof param === 'string' ? param : JSON.stringify(param);

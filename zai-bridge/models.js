@@ -2,9 +2,17 @@
 // Port of internal/app/models.go (itself a port of GLM-Free-API's
 // fetchModelsFromZAI). The live endpoint is WAF-gated against non-browser
 // clients, so the fallback list is the normal answer, not an edge case.
+// Mirrors GET /api/models as chat.z.ai answers it today (live probe 2026-12:
+// glm-5.4, glm-5.3-flash, glm-5.3).
 const FALLBACK_MODELS = [
   {
-    id: 'x-preview-l',
+    id: 'glm-5.4',
+    name: 'GLM-5.4',
+    description: 'Lightweight flagship model, premium quality, instant response',
+    capabilities: { reasoning_effort: true },
+  },
+  {
+    id: 'glm-5.3-flash',
     name: 'GLM-5.3-Flash',
     description: 'Lightweight flagship model, premium quality, instant response',
     capabilities: { reasoning_effort: true },
@@ -15,10 +23,6 @@ const FALLBACK_MODELS = [
     description: 'Flagship model, excels at coding and long-horizon tasks',
     capabilities: { reasoning_effort: true },
   },
-  { id: 'glm-5.2', name: 'GLM-5.2', description: 'Previous flagship model' },
-  { id: 'GLM-5-Turbo', name: 'GLM-5-Turbo', description: 'New model for chat, coding, and agentic tasks' },
-  { id: 'GLM-5v-Turbo', name: 'GLM-5V-Turbo', description: 'Vision model with evolved intelligence' },
-  { id: 'glm-4.7', name: 'GLM-4.7', description: 'Classic high-performance model' },
 ];
 
 // glm-4.7 is the supported floor: the API returns newest-first, so the scan

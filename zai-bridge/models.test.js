@@ -67,7 +67,8 @@ test('a failed live fetch falls back to the static list and backs off', async ()
 
   const models = await catalog.list();
   assert.deepEqual(models, FALLBACK_MODELS);
-  assert.equal(models[0].id, 'x-preview-l');
+  assert.equal(models[0].id, 'glm-5.4');
+  assert.ok(models.some((m) => m.id === 'glm-5.3-flash'), 'guest model is in the fallback list');
 
   // Inside the backoff window the WAF is not hammered again.
   await catalog.list();
@@ -142,8 +143,8 @@ test('adminModelsView reports count, cutoff and per-capability stats', () => {
   const view = adminModelsView(FALLBACK_MODELS);
   assert.equal(view.count, FALLBACK_MODELS.length);
   assert.equal(view.cutoff, MODEL_CUTOFF);
-  assert.equal(view.capabilities.reasoning_effort.count, 2);
-  assert.deepEqual(view.capabilities.reasoning_effort.models, ['x-preview-l', 'glm-5.3']);
+  assert.equal(view.capabilities.reasoning_effort.count, 3);
+  assert.deepEqual(view.capabilities.reasoning_effort.models, ['glm-5.4', 'glm-5.3-flash', 'glm-5.3']);
 
   // A model with no capabilities contributes nothing.
   const empty = adminModelsView([{ id: 'a', name: 'A' }]);

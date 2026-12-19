@@ -12,10 +12,12 @@ const {
 test('normalizeModel mappings', () => {
   const cases = {
     '': 'glm-5.3-flash',
+    'glm-5.4': 'glm-5.4',
     'glm-5.3': 'glm-5.3',
     'GLM-5.3': 'glm-5.3',
-    'glm-5.3-flash': 'x-preview-l',
-    'GLM-5.3-FLASH': 'x-preview-l',
+    'glm-5.3-flash': 'glm-5.3-flash',
+    'GLM-5.3-FLASH': 'glm-5.3-flash',
+    'glm-5.3-flashx': 'glm-5.3-flash',
     'glm-5.2': 'glm-5.2',
     'glm-4.7': 'x-preview-l',
     'glm-5v-turbo': 'x-preview-l',
@@ -29,18 +31,22 @@ test('normalizeModel mappings', () => {
   }
 });
 
-test('guest mode (no ZAI token) remaps paid models to x-preview-l', () => {
-  assert.equal(normalizeModel('glm-5.3', false), 'x-preview-l');
-  assert.equal(normalizeModel('glm-5.2', false), 'x-preview-l');
-  // x-preview-l and unknown names pass through untouched.
-  assert.equal(normalizeModel('x-preview-l', false), 'x-preview-l');
+test('guest mode (no ZAI token) remaps paid models to glm-5.3-flash', () => {
+  // Live: only glm-5.3-flash reaches the captcha gate as a guest; every other
+  // catalog id answers "Model not available for current user level".
+  assert.equal(normalizeModel('glm-5.4', false), 'glm-5.3-flash');
+  assert.equal(normalizeModel('glm-5.3', false), 'glm-5.3-flash');
+  assert.equal(normalizeModel('glm-5.2', false), 'glm-5.3-flash');
+  assert.equal(normalizeModel('glm-5.3-flash', false), 'glm-5.3-flash');
+  assert.equal(normalizeModel('x-preview-l', false), 'glm-5.3-flash');
+  // Unknown names pass through untouched.
   assert.equal(normalizeModel('weird', false), 'weird');
   // Empty still means the default guest model.
   assert.equal(normalizeModel('', false), DEFAULT_MODEL);
 });
 
 test('KNOWN_MODELS list', () => {
-  assert.deepEqual(KNOWN_MODELS, ['glm-5.3', 'glm-5.3-flash', 'glm-5.2']);
+  assert.deepEqual(KNOWN_MODELS, ['glm-5.4', 'glm-5.3', 'glm-5.3-flash', 'glm-5.2']);
 });
 
 test('newZAIRequestBody - always-think models', () => {
