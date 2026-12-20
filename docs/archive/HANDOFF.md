@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (470 assertions: 73 hub,
-157 config, 9 multi-partner, 155 chat, 76 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (482 assertions: 73 hub,
+157 config, 9 multi-partner, 167 chat, 76 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -397,7 +397,7 @@ call labelled `proxy`, a route that cannot handshake still succeeding labelled
 removing the route with the cooldown disabled, a removed route not dialled
 again, reinstatement clearing its history, a later pool not dialled while the
 first has a live route, `/status.egress.candidates` naming pool, state and
-health. Run: `node check-chat.mjs` -> 155 ok, 0 fail, exit 0.
+health. Run: `node check-chat.mjs` -> 167 ok, 0 fail, exit 0.
 
 ## What is not done yet
 
@@ -525,13 +525,23 @@ asserting a `valid` verification comes back.
 
 ### 3. Suffix features are declared, not exercised upstream
 
-`-think`, `-search`, `-deepresearch` rewrite the model id and set the flags in
-the shape the reference projects send (`enable_thinking`, `web_search`,
-`auto_web_search`), proven at the request body. The admin panel's toggles are
-defaults for every request, OR'd with the suffix, so a suffix can turn a feature
-on but never off - proven to reach the wire, and proven that clearing a default
-turns it back off. What no check can show is what the real service _does_ with
-them: nothing here has called the upstream.
+`-think`, `-search`, `-deepresearch` rewrite the model id and set features in
+the shape chat.z.ai's own client sends, read off the shipped bundle on
+2026-12-20: `<source>/<base>-search` adds `mcp_servers: ["advanced-search"]`
+(the site's Search pill), `<source>/<base>-deepresearch` sets
+`features.flags: ["deep_research"]` and turns search on with it (the site's
+"in deep research mode, network search is enabled by default"). There is no
+top-level `deep_research` key in that bundle; the earlier one was removed. The
+admin panel's toggles are defaults for every request, OR'd with the suffix, so
+a suffix can turn a feature on but never off - proven to reach the wire, and
+proven that clearing a default turns it back off.
+
+The **effect** is still unproven, and cannot be proven on a free account: the
+site only offers the Search pill and Advanced Search when the account's plan
+carries the `advanced-search` server (`benefitLevel` + `/api/config.mcp_servers`
+in the client's gate). A free token's client config lists
+`deep-web-search, exfil-server, ppt-maker` and no `advanced-search`, so the
+controls never render; the shape is right, the upstream decides per account.
 
 _Close it by:_ the same credential as (1), one call per suffix, recorded.
 
@@ -712,7 +722,7 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-hub.mjs`       | 73                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`                     |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
 | `check-config.mjs`    | 157                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, server-side session expiry, a pool that survives a restart |
-| `check-chat.mjs`      | 155                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline re-login heal, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
+| `check-chat.mjs`      | 167                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline re-login heal, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
 | `check-people.mjs`    | 76                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets are asserted absent from both state stores, every route view and the log, and the account does not resurrect after a restart |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |

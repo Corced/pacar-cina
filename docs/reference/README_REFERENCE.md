@@ -336,16 +336,18 @@ Every model id is `<source>/<base>[-suffix]`:
 - **Source** — `z.ai/` routes to chat.z.ai (overseas, `/api/v2/chat/completions`);
   `cn/` routes to chatglm.cn (`/api/v1/chat/completions`).
 - **Base** — `glm-5.3`, `glm-4.7`, `glm-4.6`, `glm-5v-turbo`.
-- **Suffix** — `-think` (thinking), `-search` (web search), `-deepresearch`
-  (deep research); at most one of each, order as written.
+- **Suffix** — `-think` (thinking), `-search` (web search),
+  `-deepresearch` (deep research); at most one of each, order as written.
 
 So `z.ai/glm-5.3-think` and `cn/glm-5.3-search` are both valid, and bare names
 like `glm-4.7` keep working as aliases for their z.ai id. `GET /v1/models`
 lists all 32 catalog ids with each one's declared features — declared, not
 exercised: what a suffix actually does on the wire depends on the upstream.
 The hub rewrites the model id to the source's plain base name, sets the
-declared feature flags in the body, and forwards with the pool's FE version
-and region headers.
+declared feature in the shape chat.z.ai's own client sends (`-search` →
+`mcp_servers: ["advanced-search"]`; `-deepresearch` → `features.flags:
+["deep_research"]` plus search on; `-think` → `enable_thinking`), and forwards
+with the pool's FE version and region headers.
 
 **The catalog is a list, not an allow-list.** The upstream keeps adding words to
 its own model names, so the suffix is stripped from the **right** and whatever
@@ -590,8 +592,11 @@ cookie jar.
   Configured via `GET /config`, the client now loads the real SDK whenever the
   hub is present; where no hub answers it still runs the labelled demo.
 - **Suffix features are declared, not exercised.** `-think`, `-search`,
-  `-deepresearch` rewrite the model id and set feature flags, but no live
-  upstream call has proven what they do on the wire (needs a credential).
+  `-deepresearch` rewrite the model id and set the wire shape chat.z.ai's own
+  client sends (`enable_thinking`; `mcp_servers: ["advanced-search"]`;
+  `features.flags: ["deep_research"]` with search on). What the upstream does
+  with them is gated per account and unproven (the site hides those controls on
+  a free plan, so no live call could exercise them).
 - **Identity is per-person, revocable, and rotatable.** `GLM_PEOPLE` gives each
   person their own key; a superadmin creates more through `POST /people` and gets
   the key back once. `POST /people/revoke` drops the key, the live sessions and

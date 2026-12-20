@@ -487,9 +487,11 @@ function signZai(prompt, token) {
  *                              search on), -deepresearch (deep research on)
  * Aliases are additive: glm-4.7 keeps working as a bare alias for z.ai/glm-4.7
  * so older clients never break. Suffixes are validated, unknown ones refused.
- * What a suffix maps to on the wire is upstream policy the hub can't prove
- * without a live upstream: it rewrites the model id and reports the flags in
- * /v1/models' metadata, honestly labelled as declared, not exercised. */
+ * The wire shape each suffix sets is read off chat.z.ai's own client
+ * (ChatPage-*.js, 2026-12-20): -search adds "advanced-search" to mcp_servers,
+ * -deepresearch sets features.flags ["deep_research"] and turns search on with
+ * it. Upstream still gates both per account, so the hub does not promise the
+ * effect: /v1/models labels the flags as declared. */
 const SUFFIXES = [
   { name: '-think', feature: 'thinking' },
   { name: '-search', feature: 'web_search' },
@@ -4205,17 +4207,24 @@ const server = createServer(async (req, res) => {
     // wire and the panel call it `enable_thinking`. Passing both is what stops
     // a default from being looked up under a key that never exists.
     const wants = (feature, key) => declared.includes(feature) || state.features[key] === true;
+    // Deep research is a mode of its own on the site: the flag rides
+    // features.flags and network search is on with it. Search itself is an
+    // MCP server on the wire - the site's Search pill adds "advanced-search"
+    // to mcp_servers. Both shapes are read off chat.z.ai's own client
+    // (ChatPage-*.js, 2026-12-20); there is no top-level deep_research key
+    // upstream. The upstream still gates the effect per account.
+    const deepResearch = declared.includes('deep_research');
     const thinking = wants('thinking', 'enable_thinking');
-    const search = wants('web_search', 'web_search');
+    const search = wants('web_search', 'web_search') || deepResearch;
     payload.features = {
       image_generation: false,
       web_search: search,
       auto_web_search: search,
       preview_mode: state.features.preview_mode === true,
-      flags: [],
+      flags: deepResearch ? ['deep_research'] : [],
       enable_thinking: thinking,
     };
-    if (declared.includes('deep_research')) payload.deep_research = true;
+    if (search) payload.mcp_servers = ['advanced-search'];
     for (const k of ['temperature', 'top_p', 'max_tokens']) {
       if (body[k] !== undefined) payload[k] = body[k];
     }

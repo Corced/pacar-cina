@@ -301,15 +301,19 @@ test('chat model ids: z.ai/ prefix and stacked -think/-search/-deepresearch/-max
   assert.equal(upstream.state.lastBody.features.enable_thinking, true);
   assert.equal(upstream.state.lastBody.features.web_search, false);
   assert.equal('deep_research' in upstream.state.lastBody, false);
+  assert.equal('mcp_servers' in upstream.state.lastBody, false);
 
-  // Three words stacked in any order.
+  // Three words stacked in any order. Search rides mcp_servers, deep research
+  // rides features.flags - the shape the site's own client sends.
   res = await post({ model: 'glm-5.3-flash-deepresearch-search-think' });
   assert.equal(res.status, 200);
   assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
   assert.equal(upstream.state.lastBody.features.enable_thinking, true);
   assert.equal(upstream.state.lastBody.features.web_search, true);
   assert.equal(upstream.state.lastBody.features.auto_web_search, true);
-  assert.equal(upstream.state.lastBody.deep_research, true);
+  assert.deepEqual(upstream.state.lastBody.mcp_servers, ['advanced-search']);
+  assert.deepEqual(upstream.state.lastBody.features.flags, ['deep_research']);
+  assert.equal('deep_research' in upstream.state.lastBody, false);
 
   // Effort word: base is glm-5.3, reasoning_effort=max, thinking forced on.
   res = await post({ model: 'z.ai/glm-5.3-think-max' });
@@ -348,7 +352,8 @@ test('chat model ids: tool path and the suffix feature turn on together', async 
   assert.equal(res.status, 200);
   assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
   assert.equal(upstream.state.lastBody.features.web_search, true);
-  assert.equal(upstream.state.lastBody.deep_research, true);
+  assert.deepEqual(upstream.state.lastBody.mcp_servers, ['advanced-search']);
+  assert.deepEqual(upstream.state.lastBody.features.flags, ['deep_research']);
 });
 
 test('/v1/messages and /v1/responses accept the same prefixed/suffixed ids', async (t) => {
@@ -381,7 +386,8 @@ test('/v1/messages and /v1/responses accept the same prefixed/suffixed ids', asy
   });
   assert.equal(res.status, 200);
   assert.equal(upstream.state.lastBody.model, 'glm-5.3-flash');
-  assert.equal(upstream.state.lastBody.deep_research, true);
+  assert.deepEqual(upstream.state.lastBody.mcp_servers, ['advanced-search']);
+  assert.deepEqual(upstream.state.lastBody.features.flags, ['deep_research']);
   assert.equal(upstream.state.lastBody.features.reasoning_effort, 'max');
   assert.equal(upstream.state.lastBody.features.enable_thinking, true);
 });

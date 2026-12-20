@@ -87,13 +87,28 @@ function normalizeModel(m, hasZaiToken = true) {
   return resolved;
 }
 
+// The two real wire levers, copied from what chat.z.ai's own client sends
+// (ChatPage-*.js body builder, read 2026-12-20):
+//   search        -> mcp_servers includes "advanced-search" (the Search pill)
+//   deep research -> features.flags includes "deep_research", and network
+//                    search is on in that mode ("In deep research mode,
+//                    network search is enabled by default.")
+// There is no top-level `deep_research` key in the shipped bundle; sending one
+// was our invention. Upstream still gates both per account (the site only
+// offers them when the account's plan carries the advanced-search server), so
+// this shapes the request correctly without promising the effect.
+const ADVANCED_SEARCH = 'advanced-search';
+
 function newZAIRequestBody(opts, captchaParam, messages, prompt) {
+  // Deep research without search is not a mode the site has: it turns search
+  // on. One flag keeps the two in step.
+  const search = Boolean(opts.webSearch || opts.deepResearch);
   const features = {
     image_generation: opts.imageGen || false,
-    web_search: opts.webSearch || false,
-    auto_web_search: opts.webSearch || false,
+    web_search: search,
+    auto_web_search: search,
     preview_mode: opts.previewMode || false,
-    flags: [],
+    flags: opts.deepResearch ? ['deep_research'] : [],
     enable_thinking: opts.thinking || false,
   };
 
@@ -117,7 +132,7 @@ function newZAIRequestBody(opts, captchaParam, messages, prompt) {
     stream: true,
     captcha_verify_param: captchaParam,
     features,
-    ...(opts.deepResearch ? { deep_research: true } : {}),
+    ...(search ? { mcp_servers: [ADVANCED_SEARCH] } : {}),
     ...(Array.isArray(opts.files) && opts.files.length ? { files: opts.files } : {}),
   };
 }

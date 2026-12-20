@@ -390,6 +390,20 @@ try {
   check('a suffix still turns it on with the default off',
     seen[0] && seen[0].body.features && seen[0].body.features.web_search === true,
     JSON.stringify(seen[0] && seen[0].body.features));
+  check('-search reaches the wire as mcp_servers advanced-search (the site Search pill)',
+    seen[0] && Array.isArray(seen[0].body.mcp_servers) && seen[0].body.mcp_servers.includes('advanced-search'),
+    JSON.stringify(seen[0] && seen[0].body.mcp_servers));
+
+  seen.length = 0;
+  await chat('z.ai/glm-5.3-deepresearch');
+  check('-deepresearch reaches the wire as features.flags deep_research, no top-level key',
+    seen[0] && seen[0].body.features && Array.isArray(seen[0].body.features.flags)
+      && seen[0].body.features.flags.includes('deep_research') && !('deep_research' in (seen[0].body || {})),
+    JSON.stringify(seen[0] && seen[0].body.features));
+  check('-deepresearch turns search on with it, as the site mode does',
+    seen[0] && seen[0].body.features.auto_web_search === true
+      && Array.isArray(seen[0].body.mcp_servers) && seen[0].body.mcp_servers.includes('advanced-search'),
+    JSON.stringify({ f: seen[0] && seen[0].body.features, m: seen[0] && seen[0].body.mcp_servers }));
 
   /* The default and the suffix spell thinking differently - `enable_thinking`
    * on the wire and in the panel, `thinking` in the suffix list - so a default

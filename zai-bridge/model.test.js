@@ -167,9 +167,24 @@ test('newZAIRequestBody - features and prompt pass through', () => {
   assert.deepEqual(body.features.flags, []);
 });
 
-test('newZAIRequestBody - deep_research rides only when asked, effort turns thinking on', () => {
+test('newZAIRequestBody - search rides mcp_servers and deep research rides features.flags', () => {
+  // The shape chat.z.ai itself posts: "advanced-search" in mcp_servers, and
+  // "deep_research" in features.flags. No top-level deep_research key exists.
   const plain = newZAIRequestBody({ model: 'glm-5.2', chatID: 'c', thinking: false }, 'cap', [], 'p');
   assert.equal('deep_research' in plain, false);
+  assert.equal('mcp_servers' in plain, false);
+  assert.deepEqual(plain.features.flags, []);
+
+  const search = newZAIRequestBody(
+    { model: 'glm-5.2', chatID: 'c', thinking: false, webSearch: true },
+    'cap',
+    [],
+    'p'
+  );
+  assert.deepEqual(search.mcp_servers, ['advanced-search']);
+  assert.equal(search.features.web_search, true);
+  assert.equal(search.features.auto_web_search, true);
+  assert.deepEqual(search.features.flags, []);
 
   const deep = newZAIRequestBody(
     { model: 'glm-5.2', chatID: 'c', thinking: false, deepResearch: true },
@@ -177,7 +192,11 @@ test('newZAIRequestBody - deep_research rides only when asked, effort turns thin
     [],
     'p'
   );
-  assert.equal(deep.deep_research, true);
+  assert.equal('deep_research' in deep, false);
+  assert.deepEqual(deep.features.flags, ['deep_research']);
+  // Deep research implies search, as the site's own mode does.
+  assert.deepEqual(deep.mcp_servers, ['advanced-search']);
+  assert.equal(deep.features.auto_web_search, true);
 
   // Effort on a model that is not always-think: thinking must be forced on
   // or the upstream ignores reasoning_effort.

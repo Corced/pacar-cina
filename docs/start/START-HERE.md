@@ -75,8 +75,8 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's self-test, all exit 0. Five are
-behavioural and carry **470 assertions** (73 hub, 157 config, 9 multi-partner,
-155 chat, 76 people); the rest check structure and documentation. The chain
+behavioural and carry **482 assertions** (73 hub, 157 config, 9 multi-partner,
+167 chat, 76 people); the rest check structure and documentation. The chain
 also runs the standalone `zai-bridge` service tests (151 tests, local
 stubs only).
 
