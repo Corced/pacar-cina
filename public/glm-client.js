@@ -196,7 +196,7 @@
 
       // The SDK reads this when the script runs, to pick its region, appkey and
       // device endpoints; handing region/prefix to initAliyunCaptcha is too late
-      // for that first pass. The reference widget sets it before loading too.
+      // for that first pass. The site's own widget sets it before loading too.
       fwin.AliyunCaptchaConfig = { region: scene.region || 'sgp', prefix: scene.prefix };
       var s = fdoc.createElement('script');
       s.src = scene.sdkUrl || SDK_URL;

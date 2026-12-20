@@ -9,8 +9,7 @@ and open gaps, `README_REFERENCE.md` for every route and setting, and `DEPLOYMEN
 hosting the frontend and backend. Credential sources are in
 `DEPLOYMENT_QUICKSTART.md`.
 
-It is a clean-room rebuild (no code from the reference projects) and it is
-deliberately dependency-free: no `npm install`, no bundler, no build step between
+It is deliberately dependency-free: no `npm install`, no bundler, no build step between
 the file you read and the file the browser runs. Plain HTML, CSS and ES5-ish
 `var`/`function` JavaScript, typed with JSDoc comments instead of TypeScript.
 
@@ -35,8 +34,7 @@ WebSocket the minter connects to, keeps the token pool, signs the upstream
 request and forwards it. `login.html` is the front door (one key field — the key
 names its own role), `index.html` the minter, `chat.html` the API's face,
 `dashboard.html` the 8-tab shell every signed-in role lands on (Overview,
-Accounts, Models, Stats, Debug, Prompts, Retry rules, Settings), and
-`repos.html` the comparison with the reference projects.
+Accounts, Models, Stats, Debug, Prompts, Retry rules, Settings).
 
 ## Four ideas that explain most of the code
 
@@ -75,8 +73,8 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's self-test, all exit 0. Five are
-behavioural and carry **482 assertions** (73 hub, 157 config, 9 multi-partner,
-167 chat, 76 people); the rest check structure and documentation. The chain
+behavioural and carry **489 assertions** (73 hub, 157 config, 9 multi-partner,
+174 chat, 76 people); the rest check structure and documentation. The chain
 also runs the standalone `zai-bridge` service tests (151 tests, local
 stubs only).
 
@@ -107,7 +105,7 @@ ordinary work.
 | 1 | A real `chat.z.ai` bearer token — contributed through the browser at any signed-in role, or set as `GLM_UPSTREAM_KEY` | `200` with a completion, `x-glm-key: pool` or `env`, recorded with the date and the command |
 | 2 | A real Aliyun appkey **and** scene id, in a browser; the current ones end every mint at `captcha mint timeout`. If the challenge widget fires, one human gesture | a minted param appears in the pool and `/status` counts it; the param is then accepted by `POST /captcha/verify` |
 | 3 | The same credential as 1, once per suffix — plus **your judgement** on whether the feature visibly fired (a thinking block, cited results, a research plan) rather than a flag riding along | three recorded bodies, one per suffix, each labelled fired or ignored |
-| 4 | Half an hour of a real, unminimised tab, and a side-by-side 390 px screenshot against the reference page | `minter.served` climbing with no reconnect lines; a named diff image and the differing elements |
+| 4 | Half an hour of a real, unminimised tab, and a 390 px layout check | `minter.served` climbing with no reconnect lines; a named diff image and the differing elements |
 | 5 | A `chatglm.cn` account token specifically — a z.ai token does not substitute | `200` from a `cn/…` model id, plus the three suffix calls again for that source |
 
 The mechanical half of gaps 1, 3 and 5 is one command: `node doctor.mjs live`

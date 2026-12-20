@@ -7,7 +7,7 @@ This guide maps the five gaps in `docs/start/START-HERE.md` to credential source
 | 1. chat.z.ai token | Bearer token for `GLM_UPSTREAM_KEY` | Sign up at <https://z.ai/>; GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash are standing free. Key at <https://z.ai/manage/apikey>. | `node doctor.mjs live` after setting `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` in the environment. |
 | 2. Aliyun scene | Scene id and prefix in the Captcha 2.0 console | No standing free quota. Trial packs may exist at <https://free.aliyun.com>; pay-as-you-go is a fraction of a cent per verification. | Mint a param in a real browser, then use admin `POST /captcha/verify` and read `/status`. |
 | 3. Suffix features | Same token as gap 1, one model id per suffix | No extra credential. | `node doctor.mjs live z.ai/glm-4.7-think`, plus the `-search` and `-deepresearch` ids. Record each body and judge whether the feature fired. |
-| 4. Minter tab stability | Real browser tab and half an hour | Local test, no credential. | Watch `minter.served` climb with no reconnect lines; compare a 390 px screenshot with the reference. |
+| 4. Minter tab stability | Real browser tab and half an hour | Local test, no credential. | Watch `minter.served` climb with no reconnect lines; check the 390 px layout. |
 | 5. chatglm.cn token | Bearer token for `GLM_UPSTREAM_KEY`, used with a `cn/…` model | <https://bigmodel.cn/>; requires +86 phone. Eight or more models were free on 2026-11-26, flagships were 限时免费, a 30-day 体验金 and 5M tokens with real-name auth. Check the current pricing table. | `node doctor.mjs live cn/glm-5.3` after setting the environment. |
 
 ## Set environment values before running `doctor.mjs`
@@ -28,14 +28,20 @@ Tokens are not the only credential the pool takes. An **email+password account**
 (`DECISION-09`) lets the hub re-login by itself when the upstream refuses its
 session — the password is held in memory and spent only on the login exchange.
 
+A held token is refreshed through `GLM_ZAI_REFRESH_URL` first (POST `{}` with
+the token as a bearer and `X-WebUI-CSRF: 1`, no password re-sent); only when
+that refuses does the login run, carrying a `captcha_verify_param` from the
+minted pool.
+
 Two ways in:
 
 - **As the operator:** set `GLM_ZAI_ACCOUNT_EMAIL` / `GLM_ZAI_ACCOUNT_PASSWORD`
-  and declare the exchange — `GLM_ZAI_LOGIN_URL` (the URL the hub POSTs
-  `{email, password}` to) and `GLM_ZAI_TOKEN_FIELD` (the response field the
-  token is read from). No vendor login path is hardcoded here; the declaration
-  is yours to make, and a source with none refuses account contributions with
-  a `501` rather than guessing.
+  and declare the exchanges — `GLM_ZAI_LOGIN_URL` (the URL the hub POSTs
+  `{email, password, captcha_verify_param}` to), `GLM_ZAI_REFRESH_URL` (the
+  URL a held token is renewed at) and `GLM_ZAI_TOKEN_FIELD` (the response
+  field the token is read from, flat or under `data`). No vendor login path
+  is hardcoded here; the declaration is yours to make, and a source with none
+  refuses account contributions with a `501` rather than guessing.
 - **As any signed-in visitor:** the dashboard's Accounts tab takes an email and
   a password (throwaway addresses work). The hub proves the credentials by
   really calling the source's declared login; a login that answers no token
@@ -49,14 +55,18 @@ stored.
 If instead they report a **400** whose text mentions a **404** or **405** from
 "the declared login URL": the variable is set but that address is not a login
 endpoint (a typo, a path that does not exist, the bare origin, or a page that
-only accepts another verb). The hub POSTs `{email, password}` to exactly that
-URL and reads the token field (`GLM_*_TOKEN_FIELD`, default `token`) from the
-JSON answer. Fix the URL, or the note — nothing about the visitor's credentials
+only accepts another verb). The hub POSTs `{email, password}` (plus
+`captcha_verify_param` when a minted entry is available) to exactly that URL
+and reads the token field (`GLM_*_TOKEN_FIELD`, default `token`, flat or under
+`data`) from the JSON answer. A held token is first sent to `GLM_*_REFRESH_URL`
+when that is declared (the chat.z.ai value is
+`https://chat.z.ai/api/v1/auths/refresh`); only a refused refresh runs the login. Fix the URL, or the note — nothing about the visitor's credentials
 was judged and nothing was stored.
 
 Verify either way on `/status` (admin): the `upstreamAccounts` row flips to
-`hasToken: true` on first use, and `relogins` climbing means the account is
-healing its own dead sessions.
+`hasToken: true` on first use, `refreshes` climbing means a held token was
+renewed without re-sending the password, and `relogins` climbing means the
+account fell back to its declared login.
 
 ## Gap 1 and gap 3: chat.z.ai
 
@@ -89,7 +99,7 @@ The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this re
 
 ## Gap 4: minter tab stability
 
-No credential needed. Start the hub with `npm run hub:env`, open `http://127.0.0.1:5082/` in a real unminimised tab, sign in and open the minter. Watch `minter.served` in `/status` or the panel for 30 minutes. Reconnect lines mean a failed run. Capture a 390 px screenshot and name the elements that differ from the reference described in `docs/archive/HANDOFF.md` gap 4.
+No credential needed. Start the hub with `npm run hub:env`, open `http://127.0.0.1:5082/` in a real unminimised tab, sign in and open the minter. Watch `minter.served` in `/status` or the panel for 30 minutes. Reconnect lines mean a failed run. Capture a 390 px screenshot and name the elements that differ from the desktop layout, as described in `docs/archive/HANDOFF.md` gap 4.
 
 ## Gap 5: chatglm.cn
 

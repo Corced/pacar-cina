@@ -6,11 +6,13 @@
  *     only an on/off switch and the captured origin was always used)
  *   - the model id picks the path, so `cn/` still goes to /api/v1
  *   - a minted param leaves the pool and rides the request as captcha_verify_param
- *   - suffix features reach the wire in the reference projects' shape
+ *   - suffix features reach the wire in the shape the upstream client sends
  *   - the x-signature is a real HMAC over the prompt, not a placeholder
  *   - a 401/403/429 returns the entry unspent instead of burning it
  *   - an empty pool still forwards, labelled, rather than refusing
  *   - one address holds four chat requests, the fifth is 429 + retry-after
+ *   - the account kind refreshes a dead session in place, falls back to the
+ *     declared login with the call's captcha entry, and never burns two entries
  *
  * Starts its own stub + hub on spare ports; nothing outside is touched.
  */
@@ -1083,15 +1085,40 @@ try {
   const PORT7 = PORT + 10;
   const BASE7 = 'http://127.0.0.1:' + PORT7;
   let loginStatus = 200;
+  let refreshStatus = 200;
+  let refreshValid = true;          // false: the refresh endpoint refuses even a token it issued
   let loginCounter = 0;
+  let refreshCounter = 0;
   const accountTokens = new Set();
   const logins = [];
+  const refreshes = [];
   const loginStub = createServer((req, res) => {
     let raw = '';
     req.on('data', (d) => { raw += d.toString(); });
     req.on('end', () => {
       let body = null;
       try { body = JSON.parse(raw); } catch { /* keep raw */ }
+      if (req.url === '/auth/refresh') {
+        // The declared refresh exchange: POST {} with the held token as a
+        // bearer and X-WebUI-CSRF: 1; a 2xx answers the NEW token under data.
+        const entry = { url: req.url, headers: req.headers, body, status: 0, tok: null };
+        refreshes.push(entry);
+        const held = String(req.headers.authorization || '').replace(/^Bearer\s+/, '');
+        entry.status = refreshStatus;
+        if (refreshStatus === 200 && refreshValid && accountTokens.has(held)) {
+          refreshCounter++;
+          const tok = 'acct-refresh-' + refreshCounter + '-' + '0'.repeat(20);
+          entry.tok = tok;
+          accountTokens.add(tok);
+          stubTokenGate.add(tok);
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ code: 0, data: { token: tok } }));
+        } else {
+          res.writeHead(refreshStatus, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ detail: { code: 'SESSION_MISSING', retryable: false } }));
+        }
+        return;
+      }
       logins.push({ url: req.url, headers: req.headers, body, tok: null });
       if (loginStatus === 200) {
         loginCounter++;
@@ -1121,11 +1148,17 @@ try {
       GLM_ZAI_ACCOUNT_EMAIL: 'acct@example.com',
       GLM_ZAI_ACCOUNT_PASSWORD: 'pw-never-listed',
       GLM_ZAI_LOGIN_URL: 'http://127.0.0.1:' + LOGIN_PORT + '/auth/login',
+      GLM_ZAI_REFRESH_URL: 'http://127.0.0.1:' + LOGIN_PORT + '/auth/refresh',
       GLM_ZAI_TOKEN_FIELD: 'token',
       GLM_ACCOUNT_RELOGIN_COOLDOWN_MS: '2000',
       GLM_UPSTREAM_TIMEOUT: '4000',
       GLM_CHAT_COOLDOWN_MS: '0',
       GLM_CHAT_AUTH: 'open',
+      // A small, fast-refilling captcha pool on this hub: the declared login
+      // takes its captcha_verify_param from it, so the pool has to hold entries.
+      PUMP_MS: '50',
+      TOKEN_TARGET: '4',
+      TOKEN_LOWWATER: '4',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -1171,6 +1204,36 @@ try {
 
     stubTokenGate = new Set();
     const admin7 = await signIn7('admin', 'test-admin-key');
+    const minter7Cookie = await signIn7('partner', 'test-partner-key');
+    const ws7 = new WebSocket('ws://127.0.0.1:' + PORT7 + '/minter/ws', { headers: { cookie: minter7Cookie } });
+    socks.push(ws7);
+    await new Promise((res, rej) => {
+      ws7.onopen = res;
+      ws7.onerror = () => rej(new Error('hub7 minter socket failed'));
+      setTimeout(() => rej(new Error('hub7 minter socket never opened')), 5000);
+    });
+    let minted7 = 0;
+    ws7.onmessage = (ev) => {
+      let m; try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'ping') { ws7.send(JSON.stringify({ type: 'pong' })); return; }
+      if (m.type === 'job') {
+        minted7++;
+        ws7.send(JSON.stringify({ type: 'captcha', id: m.id, param: 'acct-param-' + minted7 + '-' + 'p'.repeat(40) }));
+      }
+    };
+    ws7.send(JSON.stringify({ type: 'hello', ip: '203.0.113.10', proto: 2 }));
+    const waitPool7 = async (min, ms) => {
+      const until = Date.now() + (ms || 3000);
+      while (Date.now() < until) {
+        const s = await status7(admin7);
+        if (s.body && s.body.pool && s.body.pool.available >= min) return s.body.pool.available;
+        await sleep(50);
+      }
+      const s = await status7(admin7);
+      return s.body && s.body.pool ? s.body.pool.available : -1;
+    };
+    check('hub7 holds minted captcha entries for its declared login to spend',
+      (await waitPool7(3, 5000)) >= 3, 'available=' + (await waitPool7(0, 1)) + ' minted=' + minted7);
 
     // Nothing has refused anything yet, so no login may have been attempted:
     // a login at startup sends credentials somewhere the operator did not asks
@@ -1194,7 +1257,7 @@ try {
     seen.length = 0;
     const first = await chat7();
     check('the first call fetches a token through the declared login and forwards',
-      first.status === 200 && logins.length === 1
+      first.status === 200 && logins.length === 1 && refreshes.length === 0
         && logins[0].body.email === 'acct@example.com'
         && logins[0].body.password === 'pw-never-listed'
         && seen.length === 1 && seen[0].headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20),
@@ -1204,33 +1267,83 @@ try {
       first.headers.get('x-glm-key') === 'account',
       'x-glm-key=' + String(first.headers.get('x-glm-key')));
 
-    // The session dies upstream. The next call is refused on the account kind,
-    // re-logs in inline, and the retry with the fresh token succeeds — one
-    // request, one login, a real answer at the end.
+    // The session dies upstream. The next call is refused on the account kind;
+    // the held token goes to the declared refresh URL first (no password
+    // re-sent), the refresh answers a fresh token, and the retry succeeds —
+    // one request, zero logins, one refresh, a real answer at the end.
     stubTokenGate.clear();
     seen.length = 0;
     const relogged = await chat7();
-    check('a refusal on the account kind re-logs in and the same call succeeds',
-      relogged.status === 200 && logins.length === 2 && seen.length === 2,
-      'HTTP ' + relogged.status + ' logins=' + logins.length + ' attempts=' + seen.length);
-    check('the retry carried the fresh token, not the refused one',
+    check('a refusal on the account kind refreshes the held token inline and the same call succeeds',
+      relogged.status === 200 && refreshes.length === 1 && logins.length === 1 && seen.length === 2,
+      'HTTP ' + relogged.status + ' refreshes=' + refreshes.length + ' logins=' + logins.length
+        + ' attempts=' + seen.length);
+    const refHit = refreshes[0] || { headers: {}, body: null };
+    check('the refresh sent the refused token as a bearer, the csrf header and an empty object body',
+      refHit.headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20)
+        && refHit.headers['x-webui-csrf'] === '1'
+        && refHit.body && Object.keys(refHit.body).length === 0,
+      'auth=' + String(refHit.headers.authorization).slice(0, 24) + '… csrf='
+        + refHit.headers['x-webui-csrf'] + ' body=' + JSON.stringify(refHit.body));
+    check('the retry carried the refreshed token, not the refused one',
       seen[0].headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20)
-        && seen[1].headers.authorization === 'Bearer acct-token-2-' + '0'.repeat(20),
-      'auths=' + JSON.stringify(seen.map((s) => String(s.headers.authorization).slice(0, 22))));
+        && seen[1].headers.authorization === 'Bearer acct-refresh-1-' + '0'.repeat(20),
+      'auths=' + JSON.stringify(seen.map((s) => String(s.headers.authorization).slice(0, 24))));
     check('the re-login happened inline, not as a second call by the caller',
       relogged.status === 200 && relogged.headers.get('x-glm-key') === 'account',
       'x-glm-key=' + String(relogged.headers.get('x-glm-key')));
 
     const afterRow = accountRow((await status7(admin7)).body);
-    check('the account row counts the re-login and says what it followed',
-      afterRow && afterRow.relogins === 2 && afterRow.hasToken === true && afterRow.health === 'ok'
+    check('the account row counts the relogin and the refresh and says what the relogin followed',
+      afterRow && afterRow.relogins === 1 && afterRow.refreshes === 1
+        && afterRow.hasToken === true && afterRow.health === 'ok'
         && /HTTP 401/.test(String(afterRow.note)),
       JSON.stringify(afterRow));
 
+    // A dead token whose refresh is refused: the hub falls back to the
+    // declared login in the same call, which carries a captcha_verify_param
+    // taken from the minted pool — what chat.z.ai's signin requires. One call:
+    // refresh (fail), login (new token), retry (200).
+    stubTokenGate.clear();
+    refreshValid = false;
+    seen.length = 0;
+    const consumedBeforeFallback = ((await status7(admin7)).body.pool || {}).consumed;
+    const fellBack = await chat7();
+    const consumedAfterFallback = ((await status7(admin7)).body.pool || {}).consumed;
+    const backLogin = logins[logins.length - 1] || { body: {} };
+    check('a refused refresh falls back to the declared login in the same call',
+      fellBack.status === 200 && refreshes.length === 2 && logins.length === 2 && seen.length === 2,
+      'HTTP ' + fellBack.status + ' refreshes=' + refreshes.length + ' logins=' + logins.length
+        + ' attempts=' + seen.length);
+    check('the login reused the call\'s own captcha entry instead of burning a second one',
+      typeof backLogin.body.captcha_verify_param === 'string'
+        && backLogin.body.captcha_verify_param.length > 0
+        && consumedAfterFallback - consumedBeforeFallback === 1,
+      'param=' + String(backLogin.body.captcha_verify_param).slice(0, 60)
+        + ' consumed ' + consumedBeforeFallback + ' -> ' + consumedAfterFallback);
+    check('the login carried the credentials next to the captcha param',
+      backLogin.body.email === 'acct@example.com'
+        && backLogin.body.password === 'pw-never-listed',
+      'email=' + backLogin.body.email);
+    check('the retry after the fallback login carried the fresh login token',
+      seen[1] && seen[1].headers.authorization === 'Bearer acct-token-2-' + '0'.repeat(20),
+      'auth=' + String(seen[1] && seen[1].headers.authorization).slice(0, 24));
+    const backRow = accountRow((await status7(admin7)).body);
+    check('the fallback login is counted and says it used a captcha param',
+      backRow && backRow.relogins === 2 && backRow.refreshes === 1
+        && /minted captcha param/.test(String(backRow.note)),
+      JSON.stringify(backRow));
+    refreshValid = true;
+    refreshStatus = 200;
+
     // A login that also fails: the call answers the upstream status honestly,
     // and the cooldown stops the next call from hammering the login endpoint.
+    // The refresh endpoint refuses too from here on: a session the upstream
+    // killed is not one the refresh endpoint revives.
     stubTokenGate.clear();
     loginStatus = 401;
+    refreshStatus = 401;
+    refreshValid = false;
     seen.length = 0;
     const failed = await chat7();
     check('a refusal whose re-login also fails answers the upstream status, not a fake',
@@ -1246,11 +1359,13 @@ try {
       JSON.stringify(coolRow));
     const afterFailText = (await status7(admin7)).text;
     check('no status view carries the password after any of it',
-      !afterFailText.includes('pw-never-listed') && !afterFailText.includes('acct-token'),
+      !afterFailText.includes('pw-never-listed') && !afterFailText.includes('acct-token')
+        && !afterFailText.includes('acct-refresh'),
       'checked the full /status body');
 
     // Cooldown lifts and the login works again: the account heals by itself.
     loginStatus = 200;
+    refreshStatus = 200;
     await sleep(2100);
     seen.length = 0;
     const healed = await chat7();
@@ -1395,6 +1510,7 @@ try {
 
     // The declared login refuses these credentials: no token, no row.
     loginStatus = 401;
+    refreshValid = false;
     const loginsBeforeBad = logins.length;
     const denied = await contrib(user7, {
       source: 'z.ai', email: 'throwaway-b@example.com', password: 'pw-contrib-b',
@@ -1451,6 +1567,7 @@ try {
     // call still answers. The two-attempt cap still holds — one fall-through
     // per call, so the first contributed row is what the retry reaches.
     loginStatus = 401;
+    refreshValid = false;
     stubTokenGate.clear();
     stubTokenGate.add(tokenA);
     seen.length = 0;

@@ -4,7 +4,7 @@ const dashboardHTML = `<!DOCTYPE html>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>GLM-ZAI-2API (Node.js)</title>
+<title>zai-bridge</title>
 <style>
 * { box-sizing: border-box; margin: 0; padding: 0; }
 body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #0d1117; color: #c9d1d9; min-height: 100vh; padding: 24px; }
@@ -43,7 +43,7 @@ body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-
 <div class="header">
   <div class="dot" id="statusDot"></div>
   <div>
-    <h1>GLM-ZAI-2API (Node.js)</h1>
+    <h1>zai-bridge</h1>
     <div class="sub" id="modeSub">OpenAI-compatible proxy · loading…</div>
   </div>
 </div>

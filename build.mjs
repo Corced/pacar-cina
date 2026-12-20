@@ -1,7 +1,5 @@
 // Build: copy everything in public/ into dist/ verbatim.
-// No bundler needed — the site is plain HTML/CSS/JS, like the original.
-// Research material (app/.repos, fetch-repos.mjs) lives outside public/,
-// so it never reaches the published site.
+// No bundler needed - the site is plain HTML/CSS/JS.
 import { cpSync, rmSync, readdirSync, statSync } from 'node:fs';
 import { join, dirname, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -30,7 +28,7 @@ for (const f of files) {
 // Guard: the published site must stay self-contained static files. The three
 // single-purpose role pages were retired into dashboard tabs; a build that
 // still expects them would fail on a correct tree.
-const required = ['index.html', 'login.html', 'chat.html', 'dashboard.html', 'repos.html'];
+const required = ['index.html', 'login.html', 'chat.html', 'dashboard.html'];
 for (const r of required) {
   if (!files.some((f) => relative(out, f).replaceAll('\\', '/') === r)) {
     throw new Error(`build output is missing ${r}`);

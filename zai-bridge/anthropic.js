@@ -1,6 +1,5 @@
 // anthropic.js - Anthropic Messages API compatibility (/v1/messages).
-// Port of internal/app/anthropic.go from the Go reference: Claude Desktop and
-// Claude Code speak Anthropic's block format, Z.AI speaks OpenAI's string
+// Claude Desktop and Claude Code speak Anthropic's block format, Z.AI speaks OpenAI's string
 // format, so this file is the translator. Pure functions only - the HTTP shape
 // lives in server.js and the upstream call is sendToZAI.
 const { buildToolsSystemPrompt } = require('./tools');
@@ -71,7 +70,7 @@ function sanitizeAnthropicMessages(msgs) {
   return out;
 }
 
-// Official Claude ids -> GLM, per the reference's DESKTOP-GLM-TEST table.
+// Official Claude ids -> GLM, the table the desktop client's tests use.
 // Only exact official ids map: a suffixed id like claude-opus-4-7-think has to
 // fall through to the plain GLM path so parseModelId can peel the suffix off.
 const CLAUDE_TO_GLM = {
@@ -174,7 +173,7 @@ function toolResultText(v) {
 }
 
 // One Anthropic message -> one or more OpenAI messages. Thinking blocks and
-// other unknown block types are dropped, matching the Go reference.
+// other unknown block types are dropped.
 function convertAnthropicMessage(msg) {
   if (!msg || msg.content == null) return [];
   if (typeof msg.content === 'string') return [{ role: msg.role, content: msg.content }];
@@ -266,7 +265,7 @@ function anthropicToolsToOpenAI(tools) {
   return result;
 }
 
-// The framing rides the LAST user message, like the Go reference: GLM treats a
+// The framing rides the LAST user message: GLM treats a
 // leading system block as advice and will narrate an action instead of
 // emitting the tool block.
 function convertAnthropicToolMessages(messages, tools) {

@@ -1,6 +1,5 @@
 // vision.js - image input support for the Z.AI bridge.
-// Port of internal/app/vision.go. Z.AI's completion endpoint takes no inline
-// images: every image is uploaded to /api/v1/files/ first and then referenced
+// Z.AI's completion endpoint takes no inline images: every image is uploaded to /api/v1/files/ first and then referenced
 // by file id, exactly like the chat.z.ai web client. Text-only requests pass
 // through untouched (no `files` entry is ever added for them).
 //

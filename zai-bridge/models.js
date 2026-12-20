@@ -1,7 +1,5 @@
 // models.js - live model list from Z.AI /api/models, cached.
-// Port of internal/app/models.go (itself a port of GLM-Free-API's
-// fetchModelsFromZAI). The live endpoint is WAF-gated against non-browser
-// clients, so the fallback list is the normal answer, not an edge case.
+// The live endpoint is WAF-gated against non-browser clients, so the fallback list is the normal answer, not an edge case.
 // Mirrors GET /api/models as chat.z.ai answers it today (live probe 2026-12:
 // glm-5.4, glm-5.3-flash, glm-5.3).
 const FALLBACK_MODELS = [
@@ -58,7 +56,7 @@ class ModelCatalog {
   }
 
   // Resolves to a model list, never rejects: a broken upstream means the
-  // cached list or the fallback, exactly like the Go reference.
+  // cached list or the fallback.
   async list() {
     if (this.cache.length > 0 && Date.now() - this.cacheAt < this.ttlMs) return this.cache;
     // Inside the backoff window: answer silently, no request and no log spam.

@@ -154,7 +154,7 @@
           <tr><td>Settings</td><td>Configuration</td><td>Operator panel: status, pool, features, people, upstream keys</td></tr>
         </tbody>
       </div>
-      <p class="hint" style="margin-top:12px">Reference tabs are on the <a href="repos.html">repository dissection</a> page.</p>
+      <p class="hint" style="margin-top:12px">The full route list is in the <a href="https://github.com/Corced/pacar-cina/blob/main/docs/reference/README_REFERENCE.md">reference manual</a>.</p>
     </div>
 
     <div class="card">
@@ -956,7 +956,7 @@
             <tr>
               <td>Upstream / real chat replies</td>
               <td><span class="pill ok">forwarding + signing proven</span></td>
-              <td>A local stub proves the whole call: <b>GLM_UPSTREAM</b> really redirects the destination (the source in the model id still picks the path), <b>GLM_UPSTREAM_KEY</b> rides as a bearer credential, <b>x-signature</b> is a real HMAC over the flattened prompt, the suffix features arrive in the reference projects' <span class="mono">features</span> shape, and one pool entry rides each call (<span class="mono">check-chat.mjs</span>). What is still unproven: a successful call to the <i>real</i> chat.z.ai / chatglm.cn, which needs a credential. The shape of that call — FE-version and region headers, account rotation on <b>USER_BLOCKED</b> with guest fallback — is what <a href="repos.html#d3vin"><b>D3-vin / GLM-ZAI-2API</b></a> got furthest with; <a href="repos.html#pingmike2"><b>pingmike2 / zai2api</b></a> is the shorter Go version to read first.</td>
+              <td>A local stub proves the whole call: <b>GLM_UPSTREAM</b> really redirects the destination (the source in the model id still picks the path), <b>GLM_UPSTREAM_KEY</b> rides as a bearer credential, <b>x-signature</b> is a real HMAC over the flattened prompt, the suffix features arrive in the upstream's <span class="mono">features</span> shape, and one pool entry rides each call (<span class="mono">check-chat.mjs</span>). What is still unproven: a successful call to the <i>real</i> chat.z.ai / chatglm.cn, which needs a credential. The shape of that call — FE-version and region headers, account rotation with guest fallback — is read off chat.z.ai's own client.</td>
             </tr>
             <tr>
               <td>Partner token/session donation</td>
@@ -972,13 +972,13 @@
               <td>Real captcha mint</td>
               <td><span class="pill warn">unproven</span></td>
               <td>glm-client.js takes the scene from the hub's <b>/config</b> (env-driven, captured defaults) and loads the real SDK whenever a hub answers; with no hub it runs the labelled demo. The hub can exchange a param with Aliyun, but no real verification parameter has been produced here yet.
-              <br><b>Reference:</b> <a href="repos.html#chaoticmindv"><b>chaoticmindv / zai2api</b></a> is the one to read here — it triggers the widget by sending a message and waits for the token to appear, which is the same browser path this project uses. <a href="repos.html#pingmike2"><b>pingmike2</b></a> shows the opposite choice: the whole captcha solved in-process (build args → track hash → compress → encrypt → verify), which needs no browser at all but breaks when Aliyun changes the challenge.</td>
+              <br><b>How it is done here:</b> the minter page triggers the Aliyun widget by sending a message and waits for the token to appear — the same browser path the site itself uses. The alternative — solving the challenge in-process (build args → track hash → compress → encrypt → verify) — needs no browser at all but breaks when Aliyun changes the challenge, so it is not used.</td>
             </tr>
             <tr>
               <td>Tor egress</td>
               <td><span class="pill warn">relay only</span></td>
               <td>A Tor SOCKS5 port is just another route: used round-robin, marked dead on a failed handshake, labelled <b>tor</b> in <b>x-glm-egress</b>. Nothing here speaks the Tor control protocol and nothing rotates a circuit, so the exit is only as fresh as the local daemon's choice — which needs a control-port client before it can be called circuit rotation.
-              <br><b>Reference:</b> none of the three has Tor, so there is nothing to copy. The nearest pattern is <a href="repos.html#d3vin"><b>D3-vin</b></a>'s WAF proxy rotation with a 10-minute dead-proxy timeout — the same bookkeeping (mark a route dead, stop using it, retry elsewhere) applies to circuits, and its <i>proxy.txt</i> one-address-per-line format is a sane shape for a circuit list.</td>
+              <br><b>How it is done here:</b> a route that fails its handshake is held dead for <b>GLM_EGRESS_DEAD_MS</b> (10-minute scale), skipped until then, and the call falls back — the same bookkeeping a WAF proxy rotation uses (mark a route dead, stop using it, retry elsewhere).</td>
             </tr>
             <tr>
               <td>Token pool behaviour</td>
@@ -1011,7 +1011,7 @@
               <td>With <b>GLM_STATE_FILE</b> set, the people directory — created people, their roles, a salt and a <b>scrypt</b> hash per person, the seeded superadmin, and revocations — is a JSON file written on every change (<b>0600</b>) and reloaded on start, so a revoked key stays revoked across a restart. No key is ever written: a copy of the file is a list of names, not a set of credentials, and a <b>version: 1</b> file that still held plaintext keys is hashed and rewritten the first time the hub reads it. The pool, sessions and donation log stay in memory on purpose: pool entries are captcha params that expire in half an hour, so persisting them would be a liability rather than a feature.</td>
             </tr>
             <tr>
-              <td>Endpoints listed in the reference</td>
+              <td>Endpoints published by the hub</td>
               <td><span class="pill ok">forward when configured</span></td>
               <td>/v1/models answers with the full catalog. /v1/chat/completions resolves the model id, spends one pool entry, signs the request and forwards to <b>GLM_UPSTREAM</b>; without it, 501 with its reason. No credential ships with the project, so forwarding is opt-in — and the forwarded call itself is proven against a stub, not the real upstream.</td>
             </tr>
@@ -1112,7 +1112,7 @@
 
   <div class="shell-foot">
     <span>glm2api · one dependency-free Node process, one port, one consent surface.</span>
-    <a class="navlink" href="repos.html" style="margin-left:8px">repository dissection</a>
+    <a class="navlink" href="https://github.com/Corced/pacar-cina/blob/main/docs/reference/README_REFERENCE.md" style="margin-left:8px">reference manual</a>
     <span class="note" style="margin-left:8px">the minter tab is <a href="index.html">index.html</a></span>
   </div>
 

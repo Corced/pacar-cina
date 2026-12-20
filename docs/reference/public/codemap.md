@@ -9,8 +9,8 @@ Each page is a self-contained document that loads shared scripts with `<script
 src>` and calls a namespace it exposes on `window`.
 
 This is the *partner surface* of the project: the minter tab partners keep open,
-the chat page every signed-in role uses, the sign-in front door, the 8-tab
-dashboard that is now every role's home, and a reference-projects write-up. The
+the chat page every signed-in role uses, the sign-in front door, and the 8-tab
+dashboard that is now every role's home. The
 three single-purpose role pages (`user.html`, `partner.html`, `admin.html`) are
 gone: their content is the Accounts, Stats and Settings tabs.
 
@@ -54,9 +54,8 @@ access check.
 **Design tokens in one file.** `minter.css` defines the recorded GitHub-dark
 palette (`--bg #0d1117`, `--fg #e6edf3`, `--acc #2ea043`), the `.card` /
 `.stat` / `.warnbox` / `.dot` primitives and the nav bar. The other three
-stylesheets only add per-page layout: `role.css` (login/chat), `dashboard.css`
-(the 8-tab shell: tab bar, panels, tables), `repos.css` (long-form comparison
-page).
+stylesheets only add per-page layout: `role.css` (login/chat) and
+`dashboard.css` (the 8-tab shell: tab bar, panels, tables).
 
 **Background-tab keep-alive.** `minter.js`, `roles.js` and `accounts.js` arm a
 silent AudioContext oscillator (30 Hz, gain 0.01) on the first
@@ -175,7 +174,7 @@ one hub-filled nav slot, a tab bar, and 8 `<section class="tab-panel">` blocks,
 driven by `dashboard.js` plus one script per tab, each mounting once through
 `registerDashEnter`; `index.html` is static markup whose ids (`w-state`,
 `w-served`, `w-inflight`, `w-dot`, `w-msg`, `w-ip`, `w-keep`, `wlog`) are the
-entire contract with `minter.js`; `repos.html` is pure content, no script.
+entire contract with `minter.js`.
 
 **Where a role lands.** `ROLE_HOME` in `server/hub.mjs` points every role at
 `/dashboard.html`, and `ROLES.HOME` in `roles.js` matches it, so the front door
@@ -192,7 +191,6 @@ signed out too.
 | `dashboard.html` (every role's home) | `dashboard.css`, `dashboard.js`, then `chat.js`, `user.js` and the 8 tab scripts | `GET /session` (probe + 5 s), `GET /status`, `GET /status/self`, `POST /session`, `/upstream/keys`, `/tokens`, `/features`, `/people`, `/v1/models`, `POST /v1/chat/completions` — per tab, each refused honestly for a role that may not use it |
 | `chat.html` | `minter.css`, `role.css`, `chat.js` | `GET /v1/models`, `POST /v1/chat/completions` (headers `x-glm-chat`/`-caller`/`-pool`/`-model-known`/`-chat-continued`) |
 | Session counters | `/status` `activeSessions`, `expiredSessions`, `sessionTtlMs`; expiry is enforced in `readSession`, not by the cookie |
-| `repos.html` | `minter.css`, `repos.css` | — (static content) |
 
 Every page except `login.html` contains the `<!--nav-->` marker the hub fills.
 `glm-client.js` is only loaded by the minter flow; a page that calls

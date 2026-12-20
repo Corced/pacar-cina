@@ -7,7 +7,7 @@ const root = dirname(fileURLToPath(import.meta.url));
 const files = [];
 function walk(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.name === '.git' || entry.name === '.repos' || entry.name === 'dist') continue;
+    if (entry.name === '.git' || entry.name === 'dist') continue;
     const path = join(dir, entry.name);
     if (entry.isDirectory()) walk(path);
     else if (entry.isFile() && entry.name.toLowerCase().endsWith('.md')) files.push(path);

@@ -54,12 +54,10 @@ jobs, donations and the chat ledger never do). `docs/archive/HANDOFF.md` is the 
 | `Dockerfile` | one always-on image (`node:22-alpine`, `NODE_ENV=production`, a `/data` volume); `.dockerignore` keeps `node_modules`, `dist` and `.env` out of it |
 | `public/` | the entire published site (see `public/codemap.md`) |
 | `dist/` | build output — generated, never edit |
-| `.repos/` | downloaded reference-project archives (research material, never published) |
 | `check-*.mjs` | the suites `npm run check` runs |
 | `doctor.mjs` | reads the gap list from `docs/archive/HANDOFF.md` and prints what closes each one; `live` makes one real upstream call and reports `PROVEN` or the exact refusal |
 | `check-chat.mjs` | chat forwarding against a local upstream stub: signing, pool spend, refund, the per-address and per-caller 429 |
 | `check-people.mjs` | the people directory: create, revoke (key + sessions + sockets), rotate, the state file, hashing at rest, the seeded superadmin across a restart |
-| `fetch-repos.mjs` | downloads the three reference projects into `.repos/` |
 | `.slim/codemap.json` | codemap change-detection state |
 
 ## Repository directory map
@@ -69,7 +67,6 @@ jobs, donations and the chat ledger never do). `docs/archive/HANDOFF.md` is the 
 | `server/` | HTTP + WebSocket backend: config, key→role→person identity, HMAC session cookies, mint job board, token pool life cycle, Aliyun verification, OpenAI-shaped chat forwarding, role-gated static serving with injected nav | [View Map](server/codemap.md) |
 | `public/` | The published static site: seven pages, six IIFE scripts, four stylesheets, with a hub-or-demo dual mode and a `<!--nav-->` slot the hub fills | [View Map](public/codemap.md) |
 | `dist/` | Build output, byte-identical copy of `public/`; served by the hub on the same origin as the socket | — (generated) |
-| `.repos/` | Reference-project archives + `fetch-repos.mjs`; excluded from build and publish | — (research) |
 
 ## Data flow, at a glance
 

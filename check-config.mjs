@@ -559,7 +559,7 @@ try {
       'HTTP ' + adminRoot.status + ' ' + adminRoot.location);
 
     // Pages still open to any signed-in role, as before.
-    for (const page of ['/index.html', '/repos.html']) {
+    for (const page of ['/index.html', '/chat.html']) {
       const partnerPage = await getJson(base, page, partner.cookie, 'manual');
       check('any signed-in role may load ' + page,
         partnerPage.status === 200, 'HTTP ' + partnerPage.status);
@@ -574,8 +574,8 @@ try {
     check('the bar says which role is reading', /data-role="admin"/.test(ah));
     check('the admin bar marks the dashboard as the current page',
       /navlink here[^>]*href="\/dashboard\.html"/.test(ah));
-    check('the admin bar offers the minter and the reference page',
-      /href="\/index\.html"/.test(ah) && /href="\/repos\.html"/.test(ah));
+    check('the admin bar offers the minter and no dissection page',
+      /href="\/index\.html"/.test(ah) && !/href="\/repos\.html"/.test(ah));
     check('the admin bar offers no retired page',
       !/href="\/(admin|partner|user)\.html"/.test(ah));
 
@@ -587,7 +587,7 @@ try {
       partnerPage.status === 200 && /class="nav"/.test(ph), 'HTTP ' + partnerPage.status);
     check('the bar says partner, not admin', /data-role="partner"/.test(ph));
     check('the partner bar offers the minter', /href="\/index\.html"/.test(ph));
-    check('the partner bar offers no reference page', !/href="\/repos\.html"/.test(ph));
+    check('the partner bar offers no dissection page', !/href="\/repos\.html"/.test(ph));
 
     // The chat page is the one page every signed-in role shares, and the only
     // one a person can use without curl. It has to be reachable, gated, and in

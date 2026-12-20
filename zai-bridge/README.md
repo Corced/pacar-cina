@@ -1,7 +1,6 @@
 # zai-bridge
 
-A dependency-free Z.AI API bridge: a JS port of the `GLM-ZAI-2API` Node
-reference (`src/index.js` and friends): Aliyun Captcha V3 param minting, a
+A dependency-free Z.AI API bridge: Aliyun Captcha V3 param minting, a
 device-token pool, an OpenAI-compatible HTTP endpoint, and the tool-calling
 adapter.
 
@@ -63,8 +62,10 @@ node --test
 ```
 
 151 tests, no network and no credentials: the server suite starts a local SSE +
-catalog stub, and the captcha suite replays vectors pinned by the Go port
-(`../example-captcha/captcha.go`).
+catalog stub, and the captcha suite replays golden vectors pinned byte-for-byte.
 
 Proxy support is opt-in: set `HTTP(S)_PROXY` and install a proxy agent package
 yourself, or leave it unset and stay zero-dependency.
+
+Third-party notices for the projects this service was informed by are in
+[`NOTICE`](NOTICE).

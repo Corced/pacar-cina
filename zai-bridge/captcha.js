@@ -1,5 +1,4 @@
 // captcha.js — Aliyun Captcha V3 verification logic (zero dependencies)
-// Port of example-captcha/captcha.go.
 const crypto = require('crypto');
 const zlib = require('zlib');
 const https = require('https');

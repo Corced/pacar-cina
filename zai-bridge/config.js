@@ -3,7 +3,7 @@
 // the variables yourself; process.env is all this reads.
 const path = require('path');
 
-const rawAuthToken = process.env.AUTH_TOKEN !== undefined ? process.env.AUTH_TOKEN.trim() : 'd3vin';
+const rawAuthToken = process.env.AUTH_TOKEN !== undefined ? process.env.AUTH_TOKEN.trim() : 'zai-local';
 const authDisabled =
   process.env.AUTH_ENABLED === 'false' ||
   rawAuthToken === '' ||
@@ -14,7 +14,7 @@ const config = {
   host: process.env.HOST || '0.0.0.0',
   port: parseInt(process.env.PORT || '8080', 10),
   authEnabled: !authDisabled,
-  authToken: rawAuthToken || 'd3vin',
+  authToken: rawAuthToken || 'zai-local',
   zaiToken: (process.env.ZAI_TOKEN || '').trim(),
   dbPath: path.resolve(process.cwd(), process.env.DB_PATH || 'tokens.sqlite'),
   logLevel: (process.env.LOG_LEVEL || 'info').toLowerCase(),

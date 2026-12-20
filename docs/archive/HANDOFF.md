@@ -67,8 +67,8 @@ npm run check     # the whole test suite (see Verifying)
 ```
 
 `.env` is only read by `npm run hub:env` — the hub itself looks for no dot env.
-`dist/`, `.slim/` and `.repos/` are generated or downloaded and git-ignored;
-`npm run build` and `node fetch-repos.mjs` bring them back.
+`dist/` and `.slim/` are generated and git-ignored; `npm run build` brings
+`dist/` back.
 
 Open the hub's address. You land on the sign-in page — that is deliberate, `/`
 redirects there. Keys are printed to the console at startup when you have not
@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (482 assertions: 73 hub,
-157 config, 9 multi-partner, 167 chat, 76 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (489 assertions: 73 hub,
+157 config, 9 multi-partner, 174 chat, 76 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -430,7 +430,7 @@ The whole path is proven against a local stub instead of an unreachable host:
 `GLM_UPSTREAM` really redirects the destination (the source in the model id
 still picks the path, so `cn/…` keeps its own endpoint), the credential rides as
 a bearer token, `x-signature` is a real HMAC over the flattened prompt, and the
-suffix features arrive in the reference projects' `features` shape
+suffix features arrive in the upstream client's `features` shape
 (`check-chat.mjs`, 98 assertions). But it has **never made a successful call to
 chat.z.ai or chatglm.cn**, because no real credential has been tried.
 
@@ -587,18 +587,16 @@ _Close them by:_ a long-run tab test, and a pixel comparison at 390 px.
    with matching `disconnected` lines mean the tab was throttled and the page's
    backoff reconnected — that is the interesting result, not a failure.
 3. Record: minutes observed, `served` before and after, and the reconnect count.
-4. 390 px: open the reference upstream page and `public/index.html` side by side
-   in a real browser at 390×844, screenshot both, and diff them. Record the
-   percentage and the specific elements that differ (the earlier numbers came
-   from the same method at 1440 and 768). A single number with no diff image is
+4. 390 px: open `public/index.html` in a real browser at 390×844, screenshot
+   it, and record the elements that do not fit or overlap. A single number with
+   no screenshot is not evidence — attach or name the file next to the note. A single number with no diff image is
    not evidence — attach or name the file next to the note.
 
 ### 5. Only one token source is modelled end to end
 
 Both `chat.z.ai` and `chatglm.cn` have origins and model ids, and the redirect
-keeps each one's own path — but the collector work and the reference projects
-centre on z.ai. Whether chatglm.cn issues usable tokens the same way is
-untested.
+keeps each one's own path — but the collector work centres on z.ai. Whether
+chatglm.cn issues usable tokens the same way is untested.
 
 _Close it by:_ one live capture against chatglm.cn with a credential, recorded
 alongside the z.ai one.
@@ -610,7 +608,7 @@ body, which is the finding.
 1. Repeat gap 1's token capture on chatglm.cn instead: same devtools method, same
    `Authorization` header, and note whether the token is a JWT (the hub needs the
    `id` claim for `x-signature`; a non-JWT yields an empty account id, which the
-   reference projects also tolerate).
+   site's client tolerates).
 2. Point the hub at it — the `cn/` prefix keeps the source's own path, so only
    the origin changes:
    ```powershell
@@ -722,7 +720,7 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-hub.mjs`       | 73                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`                     |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
 | `check-config.mjs`    | 157                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, server-side session expiry, a pool that survives a restart |
-| `check-chat.mjs`      | 167                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline re-login heal, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
+| `check-chat.mjs`      | 174                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
 | `check-people.mjs`    | 76                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets are asserted absent from both state stores, every route view and the log, and the account does not resurrect after a restart |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |
@@ -734,8 +732,8 @@ verify endpoint (a stub that answers `code 110` after a delay), which is how the
 donation cap is observed without a network.
 
 `check-links.mjs` validates anchors too — it used to strip them, which silently
-unchecked the deep links from the admin gaps table into `repos.html`. If you add
-an anchor, add the link that uses it; the suite now catches a rename.
+unchecked the deep links into dashboard tabs. If you add an anchor, add the
+link that uses it; the suite now catches a rename.
 
 ---
 
@@ -763,30 +761,12 @@ public/prompts.js     Prompts tab.
 public/retry.js       Retry rules tab.
 public/settings.js    Settings tab: the operator panel.
 public/roles.js       the sign-in page's key field and captcha gate.
-public/repos.html     the three reference projects, dissected.
 public/minter.css     the original's design tokens; also the nav bar's styles.
 check-*.mjs           the suite.
 START-HERE.md         the orientation page (read before this note).
 Dockerfile            one always-on image; .dockerignore keeps secrets out of it.
-.repos/               downloaded reference sources — never published.
 ```
 
 `README_REFERENCE.md` is the long version: every route with its auth requirement, every
 environment variable with its default and the reason for it, and the mint
 protocol written out as a message diagram.
-
-## The reference projects
-
-`repos.html` dissects all three. In one line each:
-
-- **pingmike2/zai2api** — Go, one binary, SQLite token store consumed FIFO,
-  in-process Aliyun captcha, one static proxy. Shorter: read it first.
-- **D3-vin/GLM-ZAI-2API** — most complete: three protocols, vision, tool calling,
-  browser TLS fingerprint, account pool with rotation, rotating WAF proxies,
-  in-process captcha.
-- **chaoticmindv/zai2api** — Node rewrite for Windows; Playwright stealth
-  collector harvests device tokens into SQLite.
-
-None of them has a partner surface, a page a third person opens, or work spread
-across several contributed egress points. That is the gap this project fills.
-Nothing here needs them at runtime — they are reference reading.

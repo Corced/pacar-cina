@@ -90,7 +90,7 @@ node server/hub.mjs
 A token can instead be contributed at runtime: **Accounts** tab → *Lend an
 upstream bearer token* (any signed-in role; the hub probes it once and never
 writes it to disk). *Lend an email+password account* needs the operator's
-`GLM_ZAI_LOGIN_URL` / `GLM_CN_LOGIN_URL` declared first. The credential order
+`GLM_ZAI_LOGIN_URL` / `GLM_CN_LOGIN_URL` declared first (and `GLM_ZAI_REFRESH_URL` / `GLM_CN_REFRESH_URL` to renew a held token before a login). The credential order
 per call is: contributed pool token → operator account → contributed accounts
 → `GLM_UPSTREAM_KEY`, capped at two attempts.
 
@@ -148,8 +148,8 @@ CAPTCHA_ACCESS_KEY=…
 CAPTCHA_SECRET_KEY=…
 ```
 
-Everything else has a default: `HOST=0.0.0.0`, `PORT=8080`, `AUTH_TOKEN=d3vin`
-(the API key clients send as `Authorization: Bearer d3vin`; set it, or set it to
+Everything else has a default: `HOST=0.0.0.0`, `PORT=8080`, `AUTH_TOKEN=zai-local`
+(the API key clients send as `Authorization: Bearer zai-local`; set it, or set it to
 empty/`none`/`false` or `AUTH_ENABLED=false` to disable auth), `ZAI_TOKEN`
 (optional), `DB_PATH=tokens.sqlite` (the device-token pool), `ZAI_BASE_URL`
 (upstream origin, default `https://chat.z.ai`).
@@ -188,7 +188,7 @@ OpenAI shape:
 ```powershell
 curl.exe http://127.0.0.1:8080/v1/chat/completions `
   -H "content-type: application/json" `
-  -H "authorization: Bearer d3vin" `
+  -H "authorization: Bearer zai-local" `
   -d '{"model":"glm-5.3-flash","messages":[{"role":"user","content":"hello"}]}'
 ```
 
@@ -272,7 +272,7 @@ Examples: `glm-5.3-flash-think`, `glm-5.3-flash-deepresearch-search-think`,
 | --- | --- |
 | `501` with a reason on a hub chat call | `GLM_UPSTREAM` is unset. Design, not a bug. |
 | `401` on a hub script call | `GLM_CHAT_AUTH=required`: pass `Authorization: Bearer <hub key>` or sign in. |
-| `401` on a bridge call | Set the client's API key to `AUTH_TOKEN` (default `d3vin`). |
+| `401` on a bridge call | Set the client's API key to `AUTH_TOKEN` (default `zai-local`). |
 | `EADDRINUSE` | Another process is on the port (5082 hub / 8080 bridge). Stop it. |
 | Hub restarted, keys stopped working | No `GLM_KEYS`: new keys are generated each start. |
 | Hub restarted, everyone signed out | No `SESSION_SECRET`: a new cookie key is made each start. |

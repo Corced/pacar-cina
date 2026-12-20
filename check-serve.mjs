@@ -4,8 +4,8 @@
 const base = process.argv.slice(2).join(' ').trim();
 if (!base) { console.error('usage: node check-serve.mjs <base-url>'); process.exit(1); }
 
-const paths = ['/', '/index.html', '/login.html', '/dashboard.html', '/chat.html', '/repos.html',
-  '/minter.css', '/role.css', '/dashboard.css', '/repos.css',
+const paths = ['/', '/index.html', '/login.html', '/dashboard.html', '/chat.html',
+  '/minter.css', '/role.css', '/dashboard.css',
   '/minter.js', '/roles.js', '/glm-client.js', '/dashboard.js'];
 let bad = 0;
 

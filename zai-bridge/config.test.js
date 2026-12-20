@@ -29,12 +29,12 @@ function loadConfigWith(envOverrides) {
   }
 }
 
-test('defaults match the reference config', () => {
+test('defaults are the documented ones', () => {
   const c = loadConfigWith({});
   assert.equal(c.host, '0.0.0.0');
   assert.equal(c.port, 8080);
   assert.equal(c.authEnabled, true);
-  assert.equal(c.authToken, 'd3vin');
+  assert.equal(c.authToken, 'zai-local');
   assert.equal(c.zaiToken, '');
   assert.equal(c.dbPath, path.resolve(process.cwd(), 'tokens.sqlite'));
   assert.equal(c.logLevel, 'info');

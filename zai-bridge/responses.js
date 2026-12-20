@@ -1,6 +1,5 @@
 // responses.js - OpenAI Responses API (/v1/responses) translation helpers.
-// Port of internal/app/responses.go: Codex CLI speaks only the Responses
-// surface; input items map onto OpenAI-style messages for the Z.AI pipeline
+// Codex CLI speaks only the Responses API's surface; input items map onto OpenAI-style messages for the Z.AI pipeline
 // and the result is assembled back into message / function_call items.
 const crypto = require('crypto');
 

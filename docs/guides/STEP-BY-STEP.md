@@ -144,8 +144,10 @@ itself**.
    - **409** — these exact credentials are already contributed (one row each).
 3. A success returns an `id` and `health: ok`. Your table shows the account by
    id — the email is shown nowhere, and the password is held in memory only.
-4. When the upstream later refuses the session, the hub re-logs in by itself
-   and the **Re-logins** counter climbs. That is the point of this kind.
+4. When the upstream later refuses the session, the hub renews it through the
+declared refresh URL first (**Refreshes** climbs, no password re-sent) and
+falls back to a declared login (**Re-logins**) when the refresh refuses. That
+is the point of this kind.
 
 What you cannot bring is a login *contract*: the login URL always comes from the
 operator's environment, so a URL pasted in the request body is ignored.
@@ -182,7 +184,7 @@ pool-unverified | account | env | none` — and whether a SOCKS5 route carried i
 (`x-glm-egress`). The hub's credential order is: **contributed pool tokens →
 the operator's own account → contributed accounts → `GLM_UPSTREAM_KEY`**,
 capped at **two attempts per call**. A refusal on an account kind tries that
-source's declared login inline once, then retries with the fresh token.
+source's declared refresh first (when a token is held, no password re-sent) and then its declared login inline, then retries with the fresh token. The login presents the call's own spent pool entry as `captcha_verify_param`.
 
 ---
 
@@ -205,9 +207,9 @@ contributed credential — they are memory-only by design.
 1. Sign in as **admin** and open **Settings**. It reads `GET /status`:
    - `upstreamKeys` — every contributed token: `health`, `uses`, `lastUsed`;
    - `upstreamAccounts` — the operator's own account per source: `configured`,
-     `hasToken`, `relogins`, `coolingUntil`;
+     `hasToken`, `relogins`, `refreshes`, `coolingUntil`;
    - `contributedAccounts` (raw JSON, no card) — the visitor-contributed
-     accounts: `id`, `source`, `addedBy`, `health`, `hasToken`, `relogins`.
+     accounts: `id`, `source`, `addedBy`, `health`, `hasToken`, `relogins`, `refreshes`.
 2. One real call, end to end:
 
    ```powershell

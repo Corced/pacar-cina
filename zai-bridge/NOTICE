@@ -1,0 +1,42 @@
+zai-bridge was informed by the public source of the following projects. No code
+was copied; the notices below are kept because the upstream authors ask that
+their notices travel with copies or substantial portions of their work.
+
+--------------------------------------------------------------------------------
+D3-vin/GLM-ZAI-2API — LICENSE
+--------------------------------------------------------------------------------
+
+Educational Use License
+
+Copyright (c) 2024-2026 D3vin
+
+This software is provided for educational and research purposes only.
+
+Permission is granted to use, copy, and modify this software for personal,
+educational, and research purposes, provided that this notice is included
+in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR ANY CLAIM, DAMAGES OR
+OTHER LIABILITY ARISING FROM THE USE OF THIS SOFTWARE.
+
+This software is not affiliated with, endorsed by, or sponsored by
+Z.AI or Alibaba Cloud. All trademarks belong to their respective owners.
+
+--------------------------------------------------------------------------------
+pingmike2/zai2api — LICENSE
+--------------------------------------------------------------------------------
+
+Provided as-is for educational and interoperability purposes.
+Use responsibly and in accordance with Z.AI's terms of service.
+
+No warranty, express or implied, is provided with this software.
+The author is not liable for any misuse, damage, or loss arising
+from the use of this software.
+
+Use responsibly and in accordance with Z.AI's terms of service.
+
+--------------------------------------------------------------------------------
+chaoticmindv/zai2api — no licence file was shipped with the source read; it is
+credited for design reference only, with no copied code.
+--------------------------------------------------------------------------------

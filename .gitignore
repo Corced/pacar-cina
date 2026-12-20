@@ -4,11 +4,9 @@
 !.env.example
 
 # `npm run build` output. The hub serves public/, not this, and check-html
-# reads it after a build — so it is regenerated, never edited.
+# reads it after a build, so it is regenerated, never edited.
 dist/
 captcha/
-captcha-example/
-example-captcha/
 
 # zai-bridge runtime state: the collected device-token pool.
 tokens.sqlite
@@ -16,10 +14,6 @@ tokens.sqlite-*
 
 # Codemap tool state (file fingerprints for change detection). Local only.
 .slim/
-
-# Reference-project archives, downloaded by `node fetch-repos.mjs`.
-# Research material; never published, never needed at runtime.
-.repos/
 diagram.png
 # Zero runtime dependencies, but a stray `npm install` should not be committed.
 node_modules/

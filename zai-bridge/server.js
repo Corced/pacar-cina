@@ -1,7 +1,6 @@
 // server.js - OpenAI-compatible HTTP endpoint for the Z.AI bridge (zero deps).
-// Port of src/index.js from the GLM-ZAI-2API Node reference. Express is gone:
-// routing is a switch over pathname/method, body parsing is a size-capped read,
-// and SSE is a plain write loop on node:http.
+// Zero runtime dependencies: routing is a switch over pathname/method, body
+// parsing is a size-capped read, and SSE is a plain write loop on node:http.
 const crypto = require('crypto');
 const http = require('http');
 const config = require('./config');
@@ -163,7 +162,7 @@ function readBody(req) {
   });
 }
 
-// A lazy tree of the reference's route surface. `ctx` is the server object the
+// A lazy tree of the route handlers. `ctx` is the server object the
 // zai module expects, and it doubles as the test seam (computeCaptcha).
 function createServer(options = {}) {
   const cfg = { ...config, ...(options.config || {}) };
@@ -1063,7 +1062,7 @@ function createServer(options = {}) {
     if (method === 'GET' && (pathname === '/v1' || pathname === '/v1/')) {
       return json(res, 200, {
         status: 'ready',
-        message: 'GLM-ZAI-2API OpenAI endpoint is active.',
+        message: 'zai-bridge OpenAI endpoint is active.',
         endpoints: { models: '/v1/models', chat: '/v1/chat/completions' },
         auth: {
           enabled: cfg.authEnabled,

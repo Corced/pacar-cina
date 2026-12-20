@@ -225,7 +225,7 @@ test('GET / serves the dashboard', async (t) => {
   assert.equal(res.status, 200);
   assert.match(res.headers.get('content-type'), /text\/html/);
   const html = await res.text();
-  assert.match(html, /GLM-ZAI-2API/);
+  assert.match(html, /zai-bridge/);
 });
 
 // ---- chat completions ----------------------------------------------------

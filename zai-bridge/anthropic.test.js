@@ -1,5 +1,4 @@
 // anthropic.test.js - Claude <-> OpenAI translation, name mapping, tool framing.
-// Mirrors internal/app/anthropic.go from the Go reference.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {

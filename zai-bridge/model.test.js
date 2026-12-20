@@ -1,5 +1,4 @@
-// model.test.js - Model normalization and request-body shaping, mirroring the
-// reference suite (zai2api/test/models.test.js) against the dependency-free port.
+// model.test.js - Model normalization and request-body shaping.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const {

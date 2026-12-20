@@ -30,7 +30,7 @@ test('repairUnescapedQuotes', () => {
 test('parseEmbeddedJSON with unescaped quotes', () => {
   const content =
     '已推送。现在去 issue 回复：\n' +
-    '{"name":"terminal","arguments":{"command":"cd /root/zai2api && gh issue comment 1 --repo pingmike2/zai2api --body "## 已修复""}}';
+    '{"name":"terminal","arguments":{"command":"cd /srv/app && gh issue comment 1 --body "## 已修复""}}';
 
   const tools = [
     {

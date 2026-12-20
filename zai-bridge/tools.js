@@ -616,8 +616,7 @@ function parseAgentMarkerCalls(content) {
     .filter((tc) => tc.function.name !== '');
 }
 
-// extractAgentToolCalls keeps the Go shape (random-ish ids), used by tests
-// and mirrors toolstream.go's exported helper.
+// extractAgentToolCalls keeps the random-ish ids the tests pin.
 function extractAgentToolCalls(content) {
   return prepareAgentMarkerCalls(content);
 }

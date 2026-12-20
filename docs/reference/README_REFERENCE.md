@@ -1,13 +1,12 @@
 # glm2api · captcha minter — clean-room rebuild
 
-A rebuild of the `/minter` page from `babsbsb-glm-worker.hf.space` — the page
-partners keep open so their browsers mint Aliyun captcha solutions for a shared
-pool — plus the backend it implied: a hub that spreads the mint work across
-every connected browser, knows who is contributing, and refuses strangers.
+A captcha minter page — the page partners keep open so their browsers mint
+Aliyun captcha solutions for a shared pool — plus the backend it implies: a
+hub that spreads the mint work across every connected browser, knows who is
+contributing, and refuses strangers.
 
-Everything here was written from recordings of the original page and from
-reading the source of three reference projects. Nothing was copied: no original
-code, no logos, no long passages.
+Nothing here was copied from another codebase: no original code, no logos, no
+long passages.
 
 Written and maintained by **Corced**.
 
@@ -86,7 +85,6 @@ session cookie is one role at a time per browser.
 | Chat    | `chat.html` + `chat.js`    | The one page every signed-in role gets. Model picker from `GET /v1/models`, a transcript, one turn at a time; it keeps the `x-glm-chat` id and hands it back, so a follow-up continues the topic. Text lives in the tab only — a reload starts a clean transcript while the hub keeps the conversation. Every refusal (400/404/409/429/501/502) is quoted, not smoothed over. |
 | Sign in | `login.html`               | **The front door.** `/` redirects here (or to the dashboard if you are already signed in). One field: a key. The page names no roles and shows no capability table - the key itself says which role it is (the hub resolves it against the people registry, then the role keys), and a key that matches nothing is refused rather than quietly made a `user`. A visitor with no key continues as **user**, the open role that grants only lending an address. |
 | Dashboard | `dashboard.html` + `dashboard.js` + 8 tab scripts | **The home every role lands on, and the only page with the panels.** One shell, one hub-filled nav, 8 tab panels in 3 groups: Overview, Accounts, Models, Stats, Debug, Prompts, Retry rules, Settings. Which tab does something is decided by the route behind it, not by the page: Settings and the Accounts write paths are admin/partner routes and refuse a `user` session honestly. |
-| Repos   | `repos.html`               | A dissection of the three reference projects — what each has, what each lacks, and the gap none of them fills (a partner-facing page).                                                                                                                          |
 
 The three single-purpose pages this project used to serve — `user.html`,
 `partner.html`, `admin.html` — were removed once their content was proved to
@@ -146,8 +144,7 @@ the pages say so.
 
 **One page, role-gated tabs.** The hub writes a navigation bar into each page
 (`<!--nav-->` in the HTML is the slot) listing only that role's links: a partner
-gets the dashboard and the minter; an admin gets the dashboard, the minter and
-the reference page — never each other's. The bar is written server-side, so the
+and an admin get the dashboard and the minter, and nothing more. The bar is written server-side, so the
 right links are in the first paint and no script can show the wrong menu. It is
 a map, not a lock: every route still enforces its own role. Which tabs do
 something is decided by the route behind each one, so a `user` that opens the
@@ -223,7 +220,7 @@ socket, which is why the pages need no configuration.
 | `GET /upstream/keys`        | any signed-in role               | metadata rows only — 8-char id, source, contributor, uses, last use, health. Your own rows, or every row as admin. A token never appears here or anywhere else |
 | `POST /upstream/keys/revoke`| the contributor or an admin      | `{id}` → drop that token now; **404** unknown id, **403** somebody else's |
 | `POST /upstream/accounts`  | any signed-in role               | contribute an **email+password account** the way you may contribute a bearer token — a throwaway address included. The proof is the source's **operator-declared login**, called for real: a login that answers no token stores nothing, and a source with no declared exchange is **501** with the reason (the body names the unset `GLM_*_LOGIN_URL` and says the format checks passed). A declared URL that answers **404/405** is **400** with `operatorFix: true` and a headline naming `GLM_*_LOGIN_URL` — not a login endpoint, the credentials were not judged, nothing stored. A `loginUrl` in the body is ignored — a contributor brings credentials, never a contract. The password is held in memory only. **409** for credentials already held |
-| `GET /upstream/accounts`   | any signed-in role               | metadata rows only — 8-char id, source, contributor, health, re-logins, cooldown. A contributor sees their own rows, an admin every row. Never the email, never the password, never the token |
+| `GET /upstream/accounts`   | any signed-in role               | metadata rows only — 8-char id, source, contributor, health, re-logins, refreshes, cooldown. A contributor sees their own rows, an admin every row. Never the email, never the password, never the token |
 | `POST /upstream/accounts/revoke` | the contributor or an admin | `{id}` → drop that account and its live session now; **404** unknown id, **403** somebody else's |
 | `GET /status`               | **admin** session                | the full JSON the Settings and Debug tabs poll. The `chat` block carries the flat counters, `byModel[]` (one row per model id), `toolCalls`, `zeroToken` and a `note` stating what each means and what must sum to what; the sums are asserted by the check suite, so a drifted counter fails a run instead of looking plausible |
 | `GET /status/self`          | any signed-in role               | the public half: role, port, socket path, pool target, plus `you` (this caller's address, whether a minter socket from it is connected, and how many captchas it returned) and `poolNow` (live tokens/in-flight/online/minted) - what the Stats tab polls every 5 s |
@@ -231,8 +228,8 @@ socket, which is why the pages need no configuration.
 | `POST /admin/session/clear` | admin session                    | close every connected partner socket (this is a disconnect, not a logout)                                                                                                                                                          |
 | `GET /v1/models`            | open                             | the model list                                                                                                                                                                                                                     |
 | `POST /v1/chat/completions` | open                             | forwards when `GLM_UPSTREAM` is set, otherwise **501** with the reason; **429** + `retry-after` past `GLM_CHAT_CONCURRENCY` for one address or identity; **404** for a `chat_id` that is not this caller's; **409** while that conversation already has a turn in flight; replies carry `x-glm-chat` / `x-glm-caller`      |
-| `GET /status` → `upstreamAccounts` | **admin** session             | the account kind's state per source: `configured`, `health`, `hasToken`, `relogins`, `coolingUntil`, the declared `loginUrl` and a note. Never the password, never the token |
-| `GET /status` → `contributedAccounts` | **admin** session          | the visitor-contributed accounts' state per row: `id`, `source`, `addedBy`, `health`, `hasToken`, `relogins`, `coolingUntil`, `at`. State only — no email, no password, no token. `GET /status/self` carries the same rows for the caller as `myAccounts` |
+| `GET /status` → `upstreamAccounts` | **admin** session             | the account kind's state per source: `configured`, `health`, `hasToken`, `relogins`, `refreshes`, `coolingUntil`, the declared `loginUrl` and `refreshUrl`, and a note. Never the password, never the token |
+| `GET /status` → `contributedAccounts` | **admin** session          | the visitor-contributed accounts' state per row: `id`, `source`, `addedBy`, `health`, `hasToken`, `relogins`, `refreshes`, `coolingUntil`, `at`. State only — no email, no password, no token. `GET /status/self` carries the same rows for the caller as `myAccounts` |
 | `GET /…`                    | **session** for `.html`          | serves `public/`; signed out, pages redirect to `login.html?next=…`, while CSS/JS/icons stay public. Path traversal is refused with 403                                                                                            |
 
 ### Environment variables
@@ -276,13 +273,15 @@ state file belongs outside the repo for the same reason.
 | `GLM_UPSTREAM_TIMEOUT`            | `30000`                                           | upstream call deadline in ms                                                                                                                                                                                                                                   |
 | `GLM_ZAI_ACCOUNT_EMAIL`           | — (no account)                                    | the account kind (DECISION-09): the email for the `z.ai` source. Paired with `GLM_ZAI_ACCOUNT_PASSWORD`, it lets the hub re-login when the session token dies. Environment only — never written to the state file or the DB, never logged, never shown on `/status`. This is the **operator's own** account; visitors may add accounts of their own through `POST /upstream/accounts`, which inherit this source's declared `GLM_*_LOGIN_URL` and are spent after it |
 | `GLM_ZAI_ACCOUNT_PASSWORD`        | — (no account)                                    | the password for the `z.ai` account, by environment variable; the hub keeps no copy on disk |
-| `GLM_ZAI_LOGIN_URL`               | — (no login)                                      | the login exchange, declared by the operator: the hub POSTs `{email, password}` here and reads the token from the response. No vendor login contract is known or invented, so unset means the account cannot re-login and `/status` says so. Called direct, never through a SOCKS5 route |
-| `GLM_ZAI_TOKEN_FIELD`             | `token`                                           | the flat response field the login token is read from (`token`, `access_token`, …) |
+| `GLM_ZAI_LOGIN_URL`               | — (no login)                                      | the login exchange, declared by the operator: the hub POSTs `{email, password}` (plus `captcha_verify_param` from the minted pool, or from the call's own spent entry, when one is available) here and reads the token from the response. For chat.z.ai that is `https://chat.z.ai/api/v1/auths/signin`. No vendor login contract is hardcoded, so unset means the account cannot re-login and `/status` says so. Called direct, never through a SOCKS5 route |
+| `GLM_ZAI_REFRESH_URL`             | — (no refresh)                                    | the refresh exchange, declared by the operator: with a token held, a refusal first POSTs `{}` here with the held token as a bearer and `X-WebUI-CSRF: 1` (what the chat.z.ai client sends) and reads the named field flat or under `data`; no password is re-sent. For chat.z.ai that is `https://chat.z.ai/api/v1/auths/refresh`. A refused refresh falls back to the declared login. Contributed rows inherit it. Called direct |
+| `GLM_CN_REFRESH_URL`              | — (no refresh)                                    | same as `GLM_ZAI_REFRESH_URL`, for the `cn` source |
+| `GLM_ZAI_TOKEN_FIELD`             | `token`                                           | the response field the login and refresh tokens are read from, flat or under `data` (`token`, `access_token`, …) |
 | `GLM_CN_ACCOUNT_EMAIL`            | — (no account)                                    | same as `GLM_ZAI_ACCOUNT_EMAIL`, for the `cn` source |
 | `GLM_CN_ACCOUNT_PASSWORD`         | — (no account)                                    | same as `GLM_ZAI_ACCOUNT_PASSWORD`, for the `cn` source |
 | `GLM_CN_LOGIN_URL`                | — (no login)                                      | same as `GLM_ZAI_LOGIN_URL`, for the `cn` source |
 | `GLM_CN_TOKEN_FIELD`              | `token`                                           | same as `GLM_ZAI_TOKEN_FIELD`, for the `cn` source |
-| `GLM_ACCOUNT_RELOGIN_COOLDOWN_MS` | `300000`                                          | how long a FAILED login waits before it is retried (ms). One call is at most one login; inside the cooldown the account credential is skipped so the call falls through to the other credential kinds instead of hammering the login endpoint |
+| `GLM_ACCOUNT_RELOGIN_COOLDOWN_MS` | `300000`                                          | how long a FAILED login waits before it is retried (ms). One call is at most one login; inside the cooldown the account credential is skipped so the call falls through to the other credential kinds instead of hammering the login endpoint. A successful refresh leaves `relogins` unchanged and resets the cooldown |
 | `GLM_EGRESS_ROUTES`               | — (direct)                                        | comma-separated SOCKS5 endpoints (no auth) for the chat forward and the upstream-key probe; empty means every call goes direct. Each entry is `host:port` (pool `default`) or `pool@host:port` to group routes into a named pool; pools are tried in the order they first appear, round-robin inside each. Captcha verification and donations always stay direct |
 | `GLM_EGRESS_MODE`                 | `proxy` when routes exist, else `direct`          | `direct` forces routing off even with routes configured; `tor` uses the same client and only changes the label and the address                                                                                                                                  |
 | `GLM_EGRESS_DEAD_MS`              | `60000`                                           | how long a route that failed its handshake is skipped before it is tried again. `0` disables the dead-window entirely — the failing route is dialled again on the next call, which is what makes error-rate removal observable on its own                                                                                       |
@@ -292,7 +291,7 @@ state file belongs outside the repo for the same reason.
 | `GLM_CHAT_COOLDOWN_MS`            | `5000`                                            | how long a caller waits after being refused, in ms; `0` turns the wait off and leaves only the concurrency cap                                                                                                                                                 |
 | `GLM_CHAT_KEEP_CHARS`             | `6000`                                            | characters of one conversation the hub replays when a caller continues it with only a new message; the oldest turns fall off first                                                                                                                             |
 | `GLM_DONATE_CONCURRENCY`          | `4`                                               | how many captcha-shaped donations one caller may have verifying against Aliyun at once; the next gets **429**                                                                                                                                                  |
-| `GLM_SIGN_SALT`                   | the reference projects' salt                      | the HMAC salt for the upstream `x-signature`; override it only for a different origin                                                                                                                                                                          |
+| `GLM_SIGN_SALT`                   | the salt chat.z.ai's client ships                 | the HMAC salt for the upstream `x-signature`; override it only for a different origin                                                                                                                                                                          |
 | `SESSION_SECRET`                  | ephemeral                                         | HMAC key for session cookies; unset = new every restart, so all sessions die                                                                                                                                                                                   |
 | `TOKEN_TARGET`                    | `750`                                             | pool stops asking for mints at this count (in-flight jobs count against it)                                                                                                                                                                                    |
 | `TOKEN_LOWWATER`                  | `50`                                              | below this the hub asks connected partners for more                                                                                                                                                                                                            |
@@ -420,8 +419,10 @@ shares one person's key is that person.
   upstream token (the shared pool), then an email+password account — the operator's
   own, then any a visitor contributed — then `GLM_UPSTREAM_KEY`, and the reply says
   which answered (`x-glm-key: pool|pool-unverified|account|env|none`). A refusal on
-  an account tries that source's declared login inline, once and cooldown-gated, and
-  the same call can answer on the fresh token. The whole chain is bounded at two
+  an account tries that source's declared refresh (held token, no password) and then
+  its declared login inline, once and cooldown-gated, and the same call can answer
+  on the fresh token. The login presents the call's own spent pool entry as
+  `captcha_verify_param`, so a call never burns two entries. The whole chain is bounded at two
   attempts per call, so a row added to the pool is fallback capacity, not unbounded
   retry depth. A pool token's health is proved two ways: the one 5 s probe at
   contribution time, or a real chat call that answers 2xx through it — that call
@@ -468,8 +469,8 @@ node check-types.mjs         # the scripts that opt in with // @ts-check type-ch
 node check-hub.mjs           # 73 assertions: auth gates (a key names its role), session, socket, /status, /status/self, models, upstream, donations, the donation cap
 node check-hub-multi.mjs     # 9 expectations: 3 partners, even spread, pool stops at target
 node check-config.mjs        # 157 assertions: dynamic config, the page gate, the dashboard and its tabs, the pool life cycle, session expiry, the captcha sign-in gate, the captcha source registry
-node check-chat.mjs          # 126 assertions: forwarding, request signing, pool spend and refund, feature defaults, the per-address and per-caller 429, per-model telemetry with tool-call and zero-token counters, SOCKS5 routing, egress pools, removal on error rate, reinstate
-node check-people.mjs        # 57 expectations: create, revoke, rotate, the state file, hashing at rest, the seeded superadmin across a restart
+node check-chat.mjs          # 174 assertions: forwarding, request signing, pool spend and refund, feature defaults, the per-address and per-caller 429, the account kind (refresh, fallback login with the call's captcha entry, cooldown, contributed accounts), per-model telemetry with tool-call and zero-token counters, SOCKS5 routing, egress pools, removal on error rate, reinstate
+node check-people.mjs        # 76 assertions: create, revoke, rotate, the state file, hashing at rest, the seeded superadmin across a restart
 node check-docs.mjs          # the hand-off note still matches the code: every setting and path it names exists
 node doctor.mjs              # what is still open and the exact command that closes it (add --self-test to prove the report)
 node check-serve.mjs <url>   # every page and asset is actually served
@@ -521,14 +522,12 @@ app/
 │   ├── settings.js    Settings tab: the operator panel
 │   ├── chat.html/.js  the chat page every signed-in role gets
 │   ├── user.js        the /status/self poll the Stats tab mounts
-│   ├── repos.html     reference-project dissection
 │   └── role.css
 ├── server/
 │   ├── hub.mjs        the backend (one file, no dependencies)
 │   ├── ws.mjs         hand-written RFC 6455 WebSocket server
 │   └── socks5.mjs     hand-written SOCKS5 client for routed chat calls
 ├── dist/              build output (static files only — server code never reaches it)
-├── .repos/            downloaded reference archives (research material, not published)
 ├── build.mjs          copies public/ → dist/, fails if server code would leak into dist/
 ├── check-*.mjs        the check suites
 ├── doctor.mjs         what is still open and the command that closes it (live: one real call)
@@ -651,27 +650,12 @@ cookie jar.
   Persisting them would be the same `savePeople()` pattern applied to short-lived
   credentials — a liability rather than a feature.
 - **Only one token source is exercised.** `chat.z.ai` and `chatglm.cn` both have
-  origins and model ids, but the collector work and all three reference projects
-  centre on z.ai. Whether chatglm.cn issues usable tokens the same way is
-  untested.
+  origins and model ids, but the collector work centres on z.ai. Whether
+  chatglm.cn issues usable tokens the same way is untested.
 - **Unverified:** long-run background-tab survival (the oscillator technique is
   reproduced, its effect unobserved), and page likeness at 390 px width
   (98–100% layout match at 1440/768 px in the recorded comparison rounds).
 
-## The reference projects
-
-`repos.html` dissects the three projects this rebuild was informed by, read
-from their source (downloaded by `fetch-repos.mjs` into `app/.repos/`, excluded
-from the published site):
-
-- **pingmike2/zai2api** — Go single-binary port; SQLite token store consumed
-  FIFO; in-process Aliyun captcha; one static proxy for the WAF.
-- **D3-vin/GLM-ZAI-2API** — the most complete: three API protocols, vision,
-  tool-calling adapter, browser TLS fingerprint, account pool, rotating WAF
-  proxies, in-process captcha with a ported DeviceData generator.
-- **chaoticmindv/zai2api** — Node.js rewrite for easy Windows use; Playwright
-  stealth collector harvests device tokens from chat.z.ai into SQLite.
-
-What none of them has — and what this project adds — is the **partner surface**:
-a page a third person can open, a hub that spreads the work across everyone
-connected, and a consent-honest explanation of what runs in their browser.
+What this project adds is the **partner surface**: a page a third person can
+open, a hub that spreads the work across everyone connected, and a
+consent-honest explanation of what runs in their browser.

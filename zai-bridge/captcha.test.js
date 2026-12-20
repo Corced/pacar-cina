@@ -1,6 +1,5 @@
 // captcha.test.js — Captcha signing, hashing, encryption and device-data logic
-// Golden vectors were produced by the reference Go implementation
-// (example-captcha/captcha.go) so the port can be checked byte-for-byte.
+// Golden vectors pin the signing, hashing and encryption byte-for-byte.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');

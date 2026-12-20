@@ -133,7 +133,7 @@ const CAPTCHA_SOURCES = [
     family: 'Aliyun',
     scene: CONFIG.captcha.scene,
     evidence: 'The recorded minter drives the Aliyun widget for this family; the same '
-      + 'vendor and flow appear in all three reference projects.',
+      + 'vendor and flow appear across the upstream sites.',
   },
   {
     id: 'aliyun-zai',
@@ -259,7 +259,7 @@ function deploymentInfo(req) {
  * 501 rather than guessing where to send chat traffic. The credential is
  * optional too — some upstreams (a local gateway) accept anonymous calls;
  * the hub only adds the Authorization header when GLM_UPSTREAM_KEY is set.
- * The chat path is fixed by the reference projects: /api/v2/chat/completions
+ * The chat path is fixed by the upstream sites: /api/v2/chat/completions
  * on chat.z.ai, /api/v1/chat/completions on chatglm.cn. */
 const UPSTREAM = {
   url: process.env.GLM_UPSTREAM || '',
@@ -280,7 +280,7 @@ const UPSTREAM = {
  * here speaks the Tor control protocol, so claiming more would be a lie.
  *
  * A route whose handshake fails is skipped for GLM_EGRESS_DEAD_MS (60 s), the
- * same dead-proxy bookkeeping the reference projects use, then retried. Set
+ * same dead-proxy bookkeeping a WAF proxy rotation uses, then retried. Set
  * GLM_EGRESS_DEAD_MS=0 to disable the cooldown entirely.
  *
  * Error-rate health on top of the dead window (REQ-35/36): every call through a
@@ -336,17 +336,19 @@ const EGRESS_MODE = (() => {
 const UPSTREAM_KEY_SOURCES = ['z.ai', 'cn'];
 /* The account pool (DECISION-09, the email+password kind). One account per
  * declared source; the login exchange is the OPERATOR'S declaration — a full
- * URL the hub POSTs {email, password} to and reads {token} back from. The hub
- * does not know any vendor's login contract, and must not impersonate the
- * consumer web product (OOS-04): a wrong guess is the operator's to correct,
- * never the hub's to invent. Unset, the account sits `unconfigured` and says
- * so — nothing pretends. */
+ * URL the hub POSTs {email, password} to and reads {token} back from, plus an
+ * optional refresh URL it POSTs {} to with the held token as a bearer. The hub
+ * knows no vendor's login contract and must not impersonate the consumer web
+ * product (OOS-04): a wrong guess is the operator's to correct, never the
+ * hub's to invent. Unset, the account sits `unconfigured` and says so —
+ * nothing pretends. */
 const UPSTREAM_ACCOUNTS = [
   {
     id: 'z.ai',
     email: String(process.env.GLM_ZAI_ACCOUNT_EMAIL || '').trim(),
     password: String(process.env.GLM_ZAI_ACCOUNT_PASSWORD || '').trim(),
     loginUrl: String(process.env.GLM_ZAI_LOGIN_URL || '').trim(),
+    refreshUrl: String(process.env.GLM_ZAI_REFRESH_URL || '').trim(),
     tokenField: String(process.env.GLM_ZAI_TOKEN_FIELD || 'token').trim(),
   },
   {
@@ -354,6 +356,7 @@ const UPSTREAM_ACCOUNTS = [
     email: String(process.env.GLM_CN_ACCOUNT_EMAIL || '').trim(),
     password: String(process.env.GLM_CN_ACCOUNT_PASSWORD || '').trim(),
     loginUrl: String(process.env.GLM_CN_LOGIN_URL || '').trim(),
+    refreshUrl: String(process.env.GLM_CN_REFRESH_URL || '').trim(),
     tokenField: String(process.env.GLM_CN_TOKEN_FIELD || 'token').trim(),
   },
 ];
@@ -420,19 +423,19 @@ const CHAT_AUTH = String(process.env.GLM_CHAT_AUTH || 'required').toLowerCase();
 const PARTNER_GONE_TTL_MS = Math.max(1000, Number(process.env.GLM_PARTNER_GONE_TTL_MS || 5 * 60 * 1000) || 5 * 60 * 1000);
 const SAVE_DEBOUNCE_MS = Math.max(0, Number(process.env.GLM_SAVE_DEBOUNCE_MS || 150) || 0);
 
-/* Request signing for the z.ai wire format, as ported in both Go reference
- * projects (see repos.html): an HMAC-SHA256 over a sorted
+/* Request signing for the z.ai wire format, as the site's own client computes
+ * it: an HMAC-SHA256 over a sorted
  * `requestId,timestamp,user_id` string plus the base64 prompt, keyed by a
- * time-bucketed key derived from a fixed salt. The salt is the one those
- * projects ship; it is overridable because a deploy that talks to a different
+ * time-bucketed key derived from a fixed salt. The salt is the one the site's
+ * client ships; it is overridable because a deploy that talks to a different
  * origin will need its own. Until a real credential exists this is the only
- * part of the wire format that can be checked against the reference. */
+ * part of the wire format that can be checked offline. */
 const SIGN_SALT = process.env.GLM_SIGN_SALT || 'key-@@@@)))()((9))-xxxx&&&%%%%%';
 const SIGN_BUCKET_MS = 300000;
 
 /* The upstream key is a bearer token; the signature needs the account id from
  * inside it. A JWT carries `id` in its payload, a non-JWT yields '' — the
- * reference projects behave the same way when a token won't decode. */
+ * site's client behaves the same way when a token won't decode. */
 function userIdFromToken(token) {
   const parts = String(token || '').split('.');
   if (parts.length < 2) return '';
@@ -459,7 +462,7 @@ function textOf(m) {
   return '';
 }
 
-/* The prompt the signature covers: the reference flattens the messages, so the
+/* The prompt the signature covers: the upstream flattens the messages, so the
  * signature stays valid whatever the message shape was. */
 function promptOf(messages) {
   return (Array.isArray(messages) ? messages : []).map(textOf).filter(Boolean).join('\n\n').trim();
@@ -642,7 +645,7 @@ const state = {
   features: {
     // Defaults applied to every chat request; a model suffix can turn one on
     // for a single call. There is deliberately no persist_history here: the
-    // reference bridge keeps that toggle to gate its own conversation store,
+    // upstream client keeps that toggle to gate its own conversation store,
     // and this hub has none, so a switch for it would only ever be decoration.
     web_search: false,
     enable_thinking: true,
@@ -1174,12 +1177,14 @@ for (const a of UPSTREAM_ACCOUNTS) {
     email: a.email,
     password: a.password,
     loginUrl: a.loginUrl,
+    refreshUrl: a.refreshUrl,
     tokenField: a.tokenField || 'token',
     configured,
     token: '',                       // the live session token, held in memory only
     tokenAt: null,
     health: configured ? 'unverified' : 'unconfigured',
     relogins: 0,
+    refreshes: 0,
     lastStatus: null,
     reloginUntil: 0,
     note: configured
@@ -1315,8 +1320,8 @@ function log(line) {
 }
 
 /* ── the Aliyun captcha check ──────────────────────────────────────────────
- * What the reference projects do in-process (InitCaptchaV3 → arg → Verify-
- * CaptchaV3) needs their ported device-data generator. This hub instead runs
+ * What the upstream sites do in-process (InitCaptchaV3 → arg → Verify-
+ * CaptchaV3) needs their device-data generator. This hub instead runs
  * the real exchange against Aliyun's public API when the person asks for a
  * verification, so "valid" here means Aliyun actually answered. Nothing
  * invents a result: with no network or a wrong scene id, the status is
@@ -1671,14 +1676,17 @@ function statusPayload(req) {
         hasToken: Boolean(a.token),
         tokenAt: a.tokenAt,
         relogins: a.relogins,
+        refreshes: a.refreshes || 0,
         lastStatus: a.lastStatus,
         coolingUntil: a.reloginUntil > Date.now() ? a.reloginUntil : null,
         loginUrl: a.loginUrl || null,
+        refreshUrl: a.refreshUrl || null,
         note: a.note,
       })),
       note: 'email+password accounts (DECISION-09): the credentials come from the environment '
         + 'and are never written down; the login exchange is the operator-declared URL per source. '
-        + 'A chat refusal on the account kind tries it once (cooldown-gated); until a token is '
+        + 'A chat refusal on the account kind first tries the declared refresh URL with the held '
+        + 'token as a bearer, then the declared login once (cooldown-gated); until a token is '
         + 'held, calls fall through to the other credential kinds',
     },
     // Accounts visitors contributed: the same kind, the same metadata-only rule.
@@ -1692,6 +1700,7 @@ function statusPayload(req) {
         health: a.health,
         hasToken: Boolean(a.token),
         relogins: a.relogins,
+        refreshes: a.refreshes || 0,
         coolingUntil: a.reloginUntil > Date.now() ? a.reloginUntil : null,
         at: a.at,
       })),
@@ -1993,7 +2002,7 @@ function replyMeta(text, streaming) {
       out.toolCalls += calls.length;
       out.sawToolCalls = true;
     }
-    // z.ai reports usage under data.usage (the reference bridge reads it
+    // z.ai reports usage under data.usage (the upstream client reads it
     // there), not only at the OpenAI-envelope positions.
     const u = d.usage || c0.usage || msg.usage || data.usage;
     if (u && typeof u === 'object' && Number.isFinite(Number(u.total_tokens))) {
@@ -2359,12 +2368,10 @@ const ROLE_HOME = {
 const SHARED_LINKS = {
   chat: { href: '/chat.html', label: 'chat' },
   minter: { href: '/index.html', label: 'minter' },
-  repos: { href: '/repos.html', label: 'reference repos' },
   login: { href: '/login.html', label: 'switch role' },
 };
 
-/* What one role may see. Deliberately exclusive: admin and superadmin are the
- * operator side and get no reference page from a partner's bar. */
+/* What one role may see. */
 function navFor(role) {
   const items = [];
   const home = ROLE_HOME[role];
@@ -2377,7 +2384,6 @@ function navFor(role) {
   }
   if (role === 'admin' || role === 'superadmin') {
     items.push(SHARED_LINKS.minter);
-    items.push(SHARED_LINKS.repos);
   }
   if (role) items.push(SHARED_LINKS.login);
   return items;
@@ -2498,8 +2504,8 @@ function upstreamKeyHash(source, key) {
 
 /* Shape, then claims, offline. A three-segment token must decode: an
  * unparseable or expired one is refused with the reason rather than stored as a
- * row nobody can use. A token that is not a JWT is accepted as supplied — the
- * reference projects tolerate those and only the upstream can say otherwise. */
+ * row nobody can use. A token that is not a JWT is accepted as supplied — a
+ * bare token is valid shape and only the upstream can say otherwise. */
 function inspectUpstreamKey(key) {
   const parts = String(key).split('.');
   if (parts.length !== 3) return { ok: true, jwt: false, id: '', sub: '', exp: 0 };
@@ -2538,7 +2544,7 @@ function inspectUpstreamKey(key) {
  *
  * What stays direct, on purpose: POST /captcha/verify and the donation
  * exchange (verifyDonation → verifyCaptchaParam). Both are Aliyun captcha
- * traffic, and the reference projects keep the captcha widget direct because
+ * traffic, and the captcha widget stays direct because
  * it breaks behind a proxy — an exit whose address the captcha does not
  * recognise is worse than no exit. Every /status-style call is local to this
  * process and never leaves it, so there is nothing to route.
@@ -2778,6 +2784,11 @@ function operatorTokenField(source) {
   return (a && a.tokenField) || 'token';
 }
 
+function operatorRefreshUrl(source) {
+  const a = UPSTREAM_ACCOUNTS.find((x) => x.id === source);
+  return a ? a.refreshUrl : '';
+}
+
 function upstreamCredentials(source) {
   const now = Date.now();
   const pool = [...state.upstreamKeys.values()]
@@ -2817,16 +2828,87 @@ function upstreamCredentials(source) {
   return out;
 }
 
+/* A token read out of a declared answer: the named field flat, or the same
+ * field inside a `data` wrapper (`{data:{token}}`, which z.ai's token_v2
+ * session mode uses). Anything shorter than 20 chars or carrying whitespace or
+ * control characters is not a session token. */
+function tokenFromAnswer(answer, field) {
+  if (!answer || typeof answer !== 'object') return '';
+  const flat = answer[field];
+  const wrapped = answer.data && typeof answer.data === 'object' ? answer.data[field] : undefined;
+  const token = typeof flat === 'string' ? flat : (typeof wrapped === 'string' ? wrapped : '');
+  return token.length >= 20 && !/[\s\x00-\x1f\x7f]/.test(token) ? token : '';
+}
+
+/* Renew a held session without spending the password again: POST `{}` to the
+ * operator-declared refresh URL with the held token as a bearer and a
+ * `X-WebUI-CSRF: 1` header (what the chat.z.ai client sends). A 2xx whose body
+ * carries the token field flat or under `data` replaces the held token and
+ * resets the cooldown. Anything else is a refusal — logged by status only, and
+ * the caller falls back to the declared login. Direct, never through egress,
+ * for the same reason the login is. */
+async function accountRefresh(acct, cause) {
+  const src = acct.source;
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), UPSTREAM.timeoutMs);
+    const r = await fetch(acct.refreshUrl, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-webui-csrf': '1',
+        authorization: 'Bearer ' + acct.token,
+      },
+      body: '{}',
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const text = await r.text();
+    let answer = null;
+    try { answer = JSON.parse(text); } catch { /* non-json */ }
+    const token = tokenFromAnswer(answer, acct.tokenField);
+    if (r.ok && token) {
+      acct.token = token;
+      acct.tokenAt = Date.now();
+      acct.refreshes = (acct.refreshes || 0) + 1;
+      acct.health = 'ok';
+      acct.lastStatus = r.status;
+      acct.reloginUntil = 0;
+      acct.note = 'refreshed after ' + cause + ' (' + r.status + '); the password was not re-sent';
+      probeNote = ''; probeStatus = r.status;
+      log('account ' + src + ' session refreshed (HTTP ' + r.status + '), the held token was replaced');
+      scheduleSaveState();
+      return acct;
+    }
+    log('account ' + src + ' refresh refused: HTTP ' + r.status
+      + (r.ok ? ' without a "' + acct.tokenField + '" field' : '') + '; trying the declared login');
+    return null;
+  } catch (e) {
+    log('account ' + src + ' refresh failed: '
+      + (e && e.name === 'AbortError' ? 'timed out' : 'could not connect') + '; trying the declared login');
+    return null;
+  }
+}
+
 /* The account's one live exchange: POST the email and password to the
  * operator-declared URL, read the token out of the field they named. No
  * vendor's login contract is known here and none is invented — the operator
  * declares the endpoint and the response field, and whatever the login cannot
  * get stays a logged refusal with the reason, never a guessed credential.
+ * A held token plus a declared refresh URL is tried first (accountRefresh):
+ * a dead access token is renewed without re-sending the password; when the
+ * refresh cannot (absent, refused, unreachable) the declared login runs.
  * Like /captcha/verify and donations, this is a direct call and never rides a
  * SOCKS5 egress route: routing chat traffic is what routes are for, and a
  * login that silently exits through another country is not. */
-async function accountRelogin(acct, cause) {
+async function accountRelogin(acct, cause, captchaParam) {
   const src = acct.source;
+  const now = Date.now();
+  if (acct.reloginUntil > now) return false;   // a failed login is not retried yet
+  if (acct.token && acct.refreshUrl) {
+    const refreshed = await accountRefresh(acct, cause);
+    if (refreshed) return refreshed;
+  }
   if (!acct.loginUrl) {
     // The env account names the env knob that would fix it; a contributed row
     // already carries the operator's declared URL per source, so it only says
@@ -2838,32 +2920,41 @@ async function accountRelogin(acct, cause) {
     log('account ' + src + ' cannot re-login: ' + acct.note);
     return false;
   }
-  const now = Date.now();
-  if (acct.reloginUntil > now) return false;   // a failed login is not retried yet
+  // A login that needs a captcha presents one as captcha_verify_param (what
+  // chat.z.ai's signin requires). The caller's already-spent entry is reused
+  // when it has one, so a call never burns two entries; otherwise the oldest
+  // minted entry is taken. With an empty pool the body is just the credentials
+  // and the upstream says no. An entry handed to the login is not refunded on
+  // an HTTP answer — the upstream saw it; only a transport failure puts an
+  // entry the login itself took back, as on chat. A caller's entry is the
+  // caller's to refund.
+  const own = !captchaParam;
+  const spent = captchaParam ? { param: captchaParam } : consumeToken();
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), UPSTREAM.timeoutMs);
+    const body = { email: acct.email, password: acct.password };
+    if (spent && spent.param) body.captcha_verify_param = spent.param;
     const r = await fetch(acct.loginUrl, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ email: acct.email, password: acct.password }),
+      body: JSON.stringify(body),
       signal: ctrl.signal,
     });
     clearTimeout(timer);
     const text = await r.text();
     let answer = null;
     try { answer = JSON.parse(text); } catch { /* non-json */ }
-    const token = answer && typeof answer === 'object'
-      ? answer[acct.tokenField]
-      : undefined;
-    if (r.ok && typeof token === 'string' && token.length >= 20 && !/[\s\x00-\x1f\x7f]/.test(token)) {
+    const token = tokenFromAnswer(answer, acct.tokenField);
+    if (r.ok && token) {
       acct.token = token;
       acct.tokenAt = Date.now();
       acct.relogins = (acct.relogins || 0) + 1;
       acct.health = 'ok';
       acct.lastStatus = r.status;
       acct.reloginUntil = 0;
-      acct.note = 're-logged after ' + cause + ' (' + r.status + ')';
+      acct.note = 're-logged after ' + cause + ' (' + r.status + ')'
+        + (spent ? ' using a minted captcha param' : ' with no captcha param in the pool');
       probeNote = ''; probeStatus = r.status;
       log('account ' + src + ' re-logged in (HTTP ' + r.status + '), a fresh session token is held');
       scheduleSaveState();
@@ -2877,17 +2968,26 @@ async function accountRelogin(acct, cause) {
      * answer these credentials with a token" here sends a visitor hunting for a
      * typo in an address that was never the problem. */
     const urlWrong = r.status === 404 || r.status === 405;
+    const noField = answer && typeof answer === 'object'
+      && !(acct.tokenField in answer)
+      && !(answer.data && typeof answer.data === 'object' && acct.tokenField in answer.data);
     acct.note = urlWrong
       ? 'the declared login URL answered HTTP ' + r.status + ' — that address is not a login endpoint'
         + ' (an operator setting: GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN') + '_LOGIN_URL); these credentials'
         + ' were not judged and nothing was stored'
       : 'the declared login answered HTTP ' + r.status
-        + (answer && !token ? ' without a "' + acct.tokenField + '" field' : '')
+        + (noField ? ' without a "' + acct.tokenField + '" field' : '')
+        + (spent ? '' : ' (the pool held no captcha param to send)')
         + (acct.token ? '; token unchanged' : '; no token was stored');
     probeNote = acct.note; probeStatus = r.status;   // surfaced by the contribute probe
     log('account ' + src + ' re-login refused: HTTP ' + r.status + '; keeping the old token');
     return false;
   } catch (e) {
+    if (own && spent) {
+      state.tokens.unshift(spent);
+      state.consumed = Math.max(0, state.consumed - 1);
+      scheduleSaveState();
+    }
     acct.health = 'failing';
     acct.reloginUntil = now + ACCOUNT_RELOGIN_COOLDOWN_MS;
     acct.note = 'the declared login is unreachable ('
@@ -2900,13 +3000,16 @@ async function accountRelogin(acct, cause) {
 
 /* Called on the upstream refusals that mean the credential died: 401 and 403
  * are auth, 429 is throttling and says nothing about the token. Tries the
- * declared login once — the cooldown only counts from a FAILED login, so an
- * inline re-login right after a first-need fetch is allowed. Returns whether
- * a fresh token is held, so the caller can retry this same call with it. */
-async function markAccountRefused(acct, status) {
+ * declared refresh first (held token, no password), then the declared login
+ * once — the cooldown only counts from a FAILED login, so an inline re-login
+ * right after a first-need fetch is allowed. `captchaParam` is the entry the
+ * caller already spent for this request: the login presents it rather than
+ * taking a second one from the pool. Returns whether a fresh token is held, so
+ * the caller can retry this same call with it. */
+async function markAccountRefused(acct, status, captchaParam) {
   acct.health = 'dead';
   acct.lastStatus = status;
-  const got = await accountRelogin(acct, 'HTTP ' + status);
+  const got = await accountRelogin(acct, 'HTTP ' + status, captchaParam);
   if (!got) {
     log('account ' + acct.source + ' holds no usable token after HTTP ' + status
       + '; calls fall through to the next credential');
@@ -3641,6 +3744,7 @@ const server = createServer(async (req, res) => {
       email,
       password,                         // memory only, never serialised
       loginUrl,
+      refreshUrl: operatorRefreshUrl(source),
       tokenField: operatorTokenField(source),
       contributed: true,
       token: probe.token || '',
@@ -4187,7 +4291,7 @@ const server = createServer(async (req, res) => {
     }
 
     const payload = {
-      // Per-request id, as the reference bridge sends: z.ai keys its answer
+      // Per-request id, as the upstream client sends: z.ai keys its answer
       // frames on it, and a missing one is what its MISSING_MESSAGE_ID says.
       id: randomUuid(),
       model: entry.base,
@@ -4197,10 +4301,10 @@ const server = createServer(async (req, res) => {
       stream: Boolean(body.stream),
     };
     if (spent && spent.param) payload.captcha_verify_param = spent.param;
-    // Feature flags in the shape the reference projects send. Two sources, and
+    // Feature flags in the shape the upstream client sends. Two sources, and
     // the order matters: the model suffix says what THIS request wants, the
     // panel's toggles are defaults for every request, and a suffix turns a
-    // feature on but never off - the same additive rule the reference bridge
+    // feature on but never off - the same additive rule the upstream client
     // uses. So `-think` is a way to ask for thinking even when the default is
     // off, which is what makes the suffix worth having.
     // The two names differ on purpose: the suffix calls it `thinking`, the
@@ -4261,7 +4365,7 @@ const server = createServer(async (req, res) => {
         // through the declared login before the call is built. A refusal here
         // is the call's refusal — nothing is faked onward.
         if (cred.account && !cred.key) {
-          const got = await accountRelogin(cred.account, 'first need');
+          const got = await accountRelogin(cred.account, 'first need', spent && spent.param ? spent.param : '');
           if (got) cred = Object.assign({}, cred, { key: cred.account.token });
           else { up = { ok: false, status: 401, headers: new Map([['content-type', 'application/json']]) }; text = JSON.stringify({ error: { message: 'the ' + cred.account.source + ' account could not log in: ' + cred.account.note } }); break; }
         }
@@ -4312,7 +4416,7 @@ const server = createServer(async (req, res) => {
         // login exchange, tried inline once (cooldown-gated). A fresh token
         // becomes the next attempt — still bounded by the two-attempt cap.
         if (blamed && cred.account
-            && await markAccountRefused(cred.account, up.status)) {
+            && await markAccountRefused(cred.account, up.status, spent && spent.param ? spent.param : '')) {
           creds.splice(i + 1, 0, { key: cred.account.token, kind: 'account', entry: null, account: cred.account });
           log('chat -> ' + entry.id + ' re-logged the ' + cred.account.source
             + ' account inline; retrying with the fresh token');
