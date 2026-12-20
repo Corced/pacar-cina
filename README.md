@@ -9,6 +9,7 @@ Written and maintained by **Corced**.
 | Goal | Read |
 |---|---|
 | New to the project? Get the shape, ideas and open gaps | [START-HERE.md](docs/start/START-HERE.md) |
+| Install and use: both services, step by step | [INSTALL-AND-USE.md](docs/guides/INSTALL-AND-USE.md) |
 | Hands-on walkthrough: sign in, contribute a credential, make a call | [STEP-BY-STEP.md](docs/guides/STEP-BY-STEP.md) |
 | Run it locally and understand what to watch for | [INSTRUCTION.md](docs/guides/INSTRUCTION.md) |
 | Host frontend and backend together | [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) |
