@@ -350,21 +350,56 @@
       .catch(function () { uaSay('No hub answered — nothing was revoked.', 'bad'); });
   }
 
+  /* The scene the upstream's own sign-in draws. A param solved for another
+   * scene is refused by the site that asked for it, so the visible widget for
+   * a z.ai account uses z.ai's sign-in widget rather than the hub's mint scene. */
+  /** @type {Record<string, string>} */
+  var ACCOUNT_SCENE = { 'z.ai': '36qgs6xb', cn: '' };
+
+  /** @param {string} source @returns {string} */
+  function captchaSceneFor(source) {
+    var pinned = (glmWin.GLM_MINT_SCENE && glmWin.GLM_MINT_SCENE.scene) || '';
+    return String(pinned || ACCOUNT_SCENE[source] || '');
+  }
+
+  /** @typedef {AccountsWindow & {
+   *   GLM_MINT_SCENE?: { scene?: string },
+   *   GLM?: { mintCaptchaIn: (host: HTMLElement, sceneOverride?: string) => Promise<string> }
+   * }} AccountGlmWindow */
+  var glmWin = /** @type {AccountGlmWindow} */ (win);
+
+  var uaBusy = false;
+  var uaCaptchaHost = $('ua-captcha');
+
   function contributeAccount() {
+    if (uaBusy) return;             // the widget is visible; a double tap must not send twice
     var sel = select('ua-source');
     var mail = input('ua-email');
     var pass = input('ua-password');
     var email = mail ? mail.value.trim() : '';
     var password = pass ? pass.value : '';
+    var source = sel ? sel.value : 'z.ai';
     if (!email || !password) { uaSay('nothing to send — the hub needs both the email and the password', 'bad'); return; }
-    fetch(HUB + '/upstream/accounts', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ source: sel ? sel.value : 'z.ai', email: email, password: password }),
-    })
+    uaBusy = true;
+    uaSay('solve the captcha below — the credentials are sent only after it verifies', '');
+    var solving = (glmWin.GLM && typeof glmWin.GLM.mintCaptchaIn === 'function' && uaCaptchaHost)
+      ? glmWin.GLM.mintCaptchaIn(uaCaptchaHost, captchaSceneFor(source))
+      : Promise.reject(new Error('the captcha widget did not load'));
+    solving
+      .then(function (param) {
+        uaSay('asking the hub to log in and prove the account…', '');
+        return fetch(HUB + '/upstream/accounts', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: { 'content-type': 'application/json' },
+          // The solved param comes along so the login spends what the person
+          // just solved, not an entry the pool had minted behind the scenes.
+          body: JSON.stringify({ source: source, email: email, password: password, captchaParam: param }),
+        });
+      })
       .then(function (r) { return r.json().then(function (d) { return { status: r.status, d: d }; }); })
       .then(function (o) {
+        uaBusy = false;
         var d = o.d || {};
         if (pass) pass.value = '';
         if (o.status === 200 && d && d.ok) {
@@ -390,13 +425,14 @@
         }
         log('The hub refused a contributed account: ' + keysReason(o.status, d) + ' (nothing was stored).');
       })
-      .catch(function () {
-        uaSay('No hub on this origin — nothing was sent, and the credentials were not read anywhere.', 'bad');
-        log('No hub listening: the account credentials were not sent anywhere.');
+      .catch(function (e) {
+        uaBusy = false;
+        var why = e && e.message ? e.message : 'the captcha did not solve';
+        uaSay('nothing was sent: ' + why + '. Reload the page and solve the widget again.', 'bad');
+        log('A contributed account was not sent: ' + why + '.');
         if (pass) pass.value = '';
       });
   }
-
   var uaForm = $('ua-form');
   if (uaForm) uaForm.addEventListener('submit', function (e) { e.preventDefault(); contributeAccount(); });
   refreshMyAccounts();

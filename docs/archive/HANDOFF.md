@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (489 assertions: 73 hub,
-157 config, 9 multi-partner, 174 chat, 76 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (494 assertions: 73 hub,
+157 config, 9 multi-partner, 179 chat, 76 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -296,6 +296,18 @@ The chat forward prefers a pool token for the destination source over
 `GLM_UPSTREAM_KEY`, retries once with the next credential when the upstream
 refuses a pool one (`401/403/429`), holds that token dead for ten minutes, and
 labels the answer `x-glm-key: pool | pool-unverified | env | none`.
+
+**One click, one request; a visible widget for the account kind.** The upstream
+bearer-token form (`#uk-form`) and the email+password account form (`#ua-form`)
+each have exactly one submit listener, owned by `accounts.js`; a duplicate
+listener in `dashboard.js` once sent every key contribution twice. The account
+form draws the Aliyun widget inline (`GLM.mintCaptchaIn(#ua-captcha, scene)`,
+z.ai's sign-in scene `36qgs6xb` for `z.ai`) and sends the solved param as
+`captchaParam` with the POST, so the login spends what the person solved rather
+than a minted pool entry. The hub refuses a non-empty `captchaParam` that is not
+captcha-shaped with **400** before any login attempt. The SDK answers once per
+page load, so a second solve on the same page asks for a reload instead of
+hanging.
 
 **Egress can go through SOCKS5 and always says so.** `server/socks5.mjs` is a
 hand-written client (no dependencies): the chat forward and the key probe take a
@@ -720,7 +732,7 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-hub.mjs`       | 73                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`                     |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
 | `check-config.mjs`    | 157                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, server-side session expiry, a pool that survives a restart |
-| `check-chat.mjs`      | 174                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
+| `check-chat.mjs`      | 179                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, a form-solved captcha param travelling with the login instead of a pool entry, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
 | `check-people.mjs`    | 76                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets are asserted absent from both state stores, every route view and the log, and the account does not resurrect after a restart |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |
@@ -750,12 +762,12 @@ public/login.html     the front door: one key field, no role list.
 public/chat.html      the chat page every signed-in role gets.
 public/chat.js        its behaviour: catalog, one turn at a time, chat-id resume.
 public/dashboard.html the 8-tab shell: every role's home.
-public/dashboard.js   the shell: tabs, nav slot, shared upstream-key form.
+public/dashboard.js   the shell: tabs and the nav slot (no forms of its own).
 public/overview.js    Overview tab.
-public/accounts.js    Accounts tab: donations and this address's upstream keys.
+public/accounts.js    Accounts tab: captcha donation, upstream bearer tokens, email+password accounts.
 public/models.js      Models tab: the catalog, one turn at a time.
 public/stats.js       Stats tab: what the hub can prove about this address.
-public/user.js        its 5 s poll of /status/self.
+public/user.js        its 5 s poll of /status/self (stats only, no write forms).
 public/debug.js       Debug tab: the read-only /status mirror.
 public/prompts.js     Prompts tab.
 public/retry.js       Retry rules tab.

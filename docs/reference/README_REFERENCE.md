@@ -219,7 +219,7 @@ socket, which is why the pages need no configuration.
 | `POST /upstream/keys`       | any signed-in role               | contribute a bearer token for `z.ai` or `cn`: shape, then JWT claims offline, then one 5 s probe that signs its own prompt. Kept **in memory only**; **409** for a token already held; **400** with the reason for expired, malformed or refused ones; the token is never echoed, logged or written down |
 | `GET /upstream/keys`        | any signed-in role               | metadata rows only — 8-char id, source, contributor, uses, last use, health. Your own rows, or every row as admin. A token never appears here or anywhere else |
 | `POST /upstream/keys/revoke`| the contributor or an admin      | `{id}` → drop that token now; **404** unknown id, **403** somebody else's |
-| `POST /upstream/accounts`  | any signed-in role               | contribute an **email+password account** the way you may contribute a bearer token — a throwaway address included. The proof is the source's **operator-declared login**, called for real: a login that answers no token stores nothing, and a source with no declared exchange is **501** with the reason (the body names the unset `GLM_*_LOGIN_URL` and says the format checks passed). A declared URL that answers **404/405** is **400** with `operatorFix: true` and a headline naming `GLM_*_LOGIN_URL` — not a login endpoint, the credentials were not judged, nothing stored. A `loginUrl` in the body is ignored — a contributor brings credentials, never a contract. The password is held in memory only. **409** for credentials already held |
+| `POST /upstream/accounts`  | any signed-in role               | contribute an **email+password account** the way you may contribute a bearer token — a throwaway address included. The proof is the source's **operator-declared login**, called for real: a login that answers no token stores nothing, and a source with no declared exchange is **501** with the reason (the body names the unset `GLM_*_LOGIN_URL` and says the format checks passed). An optional `captchaParam` solved on the visible widget travels with this login as `captcha_verify_param` and spends no pool entry; a non-empty `captchaParam` that is not captcha-shaped is **400** before any login call. A declared URL that answers **404/405** is **400** with `operatorFix: true` and a headline naming `GLM_*_LOGIN_URL` — not a login endpoint, the credentials were not judged, nothing stored. A `loginUrl` in the body is ignored — a contributor brings credentials, never a contract. The password is held in memory only. **409** for credentials already held |
 | `GET /upstream/accounts`   | any signed-in role               | metadata rows only — 8-char id, source, contributor, health, re-logins, refreshes, cooldown. A contributor sees their own rows, an admin every row. Never the email, never the password, never the token |
 | `POST /upstream/accounts/revoke` | the contributor or an admin | `{id}` → drop that account and its live session now; **404** unknown id, **403** somebody else's |
 | `GET /status`               | **admin** session                | the full JSON the Settings and Debug tabs poll. The `chat` block carries the flat counters, `byModel[]` (one row per model id), `toolCalls`, `zeroToken` and a `note` stating what each means and what must sum to what; the sums are asserted by the check suite, so a drifted counter fails a run instead of looking plausible |
@@ -273,7 +273,7 @@ state file belongs outside the repo for the same reason.
 | `GLM_UPSTREAM_TIMEOUT`            | `30000`                                           | upstream call deadline in ms                                                                                                                                                                                                                                   |
 | `GLM_ZAI_ACCOUNT_EMAIL`           | — (no account)                                    | the account kind (DECISION-09): the email for the `z.ai` source. Paired with `GLM_ZAI_ACCOUNT_PASSWORD`, it lets the hub re-login when the session token dies. Environment only — never written to the state file or the DB, never logged, never shown on `/status`. This is the **operator's own** account; visitors may add accounts of their own through `POST /upstream/accounts`, which inherit this source's declared `GLM_*_LOGIN_URL` and are spent after it |
 | `GLM_ZAI_ACCOUNT_PASSWORD`        | — (no account)                                    | the password for the `z.ai` account, by environment variable; the hub keeps no copy on disk |
-| `GLM_ZAI_LOGIN_URL`               | — (no login)                                      | the login exchange, declared by the operator: the hub POSTs `{email, password}` (plus `captcha_verify_param` from the minted pool, or from the call's own spent entry, when one is available) here and reads the token from the response. For chat.z.ai that is `https://chat.z.ai/api/v1/auths/signin`. No vendor login contract is hardcoded, so unset means the account cannot re-login and `/status` says so. Called direct, never through a SOCKS5 route |
+| `GLM_ZAI_LOGIN_URL`               | — (no login)                                      | the login exchange, declared by the operator: the hub POSTs `{email, password}` (plus `captcha_verify_param` from the minted pool, from the call's own spent entry, or a `captchaParam` supplied on the contribution form) here and reads the token from the response. For chat.z.ai that is `https://chat.z.ai/api/v1/auths/signin`. The contribution form draws a visible widget using z.ai's sign-in scene `36qgs6xb` for `z.ai`. No vendor login contract is hardcoded, so unset means the account cannot re-login and `/status` says so. Called direct, never through a SOCKS5 route |
 | `GLM_ZAI_REFRESH_URL`             | — (no refresh)                                    | the refresh exchange, declared by the operator: with a token held, a refusal first POSTs `{}` here with the held token as a bearer and `X-WebUI-CSRF: 1` (what the chat.z.ai client sends) and reads the named field flat or under `data`; no password is re-sent. For chat.z.ai that is `https://chat.z.ai/api/v1/auths/refresh`. A refused refresh falls back to the declared login. Contributed rows inherit it. Called direct |
 | `GLM_CN_REFRESH_URL`              | — (no refresh)                                    | same as `GLM_ZAI_REFRESH_URL`, for the `cn` source |
 | `GLM_ZAI_TOKEN_FIELD`             | `token`                                           | the response field the login and refresh tokens are read from, flat or under `data` (`token`, `access_token`, …) |
@@ -469,7 +469,7 @@ node check-types.mjs         # the scripts that opt in with // @ts-check type-ch
 node check-hub.mjs           # 73 assertions: auth gates (a key names its role), session, socket, /status, /status/self, models, upstream, donations, the donation cap
 node check-hub-multi.mjs     # 9 expectations: 3 partners, even spread, pool stops at target
 node check-config.mjs        # 157 assertions: dynamic config, the page gate, the dashboard and its tabs, the pool life cycle, session expiry, the captcha sign-in gate, the captcha source registry
-node check-chat.mjs          # 174 assertions: forwarding, request signing, pool spend and refund, feature defaults, the per-address and per-caller 429, the account kind (refresh, fallback login with the call's captcha entry, cooldown, contributed accounts), per-model telemetry with tool-call and zero-token counters, SOCKS5 routing, egress pools, removal on error rate, reinstate
+node check-chat.mjs          # 179 assertions: forwarding, request signing, pool spend and refund, feature defaults, the per-address and per-caller 429, the account kind (refresh, fallback login with the call's captcha entry, cooldown, contributed accounts with a form-solved captcha param), per-model telemetry with tool-call and zero-token counters, SOCKS5 routing, egress pools, removal on error rate, reinstate
 node check-people.mjs        # 76 assertions: create, revoke, rotate, the state file, hashing at rest, the seeded superadmin across a restart
 node check-docs.mjs          # the hand-off note still matches the code: every setting and path it names exists
 node doctor.mjs              # what is still open and the exact command that closes it (add --self-test to prove the report)
@@ -507,13 +507,13 @@ app/
 ├── public/            the site (this is what build copies)
 │   ├── index.html     minter page
 │   ├── minter.js/.css minter behaviour + theme
-│   ├── glm-client.js  captcha client (GLM.mintCaptchaSerialized)
+│   ├── glm-client.js  captcha client (GLM.mintCaptchaSerialized, GLM.mintCaptchaIn)
 │   ├── login.html     one key field, no role list
 │   ├── roles.js       the sign-in exchange and the captcha gate
 │   ├── dashboard.html the 8-tab shell every role lands on
 │   ├── dashboard.js   the shell: tab switching + the hub probe
 │   ├── overview.js    Overview tab
-│   ├── accounts.js    Accounts tab: donations + this address's keys
+│   ├── accounts.js    Accounts tab: donations, upstream keys, email+password accounts
 │   ├── models.js      Models tab: the catalog, one turn at a time
 │   ├── stats.js       Stats tab (polls /status/self through user.js)
 │   ├── debug.js       Debug tab: the read-only /status mirror
@@ -521,7 +521,7 @@ app/
 │   ├── retry.js       Retry rules tab
 │   ├── settings.js    Settings tab: the operator panel
 │   ├── chat.html/.js  the chat page every signed-in role gets
-│   ├── user.js        the /status/self poll the Stats tab mounts
+│   ├── user.js        the /status/self poll the Stats tab mounts (stats only)
 │   └── role.css
 ├── server/
 │   ├── hub.mjs        the backend (one file, no dependencies)

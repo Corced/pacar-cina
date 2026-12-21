@@ -48,7 +48,7 @@
    *   uuid: () => string,
    *   mintCaptcha: (scene: Scene) => Promise<any>,
    *   mintCaptchaSerialized: (sceneOverride?: string) => Promise<string>,
-   *   mintCaptchaIn: (host: HTMLElement) => Promise<string>,
+   *   mintCaptchaIn: (host: HTMLElement, sceneOverride?: string) => Promise<string>,
    *   GLMError: (message: string, code?: number) => Error & { code?: number }
    * }} GlmClient */
 
@@ -327,27 +327,64 @@
 
   /* The same widget, but drawn inside `host` where a person can see and solve
    * it. The minter page runs it offscreen because nobody is there; the sign-in
-   * page is the opposite case, so it gets its own element and button. Demo mode
-   * is refused here: a `sim:` param would only ever earn a 422 from the hub,
-   * and pretending otherwise would be the fake the project forbids. */
-  /** @param {HTMLElement} host @returns {Promise<string>} */
-  function mintCaptchaIn(host) {
+   * and contribution forms are the opposite case, so they get their own element
+   * and button. Demo mode is refused here: a `sim:` param would only ever earn
+   * a 422 (or a login refusal) from the hub, and pretending otherwise would be
+   * the fake the project forbids.
+   *
+   * `sceneOverride` is the widget the upstream's own sign-in draws, which is
+   * not necessarily the scene this hub mints with — a param solved for the
+   * wrong scene is refused by the site that asked for it.
+   *
+   * ponytail: the SDK answers once per document, so a second solve on the same
+   * page is refused with a request to reload rather than left sitting idle
+   * until the mint timeout. One solve per page load covers both flows here. */
+  var inlineSeq = 0;
+  var inlineUsed = false;
+  /** @param {HTMLElement} host @param {string} [sceneOverride] @returns {Promise<string>} */
+  function mintCaptchaIn(host, sceneOverride) {
+    if (inlineUsed) {
+      return Promise.reject(GLMError('this page already solved its captcha; reload it to solve another'));
+    }
     return loadConfig().then(function (scene) {
+      if (scene && sceneOverride && sceneOverride !== scene.scene) {
+        // Only the scene moves: prefix, region and appkey are the Aliyun
+        // account's, and the SDK reads them before init.
+        scene = {
+          scene: String(sceneOverride),
+          prefix: scene.prefix,
+          region: scene.region,
+          lang: scene.lang,
+          sdkUrl: scene.sdkUrl,
+          from: 'requested scene',
+        };
+      }
       if (!scene || !scene.scene || !scene.prefix) {
         return Promise.reject(GLMError('no captcha scene configured, so there is nothing to solve'));
       }
+      var stale = host.querySelectorAll('.glm-captcha-inline');
+      for (var i = 0; i < stale.length; i++) stale[i].remove();
+      var n = ++inlineSeq;
       var el = document.createElement('div');
-      el.id = 'glm-captcha-inline';
+      el.id = 'glm-captcha-inline-' + n;
+      el.className = 'glm-captcha-inline';
       host.appendChild(el);
       var btn = document.createElement('button');
-      btn.id = 'glm-captcha-inline-btn';
+      btn.id = 'glm-captcha-inline-btn-' + n;
+      btn.className = 'glm-captcha-inline';
       btn.type = 'button';
       btn.textContent = 'solve the captcha';
       host.appendChild(btn);
+      var busy = [el, btn];
       return runWidget(scene, { el: el, btn: btn }, win, document).then(function (param) {
+        inlineUsed = true;
         // The SDK hands back the param as a JSON string already; wrapping that
         // would double-encode it, so only an object is serialized.
         return typeof param === 'string' ? param : JSON.stringify(param);
+      }, function (err) {
+        // Leave nothing half-drawn for the next attempt to collide with.
+        for (var j = 0; j < busy.length; j++) busy[j].remove();
+        throw err;
       });
     });
   }

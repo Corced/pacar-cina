@@ -43,9 +43,12 @@ Two ways in:
   is hardcoded here; the declaration is yours to make, and a source with none
   refuses account contributions with a `501` rather than guessing.
 - **As any signed-in visitor:** the dashboard's Accounts tab takes an email and
-  a password (throwaway addresses work). The hub proves the credentials by
-  really calling the source's declared login; a login that answers no token
-  stores nothing. A visitor brings credentials, never the contract.
+  a password (throwaway addresses work), then draws a visible captcha widget.
+  The credentials are sent only after it solves, with the solved param attached;
+  the hub proves them by really calling the source's declared login, spending
+  that param rather than a minted pool entry. A login that answers no token
+  stores nothing. A visitor brings credentials, never the contract. The widget
+  answers once per page load, so a second contribution asks for a reload.
 
 If a visitor reports a **501** on that form, the cause is on this side: that
 source has no `GLM_*_LOGIN_URL` set on the running hub. Set it (and restart) —
@@ -81,7 +84,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 ## Gap 2: Aliyun Captcha
 
 1. Sign up at <https://www.alibabacloud.com/product/captcha>. Check <https://free.aliyun.com> for current trial packs. Pricing is pay-as-you-go; there is no standing free quota.
-2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID and client prefix. The z.ai values observed in its SDK are scene `didk33e0` and prefix `no8xfe`.
+2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID and client prefix. The z.ai values observed in its SDK are scene `didk33e0` and prefix `no8xfe`; z.ai's own sign-in widget uses scene `36qgs6xb`, which the Accounts-tab account form draws by default for `z.ai`.
 3. Put those values in `.env`:
 
    ```bash
@@ -95,7 +98,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 
 This repo does not accept an Aliyun RAM AccessKey. The hub POSTs `{sceneId, appkey, data}` to `GLM_CAPTCHA_VERIFY_URL`; the appkey is the public demo value. RAM policies and signed `VerifyIntelligentCaptcha` calls belong to a different verifier, not this one. See `../research/FREE_TIER_RESEARCH.md` §1.
 
-The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap.
+The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap. The z.ai sign-in scene `36qgs6xb` is the one observed on the upstream's own login widget; it is used only by the Accounts-tab account form and is not claimed to mint in the minter page.
 
 ## Gap 4: minter tab stability
 

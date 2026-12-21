@@ -129,7 +129,10 @@ itself**.
 
 1. On the **Accounts** tab, in **"Lend an email+password account"**: pick the
    source (`z.ai` or `cn`), type the email, type the password, press
-   **Contribute**.
+   **Contribute**, then solve the visible captcha widget that appears. The
+   credentials are sent only after it verifies, with the solved param attached
+   (the login spends that, not a minted pool entry). The widget answers once
+   per page load; to contribute another account, reload the page.
 2. The hub **really logs in** with those credentials through the login exchange
    the operator declared for that source. Answers:
    - **400** — the declared login answered, but not with a token for these

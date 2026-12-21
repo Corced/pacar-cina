@@ -1477,6 +1477,45 @@ try {
       'the login stub saw ' + probeHit.url + ' for '
         + JSON.stringify((probeHit.body || {}).email));
 
+    // The form's solved widget travels with the contribution: the login spends
+    // that param and not a minted pool entry, and a value that is not
+    // captcha-shaped is refused before any upstream call.
+    const poolBeforeSupply = ((await status7(admin7)).body.pool || {}).consumed || 0;
+    const formParam = 'FORM' + 'c'.repeat(44);
+    const withParam = await contrib(user7, {
+      source: 'z.ai',
+      email: 'throwaway-f@example.com',
+      password: 'pw-contrib-f',
+      captchaParam: JSON.stringify({ captchaVerifyParam: formParam }),
+    });
+    const formLogin = logins[logins.length - 1] || { body: {} };
+    const poolAfterSupply = ((await status7(admin7)).body.pool || {}).consumed || 0;
+    check('a captcha param solved on the contribution form travels to the declared login',
+      withParam.status === 200 && withParam.body && withParam.body.ok === true
+        && (formLogin.body || {}).captcha_verify_param === formParam,
+      'HTTP ' + withParam.status + ' param='
+        + String((formLogin.body || {}).captcha_verify_param).slice(0, 24));
+    check('the supplied param is spent instead of a minted pool entry',
+      poolAfterSupply === poolBeforeSupply,
+      'consumed ' + poolBeforeSupply + ' -> ' + poolAfterSupply);
+    check('the hub says the supplied param travelled with the login, and no status view echoes it',
+      Array.isArray(withParam.body && withParam.body.checks)
+        && withParam.body.checks.some((c) => /captcha: the param solved on the contribution form/.test(c))
+        && !(await status7(admin7)).text.includes(formParam)
+        && !(await listContrib(admin7)).text.includes(formParam),
+      'checks=' + JSON.stringify((withParam.body && withParam.body.checks) || []));
+    const malformed = await contrib(partner7, {
+      source: 'z.ai',
+      email: 'throwaway-g@example.com',
+      password: 'pw-contrib-g',
+      captchaParam: 'not a captcha param',
+    });
+    const loginsAfterMalformed = logins.length;
+    check('a captcha param that is not captcha-shaped is refused before any login is attempted',
+      malformed.status === 400 && /captchaParam/.test(malformed.text)
+        && loginsAfterMalformed === loginsBefore + 2,
+      'HTTP ' + malformed.status + ' logins=' + loginsAfterMalformed);
+
     const dupA = await contrib(partner7, {
       source: 'z.ai', email: 'throwaway-a@example.com', password: 'pw-contrib-a',
     });
@@ -1489,14 +1528,16 @@ try {
       .then((r) => r.text());
     const contributedRows = (((listedAfter.body || {}).contributedAccounts || {}).rows) || [];
     check('the contributed account is listed as state only — no password, no token',
-      contributedRows.length === 1
-        && contributedRows[0].email === undefined
-        && contributedRows[0].password === undefined
+      contributedRows.length === 2
+        && contributedRows.every((row) => row.email === undefined && row.password === undefined)
         && !listedAfter.text.includes('pw-contrib-a')
         && !listedAfter.text.includes('throwaway-a@example.com')
         && !selfListed.includes('pw-contrib-a')
         && !selfListed.includes('acct-token'),
       'rows=' + JSON.stringify(contributedRows).slice(0, 300));
+
+    const dropF = await revokeContrib(user7, withParam.body.id);
+    check('the form-contributed row revokes like any other', dropF.status === 200, 'HTTP ' + dropF.status);
 
     const asUser = await listContrib(user7);
     const asAdmin = await listContrib(admin7);

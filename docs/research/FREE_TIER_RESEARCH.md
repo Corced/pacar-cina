@@ -33,7 +33,7 @@ Services covered:
 | Env var | Looks like | Notes |
 |---|---|---|
 | `GLM_CAPTCHA_APPKEY` | `3795d28242a11619bc25f786f84e53d4` | The Aliyun appkey the z.ai SDK uses for `sgp`, read from its own `Mt` table in `AliyunCaptcha.js`. Public by design: it ships to every browser. |
-| `GLM_CAPTCHA_SCENE` | `didk33e0` | The z.ai popup scene on chat.z.ai. A scene id created in your own console also works. |
+| `GLM_CAPTCHA_SCENE` | `didk33e0` | The z.ai mint scene used by the hub's minter/widget. A scene id created in your own console also works. The Accounts-tab email+password form instead draws z.ai's own sign-in scene `36qgs6xb` (a param solved for another scene is refused by the site that asked for it). |
 | `GLM_CAPTCHA_PREFIX` | `no8xfe` | Widget element-id prefix. |
 | `GLM_CAPTCHA_REGION` | `sgp` | Widget region: `cn-hangzhou` or `sgp`. |
 | `GLM_CAPTCHA_VERIFY_URL` | `https://captcha.aliyuncs.com/captcha/v3/verify` | Where the hub POSTs `{sceneId, appkey, data}`. The old `captcha.aliyun.com` host is NXDOMAIN; the live API host is `captcha.aliyuncs.com`. An unsigned call is refused by Aliyun, so a real verdict needs an Aliyun-signed request. |

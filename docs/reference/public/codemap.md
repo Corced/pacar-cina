@@ -18,7 +18,7 @@ gone: their content is the Accounts, Stats and Settings tabs.
 
 **IIFE modules with a global namespace.** Every script is `(function(){…})()`
 (strict mode) and exposes at most one global: `window.GLM` with
-`mintCaptchaSerialized()`/`mintCaptchaIn(host)` from `glm-client.js`,
+`mintCaptchaSerialized()`/`mintCaptchaIn(host, sceneOverride?)` from `glm-client.js`,
 `window.ROLES` with `{mountLogin}` from `roles.js`, `window.CHAT` (`mount`) from
 `chat.js`, `window.USER` (`mount`) from `user.js`, and
 `window.registerDashEnter(tabId, fn)` from `dashboard.js`. `minter.js` and the
@@ -84,10 +84,13 @@ log is a DOM list capped at 40 nodes, newest first.
 **glm-client.js**. `mintCaptchaSerialized()` = `loadConfig()` → if real config:
 `runWidget(scene, ensureEls())` (init the widget hidden, click the hidden button,
 resolve the serialized param) ; else `demoMint()` resolving after a realistic
-delay. `mintCaptchaIn(host)` is the same widget drawn inside `host` with its own
-visible button, for a person to solve; it refuses demo mode, because a `sim:`
+delay. `mintCaptchaIn(host, sceneOverride?)` is the same widget drawn inside `host`
+with its own visible button, for a person to solve; `sceneOverride` swaps only the
+scene (prefix/region/appkey stay the Aliyun account's) so the account form can
+show z.ai's sign-in scene `36qgs6xb`; it refuses demo mode, because a `sim:`
 param would only earn a 422 and pretending otherwise is the fake this project
-forbids. Errors are `GLMError(message, code)` so `minter.js` can send
+forbids, and it answers once per document (a second call rejects and asks for a
+reload rather than hanging). Errors are `GLMError(message, code)` so `minter.js` can send
 `kind:'upstream'` with a code.
 
 **roles.js**. One entrypoint: `mountLogin()`, on `login.html` only. It is one key
@@ -110,12 +113,18 @@ same POST through the same path.
 The donation flow and the per-address upstream keys moved to `accounts.js`;
 `roles.js` no longer mounts a page of its own.
 
-**accounts.js** (Accounts tab). The token/session form posts to `/tokens`, then
-polls `/tokens` and `/tokens?mine=1` for contribution counts and per-donation
-statuses. It also carries the compact "lend an upstream bearer token" block
-(`POST /upstream/keys` and `/upstream/keys/revoke`, rows from
-`/status/self.myKeys`): the input is `type="password"`, cleared on success, and
-nothing about it is stored anywhere.
+**accounts.js** (Accounts tab). The only owner of the three Accounts-tab forms:
+the token/session donation (`#addform` → `/tokens`, then polls `/tokens` and
+`/tokens?mine=1`), the "lend an upstream bearer token" block (`#uk-form` →
+`POST /upstream/keys`, rows from `/status/self.myKeys`; the input is
+`type="password"`, cleared on success), and the "lend an email+password account"
+block (`#ua-form` → `POST /upstream/accounts`, rows from `GET /upstream/accounts`).
+The account form draws `GLM.mintCaptchaIn(#ua-captcha, scene)` (z.ai sign-in
+scene `36qgs6xb` for `z.ai`, `GLM_MINT_SCENE` overriding either), sends the
+solved param as `captchaParam` with the credentials, and a busy flag blocks a
+double tap. Nothing about any of them is stored anywhere. `dashboard.js` wires
+no form; a duplicate submit listener there used to make every key click POST
+twice.
 
 **chat.js**. `mount()` fills the picker from `/v1/models` (grouped by
 `meta.source`, features labelled as declared), then each `send()` POSTs the full
@@ -132,7 +141,8 @@ The transcript is memory only.
 minter socket from it is connected, captchas that address returned) and
 `poolNow` (tokens/in-flight/online/minted/failed). A failed poll blanks every
 figure rather than leaving the previous one up. The Stats tab mounts it, so the
-self-report survives as the Stats engine.
+self-report survives as the Stats engine. It is stats-only: no key form, no
+write calls — the upstream-token form lives on the Accounts tab (`accounts.js`).
 
 **All fourteen scripts are JSDoc-typed.** Each opens with `// @ts-check` and a
 `@typedef` for the wire shape it reads (`Turn`/`CatalogModel`/`Exchange` in
@@ -188,12 +198,13 @@ signed out too.
 |---|---|---|
 | `index.html` (minter) | `minter.css`, `minter.js` → needs `glm-client.js` global `GLM` | `WS /minter/ws`, `GET /config` (indirect), `GET /status/self`, ipify |
 | `login.html` (front door) | `minter.css`, `role.css`, `glm-client.js`, `roles.js` | `GET /session` (probe), `GET /config`, `POST /session`, `POST /captcha/login/verify` (gated hubs only) |
-| `dashboard.html` (every role's home) | `dashboard.css`, `dashboard.js`, then `chat.js`, `user.js` and the 8 tab scripts | `GET /session` (probe + 5 s), `GET /status`, `GET /status/self`, `POST /session`, `/upstream/keys`, `/tokens`, `/features`, `/people`, `/v1/models`, `POST /v1/chat/completions` — per tab, each refused honestly for a role that may not use it |
+| `dashboard.html` (every role's home) | `dashboard.css`, `dashboard.js`, `glm-client.js`, then `chat.js`, `user.js` and the 8 tab scripts | `GET /session` (probe + 5 s), `GET /status`, `GET /status/self`, `GET /config`, `POST /session`, `/upstream/keys`, `/upstream/accounts`, `/tokens`, `/features`, `/people`, `/v1/models`, `POST /v1/chat/completions` — per tab, each refused honestly for a role that may not use it |
 | `chat.html` | `minter.css`, `role.css`, `chat.js` | `GET /v1/models`, `POST /v1/chat/completions` (headers `x-glm-chat`/`-caller`/`-pool`/`-model-known`/`-chat-continued`) |
 | Session counters | `/status` `activeSessions`, `expiredSessions`, `sessionTtlMs`; expiry is enforced in `readSession`, not by the cookie |
 
 Every page except `login.html` contains the `<!--nav-->` marker the hub fills.
-`glm-client.js` is only loaded by the minter flow; a page that calls
+`glm-client.js` is loaded by the minter flow and by `dashboard.html` (the visible
+login/contribution widgets); a page that calls
 `GLM.mintCaptchaSerialized()` without it gets the explicit
 `'glm-client.js failed to load'` error rather than silence.
 

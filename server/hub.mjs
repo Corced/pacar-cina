@@ -2921,13 +2921,14 @@ async function accountRelogin(acct, cause, captchaParam) {
     return false;
   }
   // A login that needs a captcha presents one as captcha_verify_param (what
-  // chat.z.ai's signin requires). The caller's already-spent entry is reused
-  // when it has one, so a call never burns two entries; otherwise the oldest
-  // minted entry is taken. With an empty pool the body is just the credentials
-  // and the upstream says no. An entry handed to the login is not refunded on
-  // an HTTP answer — the upstream saw it; only a transport failure puts an
-  // entry the login itself took back, as on chat. A caller's entry is the
-  // caller's to refund.
+  // chat.z.ai's signin requires). A param supplied by the contribution form is
+  // spent as-is and never touches the minted pool; otherwise the caller's
+  // already-spent entry is reused when it has one, so a call never burns two
+  // entries; otherwise the oldest minted entry is taken. With an empty pool the
+  // body is just the credentials and the upstream says no. An entry handed to
+  // the login is not refunded on an HTTP answer — the upstream saw it; only a
+  // transport failure puts an entry the login itself took back, as on chat. A
+  // caller's entry is the caller's to refund.
   const own = !captchaParam;
   const spent = captchaParam ? { param: captchaParam } : consumeToken();
   try {
@@ -2954,7 +2955,8 @@ async function accountRelogin(acct, cause, captchaParam) {
       acct.lastStatus = r.status;
       acct.reloginUntil = 0;
       acct.note = 're-logged after ' + cause + ' (' + r.status + ')'
-        + (spent ? ' using a minted captcha param' : ' with no captcha param in the pool');
+        + (captchaParam && /contribution/.test(cause) ? ' using the supplied captcha param'
+          : spent ? ' using a minted captcha param' : ' with no captcha param in the pool');
       probeNote = ''; probeStatus = r.status;
       log('account ' + src + ' re-logged in (HTTP ' + r.status + '), a fresh session token is held');
       scheduleSaveState();
@@ -2978,6 +2980,7 @@ async function accountRelogin(acct, cause, captchaParam) {
       : 'the declared login answered HTTP ' + r.status
         + (noField ? ' without a "' + acct.tokenField + '" field' : '')
         + (spent ? '' : ' (the pool held no captcha param to send)')
+        + (!captchaParam && spent ? ' (captcha: a minted pool entry was sent)' : '')
         + (acct.token ? '; token unchanged' : '; no token was stored');
     probeNote = acct.note; probeStatus = r.status;   // surfaced by the contribute probe
     log('account ' + src + ' re-login refused: HTTP ' + r.status + '; keeping the old token');
@@ -3682,6 +3685,25 @@ const server = createServer(async (req, res) => {
     }
     checks.push('shape: an email and a password, no control characters');
 
+    // A login that asks for a captcha presents the param the contributor just
+    // solved in the visible widget. It is passed straight to the login and
+    // never enters the minted pool; a value that is not captcha-shaped is
+    // refused before any upstream call, not passed along to fail there.
+    const rawParam = body.captchaParam !== undefined ? body.captchaParam : body.captchaVerifyParam;
+    let supplied = null;
+    if (rawParam !== undefined && rawParam !== null && String(rawParam).trim() !== '') {
+      supplied = captchaParamFrom(rawParam);
+      if (!supplied) {
+        return json(res, 400, {
+          error: 'captchaParam is not a solved-widget value; solve the widget again and resend',
+          source, checks,
+        });
+      }
+      checks.push('captcha: the param solved on the contribution form travels with the login');
+    } else {
+      checks.push('captcha: none supplied; the login takes a minted pool entry if one is held');
+    }
+
     const hash = upstreamKeyHash(source, email + '\0' + password);
     if (state.contributedAccounts.has(hash)) {
       const row = state.contributedAccounts.get(hash);
@@ -3715,7 +3737,7 @@ const server = createServer(async (req, res) => {
       tokenField: operatorTokenField(source),
       token: '', tokenAt: null, health: 'unverified', relogins: 0,
       lastStatus: null, reloginUntil: 0, note: '',
-    }, 'contribution check');
+    }, 'contribution check', supplied || undefined);
     if (!probe) {
       // A 404/405 from the declared URL is the operator's declaration being
       // wrong, not the caller's credentials: say that in the headline too, so
@@ -3753,7 +3775,8 @@ const server = createServer(async (req, res) => {
       relogins: probe.relogins || 0,
       lastStatus: probeStatus || 200,
       reloginUntil: 0,
-      note: 'contributed by ' + contributorOf(session) + '; the declared login answered it with a token',
+      note: 'contributed by ' + contributorOf(session) + '; the declared login answered it with a token'
+        + (supplied ? ' (captcha: solved on the contribution form)' : ''),
       addedBy: contributorOf(session),
       at: Date.now(),
     };

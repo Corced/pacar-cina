@@ -63,7 +63,7 @@ Name: `public/`
 Purpose: the partner and operator surface, reorganized into 8 tabs in 3 groups.
 Inputs: hub routes, `/config`, `/status`, `/status/self`, `/v1/models`, `/v1/chat/completions`.
 Outputs: pages, role-specific navigation, forms, panels.
-Dependencies: hub, `glm-client.js` for the minter flow, `roles.js` for shared login/helpers.
+Dependencies: hub, `glm-client.js` for the minter flow and the visible sign-in/contribution widgets, `roles.js` for shared login/helpers.
 State: browser-local only; the hub holds the real state.
 
 ### 2.5 Captcha module
@@ -133,11 +133,11 @@ Shape in the active build:
 - The exchanges are declared, not known. The hub POSTs `{email, password}` (plus `captcha_verify_param` when a pool entry is sent) to the login URL the operator set and reads the token from the named response field, flat or under `data`. With a refresh URL set and a token held, a refusal first POSTs `{}` to it with the held token as a bearer and `X-WebUI-CSRF: 1` (the chat.z.ai client's refresh call), so a dead access token is renewed without re-sending the password; only when that refresh refuses does the login run. No vendor's login contract is hardcoded here, and inventing one would break the upstream boundary (`DECISION-06`); unset, the account holds nothing and `/status` says exactly that.
 - Tokens are fetched on first need, never at startup. A login sends credentials somewhere, so nothing may attempt one before the operator's deployment actually needs it — the first call that has no held token is that need.
 - One call, at most one login. The cooldown starts only from a FAILED login (success resets it), so the inline heal — refused upstream, refresh or re-login, retry the same call on the fresh token — is one round trip, while a dead login endpoint cannot be hammered by callers in a loop. A successful refresh resets the cooldown and leaves `relogins` unchanged.
-- One captcha entry per call. The call's already-spent pool entry is the `captcha_verify_param` an inline fallback login presents, so the login never consumes a second entry; an entry the login takes itself on first need is refunded when the login fails to reach the endpoint. A call whose refresh needs no captcha, or whose login never obtained a token, gets its own entry back unspent.
+- One captcha entry per call. The call's already-spent pool entry is the `captcha_verify_param` an inline fallback login presents, so the login never consumes a second entry; an entry the login takes itself on first need is refunded when the login fails to reach the endpoint. A call whose refresh needs no captcha, or whose login never obtained a token, gets its own entry back unspent. A contribution from the Accounts-tab form is the exception on purpose: its login presents the param the person just solved there, so it spends no pool entry at all.
 - Refusal marks, the same way pool tokens mark. 401/403 on the account kind try the refresh then the login inline; a fresh token is spliced in as the next attempt under the two-attempt cap the pool tokens already live under.
 - The exchange calls are direct. Like `/captcha/verify` and donations, they never ride a SOCKS5 egress route — routing chat traffic is what routes are for, not routing a login through another country silently.
 - Two sources of accounts, one kind. The operator's own account is env-declared (`UPSTREAM_ACCOUNTS`); visitors may additionally add accounts of their own (`state.contributedAccounts`, keyed by a hash of email+password, many per source), because the pool's model is credentials freely given and a throwaway address is as good as a bearer token. Both live in one credential chain: operator account first, then contributed rows, then `GLM_UPSTREAM_KEY`.
-- A visitor brings credentials, never a contract. `POST /upstream/accounts` takes email and password and nothing else that matters — a `loginUrl` in the body is ignored. The proof is the source's declared login, called for real; a login that answers no token stores nothing, and a source with no declared exchange is `501` with the reason. Otherwise the endpoint would be a credential relay rather than a pool (`OOS-04`).
+- A visitor brings credentials, never a contract. `POST /upstream/accounts` takes email and password (plus an optional `captchaParam` solved on the visible widget, which becomes the login's `captcha_verify_param` instead of a minted pool entry; a non-empty value that is not captcha-shaped is `400` before any login call) and nothing else that matters — a `loginUrl` in the body is ignored. The Accounts-tab form draws the widget inline (`GLM.mintCaptchaIn(#ua-captcha, scene)`, z.ai's sign-in scene `36qgs6xb` for `z.ai`) and sends the credentials only after it verifies; the SDK answers once per page load, so a second contribution asks for a reload. The proof is the source's declared login, called for real; a login that answers no token stores nothing, and a source with no declared exchange is `501` with the reason. Otherwise the endpoint would be a credential relay rather than a pool (`OOS-04`).
 - Contributed passwords are memory-only by construction, not by discipline. They live in `state.contributedAccounts`, which `buildStateDoc()` never reads, so there is no code path that could write one to a state store. `/status` and `/status/self` publish rows without the email or password.
 - Breadth is fallback, not depth. The whole chain stays capped at two attempts per call, so extra rows widen what a refusal can fall through to; they never multiply retries.
 
@@ -186,8 +186,7 @@ browser (partner / operator)        active build (Node)            internet
 │   roles.js                        pool: minted params + donations
 │   dashboard.js + 8 tab scripts    people: scrypt hashes + salts
 │   chat.js                         sessions, jobs, chat ledger
-│   user.js                         upstream keys: memory only
-│                                   upstream keys: memory only
+│   user.js                         stats only: /status/self poll
 │                                   GLM_STATE_FILE: people + unexpired params
 │
 Python target (documented alternative):
