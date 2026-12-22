@@ -131,7 +131,7 @@ partner.ts                         hub                            aliyun
    │                                │                                │
    │── WS captcha {id, param} ─────►│  stores it, asks Aliyun: valid?│
    │                                │───────────────────────────────►│
-   │                                │◄──────────── {code:100} valid ─│
+   │                                │◄──── T001 (signed) / 100 ──────│
    │                                │  marks the donation verified    │
    │◄────────────── pong (25s) ─────│  keeps the socket alive         │
 ```
@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (494 assertions: 73 hub,
-157 config, 9 multi-partner, 179 chat, 76 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (530 assertions: 73 hub,
+193 config, 9 multi-partner, 179 chat, 76 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -193,11 +193,13 @@ bookkeeping: the partner stayed online forever and a job in its hands waited out
 `JOB_TIMEOUT_MS`. A check closes a socket normally and proves the partner goes
 offline, and that a job in flight is freed at once rather than after the timeout.
 
-**Config is not baked in.** Captcha scene/prefix/appkey/region/language/sdk,
-FE version, upstream origins, model bases, pool sizes, session lifetime and the
-IP-lookup service all come from the environment. With nothing set, the hub
-answers with the values the original capture used, so a plain checkout behaves
-as recorded. The browser takes its captcha config from `GET /config`.
+**Config is not baked in.** Captcha scene/prefix/appkey/region/language/sdk, the
+verify path (signed with `GLM_CAPTCHA_ACCESS_KEY`/`GLM_CAPTCHA_SECRET_KEY`, else
+the unsigned `GLM_CAPTCHA_VERIFY_URL`), FE version, upstream origins, model bases,
+pool sizes, session lifetime and the IP-lookup service all come from the
+environment. With nothing set, the hub answers with the values the original
+capture used, so a plain checkout behaves as recorded. The browser takes its
+captcha config from `GET /config`.
 
 **Addressing survives deployment.** The address the pages and snippets show is
 derived from the request's `Host` header, so a VPS shows its own name with no
@@ -498,14 +500,28 @@ The steps below are still what you record.
 The hub verifies donations against Aliyun, and the client loads the real SDK when
 a hub is present — but no automated run has captured a genuinely minted
 parameter from the live widget. Where no hub answers, the page runs a clearly
-labelled demo instead.
+labelled demo instead. The verify exchange itself is now built and proven
+against a local stand-in: with a RAM AccessKey pair set the hub signs a
+`VerifyIntelligentCaptcha` call (ACS3-HMAC-SHA256, `server/aliyun-sign.mjs`),
+and only `VerifyResult: true` with `VerifyCode: T001` counts as valid, while an
+API error, a timeout or a non-T001 code leaves the donation `unverified`; without
+the keys it falls back to the unsigned POST, which the live Aliyun host refuses.
+What has never run is that call against the real endpoint with real keys, or the
+real widget producing a param it accepts.
 
 _Close it by:_ running the minter in a real browser against a live hub and
 asserting a `valid` verification comes back.
 
-1. Start a hub on a spare port and keep its output visible:
+1. Start a hub on a spare port, with the RAM keys in the environment (or in the
+   `.env` read by `npm run hub:env`) so the exchange is the signed call rather
+   than the refused unsigned fallback. The verify endpoint follows
+   `GLM_CAPTCHA_REGION` (`sgp` → `captcha.ap-southeast-1.aliyuncs.com`, `cn` →
+   `captcha.cn-shanghai.aliyuncs.com`) and the startup line says which path is
+   live (`captcha verify: signed VerifyIntelligentCaptcha …`):
    ```powershell
    $env:PORT='5241'
+   $env:GLM_CAPTCHA_ACCESS_KEY='<RAM AccessKey id>'
+   $env:GLM_CAPTCHA_SECRET_KEY='<RAM AccessKey secret>'
    node server/hub.mjs
    ```
    Note the keys it prints (or set `GLM_KEYS` beforehand so you choose them).
@@ -527,10 +543,11 @@ asserting a `valid` verification comes back.
    curl.exe -s -b cookies.txt http://127.0.0.1:5241/captcha/verify `
      -H 'content-type: application/json' -d '{"param":"<the minted param>"}'
    ```
-6. **What a pass looks like:** `{"ok":true,…,"status":"valid"}` (Aliyun's code
+6. **What a pass looks like:** `{"ok":true,…,"status":"valid"}` (signed:
+   `VerifyResult: true` with `VerifyCode: T001`; unsigned fallback: Aliyun code
    100). `invalid` means the widget answered but the value was not accepted —
-   still a real finding, record it. `unverified` with a network reason means the
-   machine could not reach Aliyun; that is not a pass.
+   still a real finding, record it. `unverified` means Aliyun did not judge the
+   value (network, a non-2xx answer, a T002/T005 code) — that is not a pass.
 7. Record: the date, the port, `served` at the time, and the verify answer. The
    demo path in `public/minter.js` must then be described as a fallback only —
    never as evidence.
@@ -731,7 +748,7 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-links.mjs`     | 37 links + 6 anchors | every local reference **and** every `#anchor`, in-page and cross-page                                  |
 | `check-hub.mjs`       | 73                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`                     |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
-| `check-config.mjs`    | 157                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, server-side session expiry, a pool that survives a restart |
+| `check-config.mjs`    | 193                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 worked example, request shape, verdicts, unverified cases), server-side session expiry, a pool that survives a restart |
 | `check-chat.mjs`      | 179                  | forwarding, request signing, pool spend and refund, feature defaults, empty-pool labelling, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, a form-solved captcha param travelling with the login instead of a pool entry, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
 | `check-people.mjs`    | 76                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets are asserted absent from both state stores, every route view and the log, and the account does not resurrect after a restart |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |

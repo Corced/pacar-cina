@@ -43,6 +43,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { acceptKey, attachSocket, newId } from './ws.mjs';
 import { forward } from './socks5.mjs';
+import { acs3Headers, rfc3986 } from './aliyun-sign.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PUBLIC = join(ROOT, '..', 'public');
@@ -82,6 +83,15 @@ const CONFIG = {
     appkey: process.env.GLM_CAPTCHA_APPKEY || '3795d28242a11619bc25f786f84e53d4',
     prefix: process.env.GLM_CAPTCHA_PREFIX || 'no8xfe',
     region: process.env.GLM_CAPTCHA_REGION || 'sgp',
+    // RAM user keys for the signed VerifyIntelligentCaptcha exchange (the RAM
+    // user needs AliyunYundunAFSFullAccess). Both set → the hub signs the call;
+    // either missing → the unsigned redirect below, which Aliyun refuses. Memory
+    // and env only: never written to the state file, never logged or echoed.
+    accessKeyId: process.env.GLM_CAPTCHA_ACCESS_KEY || '',
+    accessKeySecret: process.env.GLM_CAPTCHA_SECRET_KEY || '',
+    // Where the signed call goes. Empty = derived from `region` (Aliyun requires
+    // the endpoint to match the widget's region); set it only for a local stub.
+    verifyHost: process.env.GLM_CAPTCHA_VERIFY_HOST || '',
     lang: process.env.GLM_CAPTCHA_LANG || 'en',
     // Where the browser loads the SDK from. Pinned to the documented CDN, but
     // overridable so an air-gapped deploy can serve its own copy.
@@ -1327,11 +1337,102 @@ function log(line) {
  * invents a result: with no network or a wrong scene id, the status is
  * "unverified" with the reason, never a fabricated valid/invalid.
  *
- * The captchaVerifyParam the minter page returns is exactly what this API
- * expects in `data`. */
-const CAPTCHA_API = CONFIG.captcha.verifyUrl;
+ * Two transports, picked by configuration, never by guesswork:
+ *   - signed: GLM_CAPTCHA_ACCESS_KEY + GLM_CAPTCHA_SECRET_KEY set. The hub
+ *     calls VerifyIntelligentCaptcha (2023-03-05, ACS3-HMAC-SHA256) on the
+ *     endpoint that matches the widget's region — the only path Aliyun
+ *     accepts for a real verdict. A pass is VerifyResult === true AND
+ *     VerifyCode === 'T001'; T002 (QPS fail-open) and T005 (test mode) are
+ *     not passes, and an API-level error or timeout is "unverified", never
+ *     valid and never a fake invalid (we do not follow Aliyun's fail-open
+ *     advice: a login gate is exactly where failing open is wrong).
+ *   - unsigned (no keys / one key): the legacy POST to `verifyUrl`, kept so
+ *     a stub or an odd deploy still gets an honest answer. Aliyun refuses
+ *     the real host unsigned; that refusal reads "unverified".
+ *
+ * The captchaVerifyParam the minter page returns is passed through unchanged
+ * (as form field `CaptchaVerifyParam` when signed, as `data` when unsigned). */
+const CAPTCHA_API_UNSIGNED = CONFIG.captcha.verifyUrl;
 const CAPTCHA_SCENE_DEFAULT = CONFIG.captcha.scene;
 const CAPTCHA_APPKEY = CONFIG.captcha.appkey;
+const CAPTCHA_AK = String(CONFIG.captcha.accessKeyId || '').trim();
+const CAPTCHA_SK = String(CONFIG.captcha.accessKeySecret || '').trim();
+// The widget's client-side region decides the verify endpoint; Aliyun rejects
+// a mismatch. GLM_CAPTCHA_VERIFY_HOST overrides it for a local stub.
+const CAPTCHA_REGION_HOSTS = {
+  sgp: 'captcha.ap-southeast-1.aliyuncs.com',
+  'ap-southeast-1': 'captcha.ap-southeast-1.aliyuncs.com',
+  cn: 'captcha.cn-shanghai.aliyuncs.com',
+  'cn-shanghai': 'captcha.cn-shanghai.aliyuncs.com',
+};
+function signedCaptchaUrl() {
+  if (!CAPTCHA_AK || !CAPTCHA_SK) return '';
+  const raw = String(CONFIG.captcha.verifyHost || '').trim()
+    || CAPTCHA_REGION_HOSTS[String(CONFIG.captcha.region || '').toLowerCase()] || '';
+  if (!raw) return '';
+  return (/^https?:\/\//i.test(raw) ? raw : 'https://' + raw).replace(/\/+$/, '') + '/';
+}
+const CAPTCHA_SIGNED_URL = signedCaptchaUrl();
+const CAPTCHA_SIGNED = Boolean(CAPTCHA_SIGNED_URL);
+const CAPTCHA_API = CAPTCHA_SIGNED_URL || CAPTCHA_API_UNSIGNED;
+
+async function verifySignedCaptcha(param, scene, out) {
+  const body = 'CaptchaVerifyParam=' + rfc3986(param) + '&SceneId=' + rfc3986(scene);
+  const contentType = 'application/x-www-form-urlencoded';
+  // x-acs-date must be UTC yyyy-MM-ddTHH:mm:ssZ within 15 min; the nonce must
+  // be fresh per request. Content-type is signed too, exactly as the SDK signs
+  // it (darabonba-openapi getCanonicalHeaders includes content-type).
+  const signed = acs3Headers({
+    url: CAPTCHA_SIGNED_URL,
+    action: 'VerifyIntelligentCaptcha',
+    version: '2023-03-05',
+    body,
+    contentType,
+    accessKeyId: CAPTCHA_AK,
+    accessKeySecret: CAPTCHA_SK,
+    date: new Date().toISOString().replace(/\.\d{3}Z$/, 'Z'),
+    nonce: randomBytes(16).toString('hex'),
+  });
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const r = await fetch(CAPTCHA_SIGNED_URL, {
+      method: 'POST',
+      headers: { ...signed.headers, authorization: signed.authorization },
+      body,
+      signal: ctrl.signal,
+    });
+    clearTimeout(timer);
+    const text = await r.text();
+    let answer = null;
+    try { answer = JSON.parse(text); } catch { /* non-json */ }
+    const result = answer && answer.Result && typeof answer.Result === 'object' ? answer.Result : null;
+    const code = answer && answer.Code !== undefined ? String(answer.Code) : '';
+    const verifyCode = result && result.VerifyCode !== undefined ? String(result.VerifyCode) : '';
+    const basis = code ? ' ' + code + (answer && answer.Message ? ' (' + answer.Message + ')' : '') : '';
+    if (r.ok && answer && answer.Success === true && result) {
+      if (result.VerifyResult === true && verifyCode === 'T001') {
+        out.status = 'valid';
+        out.detail = 'aliyun VerifyIntelligentCaptcha T001';
+      } else if (result.VerifyResult === false) {
+        out.status = 'invalid';
+        out.detail = 'aliyun VerifyIntelligentCaptcha ' + (verifyCode || 'rejected') + ' (VerifyResult false)';
+      } else {
+        out.status = 'unverified';
+        out.detail = 'aliyun VerifyIntelligentCaptcha ' + (verifyCode || 'no VerifyCode')
+          + ': not T001, so not counted as a pass';
+      }
+    } else {
+      // Non-2xx (403 permission, 500 internal), an API-level refusal, or a body
+      // without Result: Aliyun never judged the token, so this is "unverified".
+      out.status = 'unverified';
+      out.detail = 'aliyun answered HTTP ' + r.status + basis;
+    }
+  } catch (e) {
+    out.detail = 'network: ' + (e && e.name === 'AbortError' ? 'timed out after 8s' : 'could not reach ' + CAPTCHA_SIGNED_URL);
+  }
+  return out;
+}
 
 async function verifyCaptchaParam(param, sceneId) {
   const scene = sceneId || CAPTCHA_SCENE_DEFAULT;
@@ -1339,6 +1440,13 @@ async function verifyCaptchaParam(param, sceneId) {
   if (!param || typeof param !== 'string') {
     out.detail = 'no captchaVerifyParam supplied';
     return out;
+  }
+  if (CAPTCHA_AK && CAPTCHA_SK) {
+    if (!CAPTCHA_SIGNED_URL) {
+      out.detail = 'signed verify needs a known region (sgp or cn) or GLM_CAPTCHA_VERIFY_HOST';
+      return out;
+    }
+    return verifySignedCaptcha(param, scene, out);
   }
   const body = new URLSearchParams({
     sceneId: scene,
@@ -1348,7 +1456,7 @@ async function verifyCaptchaParam(param, sceneId) {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 8000);
-    const r = await fetch(CAPTCHA_API, {
+    const r = await fetch(CAPTCHA_API_UNSIGNED, {
       method: 'POST',
       headers: { 'content-type': 'application/x-www-form-urlencoded; charset=UTF-8' },
       body,
@@ -1368,7 +1476,7 @@ async function verifyCaptchaParam(param, sceneId) {
       out.detail = 'aliyun answered HTTP ' + r.status;
     }
   } catch (e) {
-    out.detail = 'network: ' + (e && e.name === 'AbortError' ? 'timed out after 8s' : 'could not reach ' + CAPTCHA_API);
+    out.detail = 'network: ' + (e && e.name === 'AbortError' ? 'timed out after 8s' : 'could not reach ' + CAPTCHA_API_UNSIGNED);
   }
   return out;
 }
@@ -1391,6 +1499,17 @@ function sourceProblem(src) {
     return 'no scene configured for this source (set GLM_CAPTCHA_ZAI_SCENE or the matching variable)';
   }
   if (!CONFIG.captcha.appkey || !CAPTCHA_API) return 'the Aliyun account settings are incomplete';
+  // A half-configured key pair is refused loudly instead of silently falling
+  // back to the unsigned call that Aliyun will refuse anyway.
+  if (Boolean(CAPTCHA_AK) !== Boolean(CAPTCHA_SK)) {
+    return 'only one of GLM_CAPTCHA_ACCESS_KEY / GLM_CAPTCHA_SECRET_KEY is set; set both or neither';
+  }
+  // Both keys set but the region names no Aliyun endpoint: the signed call
+  // cannot be made, and the unsigned URL is no substitute — so the source is
+  // idle rather than claiming a live exchange that would answer unverified.
+  if (CAPTCHA_AK && CAPTCHA_SK && !CAPTCHA_SIGNED_URL) {
+    return 'signed verify needs a known region (sgp or cn) or GLM_CAPTCHA_VERIFY_HOST';
+  }
   return '';
 }
 
@@ -1752,6 +1871,10 @@ function statusPayload(req) {
     },
     captcha: {
       api: CAPTCHA_API,
+      // Whether the exchange is a signed VerifyIntelligentCaptcha call. Never
+      // exposes the key id, the secret or the token — just which path is live.
+      signed: CAPTCHA_SIGNED,
+      verifyHost: CAPTCHA_SIGNED ? new URL(CAPTCHA_SIGNED_URL).host : new URL(CAPTCHA_API_UNSIGNED).host,
       checked: state.captchaChecks.length,
       valid: state.captchaChecks.filter((c) => c.status === 'valid').length,
       invalid: state.captchaChecks.filter((c) => c.status === 'invalid').length,
@@ -3364,6 +3487,10 @@ const server = createServer(async (req, res) => {
         // Whether a sign-in here needs a solved widget. The page reads this and
         // draws (or omits) the login widget; it is not a secret.
         loginRequired: LOGIN_CAPTCHA,
+        // Which verify path the hub will take for this widget's tokens: the
+        // signed VerifyIntelligentCaptcha call when the RAM keys are set, the
+        // unsigned legacy URL otherwise. A flag only, never a key.
+        verifySigned: CAPTCHA_SIGNED,
       },
       upstream: {
         feVersion: CONFIG.upstream.feVersion,
@@ -4683,6 +4810,19 @@ server.listen(PORT, HOST, () => {
   log('  chat limit: ' + CHAT_CONCURRENCY + ' in flight per address and per caller, then a '
     + Math.round(CHAT_COOLDOWN_MS / 1000) + 's wait (429 + retry-after)');
   log('  donation limit: ' + DONATE_CONCURRENCY + ' Aliyun exchange(s) in flight per caller');
+  if (CAPTCHA_SIGNED) {
+    log('  captcha verify: signed VerifyIntelligentCaptcha (ACS3-HMAC-SHA256) at '
+      + new URL(CAPTCHA_SIGNED_URL).host + ' — region ' + CONFIG.captcha.region);
+  } else if (Boolean(CAPTCHA_AK) !== Boolean(CAPTCHA_SK)) {
+    log('  captcha verify: WARNING only one of GLM_CAPTCHA_ACCESS_KEY / GLM_CAPTCHA_SECRET_KEY is set — '
+      + 'signing is off and no source is live');
+  } else if (CAPTCHA_AK) {
+    log('  captcha verify: WARNING RAM keys are set but region "' + CONFIG.captcha.region
+      + '" has no known verify endpoint — set GLM_CAPTCHA_REGION to sgp or cn (or GLM_CAPTCHA_VERIFY_HOST)');
+  } else {
+    log('  captcha verify: unsigned fallback at ' + CAPTCHA_API_UNSIGNED
+      + ' — set GLM_CAPTCHA_ACCESS_KEY and GLM_CAPTCHA_SECRET_KEY for real verdicts');
+  }
   if (String(process.env.GLM_WS_AUTH || 'required').toLowerCase() === 'open') {
     log('  WARNING: GLM_WS_AUTH=open — anonymous sockets may receive mint work');
   }

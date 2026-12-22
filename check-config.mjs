@@ -23,6 +23,8 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { createHash, createHmac } from 'node:crypto';
+import { acs3Headers } from './server/aliyun-sign.mjs';
 
 const ROOT = dirname(fileURLToPath(import.meta.url));
 const PORT_A = Number(process.env.TEST_PORT_A || 5211);
@@ -72,7 +74,14 @@ async function withHub(port, env, fn) {
     await fn(base);
   } finally {
     child.kill('SIGTERM');
-    await sleep(150);
+    // Wait for the process to actually die before returning: the next hub in
+    // this file reuses the same port, and a lingering child would answer its
+    // requests instead.
+    await new Promise((done) => {
+      if (child.exitCode !== null || child.signalCode !== null) return done();
+      const timer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* gone */ } done(); }, 3000);
+      child.once('exit', () => { clearTimeout(timer); done(); });
+    });
   }
 }
 
@@ -120,6 +129,34 @@ const KEYS = {
 };
 
 try {
+  /* ── ACS3-HMAC-SHA256: the worked example from Alibaba's signature docs ──
+   * https://www.alibabacloud.com/help/en/sdk/product-overview/v3-request-structure-and-signature
+   * Same inputs must give the same canonical hash and signature. This is the
+   * proof the signed captcha call is signed the way the gateway checks it,
+   * without needing an Aliyun account. */
+  const vec = acs3Headers({
+    url: 'https://ecs.cn-shanghai.aliyuncs.com/?ImageId=win2019_1809_x64_dtc_zh-cn_40G_alibase_20230811.vhd&RegionId=cn-shanghai',
+    action: 'RunInstances', version: '2014-05-26',
+    accessKeyId: 'YourAccessKeyId', accessKeySecret: 'YourAccessKeySecret',
+    date: '2023-10-26T10:22:32Z', nonce: '3156853299f313e23d1673dc12e1703d',
+  });
+  check('the ACS3 worked example reproduces the documented canonical hash',
+    vec.stringToSign === 'ACS3-HMAC-SHA256\n7ea06492da5221eba5297e897ce16e55f964061054b7695beedaac1145b1e259',
+    vec.stringToSign.split('\n')[1]);
+  check('and the documented signature',
+    vec.signature === '06563a9e1b43f5dfe96b81484da74bceab24a1d853912eee15083a6f0f3283c0',
+    vec.signature);
+  check('the Authorization header carries the documented shape',
+    vec.authorization === 'ACS3-HMAC-SHA256 Credential=YourAccessKeyId,SignedHeaders=host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version,Signature=06563a9e1b43f5dfe96b81484da74bceab24a1d853912eee15083a6f0f3283c0',
+    vec.authorization);
+  check('a URL query is sorted and RFC 3986-encoded for the canonical request',
+    acs3Headers({
+      url: 'https://captcha.ap-southeast-1.aliyuncs.com/?b=2&a=x%20y', action: 'A', version: '1',
+      body: 'CaptchaVerifyParam=raw&SceneId=s', contentType: 'application/x-www-form-urlencoded',
+      accessKeyId: 'ak', accessKeySecret: 'sk', date: '2026-01-01T00:00:00Z', nonce: 'n',
+    }).canonicalRequest.split('\n').slice(0, 3).join('|') === 'POST|/|a=x%20y&b=2',
+    'canonical request start');
+
   /* ── B0. the login captcha gate: off means unchanged, on means solved ──── */
   await withHub(PORT_A, KEYS, async (base) => {
     const cfg = await getJson(base, '/config');
@@ -169,6 +206,7 @@ try {
   });
 
   try {
+    /* ── B0: the login captcha gate, with keys absent (legacy unsigned stub) ── */
     const GATE = {
       ...KEYS,
       GLM_LOGIN_CAPTCHA: '1',
@@ -259,7 +297,264 @@ try {
       check('and the first still completes once it has its answer',
         firstStatus === 422, 'HTTP ' + firstStatus);
     });
-    /* ── B0b. the source registry: live is not "not halted" ──────────────────
+
+    /* ── B0a. signed VerifyIntelligentCaptcha against a local stand-in ─────
+     * With the RAM pair set the hub stops posting the legacy URL and signs a
+     * VerifyIntelligentCaptcha call on the endpoint that matches the widget's
+     * region (here overridden to a loopback host). The stand-in records the
+     * bytes and answers from a settable scenario, so every verdict branch and
+     * the signature itself are checked without Aliyun. */
+    let signedReply = () => ({ status: 200, body: {
+      RequestId: 'req-1', Code: 'Success', Message: 'success', Success: true,
+      Result: { VerifyResult: true, VerifyCode: 'T001' },
+    } });
+    const signedHits = [];
+    const signedStub = createServer((req, res) => {
+      let raw = '';
+      req.on('data', (d) => { raw += d.toString(); });
+      req.on('end', () => {
+        signedHits.push({ method: req.method, url: req.url, headers: req.headers, body: raw });
+        const reply = signedReply();
+        res.writeHead(reply.status, { 'content-type': 'application/json' });
+        res.end(reply.raw || JSON.stringify(reply.body));
+      });
+    });
+    const SIGNED_PORT = ALIYUN_PORT + 7;
+    await new Promise((ok, bad) => {
+      signedStub.once('error', bad);
+      signedStub.listen(SIGNED_PORT, '127.0.0.1', ok);
+    });
+    const signedBase = 'http://127.0.0.1:' + SIGNED_PORT;
+
+    try {
+      /* Region → endpoint mapping: only the region decides the host, not the
+       * operator's memory of it. Checked from the startup line and /status,
+       * which both derive from the same value. */
+      const SIGN_REGION = {
+        ...KEYS,
+        GLM_CAPTCHA_REGION: 'cn',
+        GLM_CAPTCHA_ACCESS_KEY: 'sign-ak-1', GLM_CAPTCHA_SECRET_KEY: 'sign-sk-1',
+      };
+      await withHub(PORT_A, SIGN_REGION, async (b) => {
+        const cfg = await getJson(b, '/config');
+        const adm = await signIn(b, 'admin', 'c-admin');
+        const st = await getJson(b, '/status', adm.cookie);
+        const cap = (st.body && st.body.captcha) || {};
+        check('the cn region signs against captcha.cn-shanghai.aliyuncs.com',
+          cap.signed === true && cap.api === 'https://captcha.cn-shanghai.aliyuncs.com/'
+            && cap.verifyHost === 'captcha.cn-shanghai.aliyuncs.com',
+          JSON.stringify({ signed: cap.signed, api: cap.api }));
+        check('the page is told the same thing via /config',
+          cfg.body && cfg.body.captcha && cfg.body.captcha.verifySigned === true, 'verifySigned');
+      });
+
+      const SIGNED = {
+        ...KEYS,
+        GLM_CAPTCHA_ACCESS_KEY: 'sign-ak-1', GLM_CAPTCHA_SECRET_KEY: 'sign-sk-1',
+        GLM_CAPTCHA_VERIFY_HOST: signedBase,
+        // A legacy URL that is NOT listening: if the hub falls back to it the
+        // test hears about it. The signed path must be taken instead.
+        GLM_CAPTCHA_VERIFY_URL: 'http://127.0.0.1:' + (ALIYUN_PORT + 8) + '/verify',
+      };
+
+      await withHub(PORT_A, SIGNED, async (base) => {
+        const cfg = await getJson(base, '/config');
+        check('a fully keyed hub tells the page the verify exchange is signed',
+          cfg.body && cfg.body.captcha && cfg.body.captcha.verifySigned === true,
+          'verifySigned=' + String((cfg.body || {}).captcha && cfg.body.captcha.verifySigned));
+    const admin = await signIn(base, 'admin', 'c-admin');
+    const st = await getJson(base, '/status', admin.cookie);
+    const cap = (st.body && st.body.captcha) || {};
+    check('the signed exchange is in effect and says so on /status',
+      cap.signed === true && cap.api === signedBase + '/', JSON.stringify({ signed: cap.signed, api: cap.api }));
+    check('no key material reaches /status or /config',
+      !/sign-ak-1|sign-sk-1/.test(JSON.stringify(st.body)) && !/sign-ak-1|sign-sk-1/.test(cfg.raw),
+      'keys absent');
+
+    /* A stand-in for the real endpoint: it records what arrived, checks the
+     * signature the way the gateway would, and answers per the queued scenario
+     * in `signedReply`. */
+    signedHits.splice(0);
+    signedReply = () => ({ status: 200, body: {
+      RequestId: 'req-1', Code: 'Success', Message: 'success', Success: true,
+      Result: { VerifyResult: true, VerifyCode: 'T001' },
+    } });
+
+    /** @param {string} p */
+    const loginVerify = (p) => fetch(base + '/captcha/login/verify', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ param: p }),
+    });
+
+    // A human-solved V3 blob: base64 JSON, passed through unchanged.
+    const v3 = 'eyJjZXJ0aWZ5SWQiOiJjMSIsInNjZW5lSWQiOiJkaWRrMzNlMCIsImlzU2lnbiI6dHJ1ZSwic2VjdXJpdHlUb2tlbiI6InQifQ==';
+    const okRes = await loginVerify(v3);
+    const okBody = await okRes.json().catch(() => null);
+    check('a T001 pass earns a login ticket',
+      okRes.status === 200 && okBody && typeof okBody.ticket === 'string',
+      'HTTP ' + okRes.status + ' ' + JSON.stringify(okBody));
+    check('exactly one signed request reached the endpoint', signedHits.length === 1, 'hits=' + signedHits.length);
+    const h = signedHits[0] || { headers: {}, body: '' };
+    const form = new URLSearchParams(h.body);
+    check('the call is a POST / with the VerifyIntelligentCaptcha action headers',
+      h.method === 'POST' && h.url === '/' && h.headers['x-acs-action'] === 'VerifyIntelligentCaptcha'
+        && h.headers['x-acs-version'] === '2023-03-05',
+      JSON.stringify({ method: h.method, url: h.url, action: h.headers['x-acs-action'], version: h.headers['x-acs-version'] }));
+    check('the form body carries CaptchaVerifyParam unchanged and SceneId',
+      form.get('CaptchaVerifyParam') === v3 && form.get('SceneId') === 'didk33e0',
+      'CaptchaVerifyParam=' + String(form.get('CaptchaVerifyParam')).slice(0, 16) + '… SceneId=' + form.get('SceneId'));
+    check('the body hash header matches the body that was sent',
+      h.headers['x-acs-content-sha256'] === createHash('sha256').update(h.body, 'utf8').digest('hex'),
+      String(h.headers['x-acs-content-sha256']).slice(0, 16));
+    check('x-acs-date is UTC yyyy-MM-ddTHH:mm:ssZ within 15 minutes',
+      /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/.test(h.headers['x-acs-date'] || '')
+        && Math.abs(Date.parse(h.headers['x-acs-date']) - Date.now()) < 15 * 60 * 1000,
+      h.headers['x-acs-date']);
+    check('x-acs-signature-nonce is present and long', /^[0-9a-f]{32}$/.test(h.headers['x-acs-signature-nonce'] || ''),
+      h.headers['x-acs-signature-nonce']);
+    const authHdr = String(h.headers.authorization || '');
+    check('the Authorization header is ACS3-HMAC-SHA256 with the signed header list',
+      authHdr.startsWith('ACS3-HMAC-SHA256 Credential=sign-ak-1,SignedHeaders='),
+      authHdr.slice(0, 70));
+    const signedNames = (/SignedHeaders=([^,]+),Signature=([0-9a-f]{64})$/.exec(authHdr) || []);
+    check('host, content-type and every x-acs-* header are signed',
+      signedNames[1] === 'content-type;host;x-acs-action;x-acs-content-sha256;x-acs-date;x-acs-signature-nonce;x-acs-version',
+      signedNames[1]);
+    // Recompute the signature from the bytes the server actually received.
+    const canonical = ['POST', '/', '', signedNames[1].split(';')
+      .map((n) => n + ':' + (h.headers[n] || '').trim().replace(/\s+/g, '')).join('\n') + '\n',
+    signedNames[1], h.headers['x-acs-content-sha256']].join('\n');
+    const hmac = createHmac('sha256', 'sign-sk-1')
+      .update('ACS3-HMAC-SHA256\n' + createHash('sha256').update(canonical, 'utf8').digest('hex')).digest('hex');
+    check('the signature verifies against the key the hub was given',
+      hmac === signedNames[2], 'signature ' + String(signedNames[2]).slice(0, 16) + '…');
+    const st2 = await getJson(base, '/status', admin.cookie);
+    const cap2 = (st2.body && st2.body.captcha) || {};
+    const cn2 = (cap2.sources || []).find((s) => s.id === 'aliyun-cn') || {};
+    check('the signed exchange moves the source counters like any exchange',
+      cn2.valid === 1 && cn2.checked === 1, JSON.stringify({ cn: cn2 }));
+
+    // Every non-T001 outcome must not produce a ticket: T002 and T005 are
+    // Aliyun's own fail-open/test answers, and Req 33 is clear that the hub's
+    // "valid" means a real pass, not a pass Aliyun handed out for free.
+    const notAPass = [
+      [{ VerifyResult: false, VerifyCode: 'T002' }, 422, 'invalid', 'QPS fail-open is not a pass'],
+      [{ VerifyResult: true, VerifyCode: 'T005' }, 503, 'unverified', 'test mode is not a pass'],
+      [{ VerifyResult: false, VerifyCode: 'F008' }, 422, 'invalid', 'a reused token is invalid'],
+      [{ VerifyResult: false, VerifyCode: 'F002' }, 422, 'invalid', 'an empty param is invalid'],
+      [{ VerifyResult: false, VerifyCode: 'T001' }, 422, 'invalid', 'T001 with VerifyResult false is invalid'],
+    ];
+    for (const [res, wantHttp, wantStatus, why] of notAPass) {
+      signedReply = () => ({ status: 200, body: {
+        RequestId: 'req', Code: 'Success', Message: 'success', Success: true, Result: res,
+      } });
+      const r = await loginVerify('NOTPASS-' + res.VerifyCode + '-' + res.VerifyResult + '-' + 'a'.repeat(30));
+      const b = await r.json().catch(() => null);
+      check(why + ' (' + res.VerifyCode + ' -> ' + wantStatus + ')',
+        r.status === wantHttp && b && b.status === wantStatus && !b.ticket,
+        'HTTP ' + r.status + ' ' + JSON.stringify(b));
+    }
+
+    // API-level failures: 403 (permission), 500 (internal), an envelope with
+    // no Result, and a non-JSON body are all "unverified", never valid.
+    const unverifiedCases = [
+      ['403 RAM denied', { status: 403, body: { RequestId: 'r', Code: 'Forbidden.RAMUserAccessDenied', Message: 'denied', Success: false } }],
+      ['403 account denied', { status: 403, body: { Code: 'Forbidden.AccountAccessDenied', Message: 'not activated' } }],
+      ['500 internal', { status: 500, body: { Code: 'InternalError', Message: 'try again' } }],
+      ['200 without Result', { status: 200, body: { Success: true, Code: 'Success' } }],
+      ['400 missing parameter', { status: 400, body: { Code: 'MissingParameter', Message: 'SceneId' } }],
+    ];
+    for (const [name, reply] of unverifiedCases) {
+      signedReply = () => reply;
+      const r = await loginVerify('UNV-' + name.replace(/\W+/g, '') + '-' + 'b'.repeat(30));
+      const b = await r.json().catch(() => null);
+      check(name + ' is unverified (503), never a ticket',
+        r.status === 503 && b && b.status === 'unverified' && !b.ticket,
+        'HTTP ' + r.status + ' ' + JSON.stringify(b));
+    }
+      });
+
+    // The network down: nothing listening on this port.
+    const deadPort = await new Promise((ok) => {
+      const s = createServer();
+      s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => ok(p)); });
+    });
+    const DEAD = {
+      ...KEYS, GLM_LOGIN_CAPTCHA: '1',
+      GLM_CAPTCHA_ACCESS_KEY: 'sign-ak-1', GLM_CAPTCHA_SECRET_KEY: 'sign-sk-1',
+      GLM_CAPTCHA_VERIFY_HOST: 'http://127.0.0.1:' + deadPort,
+    };
+    await withHub(PORT_A, DEAD, async (b) => {
+      const r = await fetch(b + '/captcha/login/verify', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ param: 'UNREACHABLE' + 'c'.repeat(40) }),
+      });
+      const body = await r.json().catch(() => null);
+      check('an unreachable signed endpoint is unverified (503), never a ticket',
+        r.status === 503 && body && body.status === 'unverified' && !body.ticket
+          && /network:/.test(String(body.detail)),
+        'HTTP ' + r.status + ' ' + JSON.stringify(body));
+    });
+
+    // Both keys set but the region names no endpoint: the signed call cannot be
+    // made, so the source is listed idle with the reason rather than live.
+    const NO_REGION = {
+      ...KEYS,
+      GLM_CAPTCHA_REGION: 'mars',
+      GLM_CAPTCHA_ACCESS_KEY: 'sign-ak-1', GLM_CAPTCHA_SECRET_KEY: 'sign-sk-1',
+    };
+    await withHub(PORT_A, NO_REGION, async (b) => {
+      const cfg = await getJson(b, '/config');
+      check('both keys with an unknown region does not turn signing on',
+        cfg.body && cfg.body.captcha && cfg.body.captcha.verifySigned === false,
+        'verifySigned=' + String((cfg.body || {}).captcha && cfg.body.captcha.verifySigned));
+      const adm = await signIn(b, 'admin', 'c-admin');
+      const st = await getJson(b, '/status', adm.cookie);
+      const cap = (st.body && st.body.captcha) || {};
+      const cn = (cap.sources || []).find((s) => s.id === 'aliyun-cn') || {};
+      check('and the source is idle naming the region or host to set',
+        cap.signed === false && cn.state === 'idle' && /known region/.test(String(cn.why)),
+        JSON.stringify({ state: cn.state, why: cn.why }));
+    });
+
+    // Half a key pair is a misconfiguration and must not quietly go unsigned.
+    const HALF = {
+      ...KEYS,
+      GLM_CAPTCHA_ACCESS_KEY: 'sign-ak-1',
+      GLM_CAPTCHA_VERIFY_URL: 'http://127.0.0.1:' + ALIYUN_PORT + '/verify',
+    };
+    await withHub(PORT_A, HALF, async (b) => {
+      const cfg = await getJson(b, '/config');
+      check('one key without the other does not turn signing on',
+        cfg.body && cfg.body.captcha && cfg.body.captcha.verifySigned === false,
+        'verifySigned=' + String((cfg.body || {}).captcha && cfg.body.captcha.verifySigned));
+      const adm = await signIn(b, 'admin', 'c-admin');
+      const st = await getJson(b, '/status', adm.cookie);
+      const cap = (st.body && st.body.captcha) || {};
+      const byId = Object.fromEntries((cap.sources || []).map((s) => [s.id, s]));
+      check('and /status marks every source idle with the reason',
+        cap.signed === false && (cap.sources || []).length === 2
+          && (cap.sources || []).every((s) => s.state === 'idle')
+          && /only one of/.test(String((byId['aliyun-cn'] || {}).why))
+          && cap.noLiveSource === true,
+        JSON.stringify((cap.sources || []).map((s) => [s.state, s.why])));
+    });
+    } finally {
+      await new Promise((ok) => signedStub.close(ok));
+    }
+
+
+  /* ── B0a. what verifySigned reports when the keys are absent ───────────── */
+  await withHub(PORT_A, { ...KEYS, GLM_CAPTCHA_VERIFY_URL: 'http://127.0.0.1:' + ALIYUN_PORT + '/verify',
+    GLM_CAPTCHA_ACCESS_KEY: '', GLM_CAPTCHA_SECRET_KEY: '' }, async (base) => {
+    const cfg = await getJson(base, '/config');
+    check('without RAM keys the hub says it is on the unsigned fallback',
+      cfg.body && cfg.body.captcha && cfg.body.captcha.verifySigned === false,
+      'verifySigned=' + String((cfg.body || {}).captcha && cfg.body.captcha.verifySigned));
+  });
+
+  /* ── B0b. the source registry: live is not "not halted" ──────────────────
      * REQ-30 with teeth. One hub has both scenes configured, so both sources are
      * live and halting one must visibly move the chain; another has z.ai
      * unconfigured, so it must be listed idle instead of quietly counted. */
@@ -424,7 +719,7 @@ try {
         'HTTP ' + ex.status + ' ' + JSON.stringify(exBody && exBody.status));
     });
   } finally {
-    aliyun.close();
+    await new Promise((ok) => aliyun.close(ok));
   }
 
 

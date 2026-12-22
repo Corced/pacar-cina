@@ -125,8 +125,9 @@ key or a person key; person path also requires `body.key === owner.key`) →
 `readSession` on every request *and* on the `/minter/ws` upgrade. With
 `GLM_LOGIN_CAPTCHA=1` the request needs a ticket first: no ticket is `401
 {captcha:"required"}`, and `POST /captcha/login/verify` is the only way to get
-one (single-use, 3 minutes, bound to the caller's address, minted only by an
-Aliyun `code 100`). A subsequent page load goes through `serveStatic`:
+one (single-use, 3 minutes, bound to the caller's address, minted only by a
+passing Aliyun verdict: signed `VerifyIntelligentCaptcha` `VerifyResult: true`
++ `VerifyCode: T001`, or `code 100` on the unsigned fallback). A subsequent page load goes through `serveStatic`:
 `readSession` → a retired page is `302 /dashboard.html` → no session and not
 `isGateOpen` → `302 /login.html?next=…`.
 
@@ -251,14 +252,29 @@ Route table. "session" = any signed-in role; "adminish" = `admin` or `superadmin
 | POST | `/v1/chat/completions` | open | `chat.js` and external clients (501 without `GLM_UPSTREAM`; forwards, signs and spends a pool entry with it; 429 past `GLM_CHAT_CONCURRENCY` for one caller) |
 | GET | `/…` (static) | session for `.html`; assets + `login.html` public | every page |
 
-Outbound calls: `CONFIG.captcha.verifyUrl` (Aliyun verify), and the chat forward
+**Signed Aliyun verify.** `aliyun-sign.mjs` computes ACS3-HMAC-SHA256 headers
+(`acs3Headers`, `rfc3986`) for `VerifyIntelligentCaptcha` (2023-03-05): canonical
+query sorted from the URL (empty for the form-data POST), signed headers `host`,
+`x-acs-action`, `x-acs-content-sha256`, `x-acs-date`, `x-acs-signature-nonce`,
+`x-acs-version` plus `content-type` when the body is sent; `headers` excludes
+`host`. `hub.mjs` uses it only when both `GLM_CAPTCHA_ACCESS_KEY` and
+`GLM_CAPTCHA_SECRET_KEY` are set, aiming at the endpoint for
+`GLM_CAPTCHA_REGION` (`sgp` → `captcha.ap-southeast-1.aliyuncs.com`, `cn` →
+`captcha.cn-shanghai.aliyuncs.com`; `GLM_CAPTCHA_VERIFY_HOST` overrides). Only
+`Success: true` + `VerifyResult: true` + `VerifyCode: T001` is `valid`; a false
+`VerifyResult` is `invalid`; everything else (T002/T005, API errors, non-2xx,
+timeout) is `unverified`. Without the keys it posts the legacy unsigned form to
+`GLM_CAPTCHA_VERIFY_URL`.
+
+Outbound calls: the captcha verify endpoint — signed `VerifyIntelligentCaptcha`
+above, else the unsigned `CONFIG.captcha.verifyUrl` — and the chat forward
 target — `GLM_UPSTREAM` when set, otherwise the source's captured origin — with
 the path always taken from the source so `cn/` keeps `/api/v1`.
 `GLM_IP_LOOKUP_URL` is *not* called by the hub; the browser does that.
 
 Files: `hub.mjs` (all of the above), `ws.mjs` (`acceptKey`, `encodeFrame`,
 `decodeFrames`, `attachSocket`, `OP`, `newId`), `socks5.mjs`
-(`socks5Connect`, `forward`). Proving suites: `check-chat.mjs`
+(`socks5Connect`, `forward`), `aliyun-sign.mjs` (`acs3Headers`, `rfc3986`). Proving suites: `check-chat.mjs`
 (local upstream stub plus a SOCKS5 stub, 98 assertions) for forwarding, the
 pool, the routed call and the fallback, `check-hub.mjs` (73 assertions,
 including a stub Aliyun endpoint) for the routes, the donation cap,

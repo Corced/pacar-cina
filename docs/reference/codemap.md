@@ -51,6 +51,7 @@ jobs, donations and the chat ledger never do). `docs/archive/HANDOFF.md` is the 
 | `server/hub.mjs` | the whole backend (see `server/codemap.md`) |
 | `server/ws.mjs` | hand-written RFC 6455 WebSocket server |
 | `server/socks5.mjs` | hand-written SOCKS5 client: CONNECT over a route, `forward()` for the routed chat call |
+| `server/aliyun-sign.mjs` | ACS3-HMAC-SHA256 request signing for the signed Aliyun `VerifyIntelligentCaptcha` call |
 | `Dockerfile` | one always-on image (`node:22-alpine`, `NODE_ENV=production`, a `/data` volume); `.dockerignore` keeps `node_modules`, `dist` and `.env` out of it |
 | `public/` | the entire published site (see `public/codemap.md`) |
 | `dist/` | build output — generated, never edit |

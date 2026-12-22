@@ -73,7 +73,7 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's self-test, all exit 0. Five are
-behavioural and carry **494 assertions** (73 hub, 157 config, 9 multi-partner,
+behavioural and carry **530 assertions** (73 hub, 193 config, 9 multi-partner,
 179 chat, 76 people); the rest check structure and documentation. The chain
 also runs the standalone `zai-bridge` service tests (151 tests, local
 stubs only).
@@ -103,7 +103,7 @@ ordinary work.
 | Gap | What it needs | What a pass looks like |
 | --- | --- | --- |
 | 1 | A real `chat.z.ai` bearer token — contributed through the browser at any signed-in role, or set as `GLM_UPSTREAM_KEY` | `200` with a completion, `x-glm-key: pool` or `env`, recorded with the date and the command |
-| 2 | A real Aliyun appkey **and** scene id, in a browser; the current ones end every mint at `captcha mint timeout`. If the challenge widget fires, one human gesture | a minted param appears in the pool and `/status` counts it; the param is then accepted by `POST /captcha/verify` |
+| 2 | A real Aliyun appkey **and** scene id, in a browser, plus a RAM AccessKey pair (`GLM_CAPTCHA_ACCESS_KEY`/`GLM_CAPTCHA_SECRET_KEY`) so the verify is a signed call rather than the refused unsigned fallback. If the challenge widget fires, one human gesture | a minted param appears in the pool and `/status` counts it; the param is then accepted by `POST /captcha/verify` |
 | 3 | The same credential as 1, once per suffix — plus **your judgement** on whether the feature visibly fired (a thinking block, cited results, a research plan) rather than a flag riding along | three recorded bodies, one per suffix, each labelled fired or ignored |
 | 4 | Half an hour of a real, unminimised tab, and a 390 px layout check | `minter.served` climbing with no reconnect lines; a named diff image and the differing elements |
 | 5 | A `chatglm.cn` account token specifically — a z.ai token does not substitute | `200` from a `cn/…` model id, plus the three suffix calls again for that source |
