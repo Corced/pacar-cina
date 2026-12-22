@@ -22,8 +22,25 @@ uncomment only to change it.
 `SESSION_SECRET`, `GLM_UPSTREAM_KEY`, `GLM_CAPTCHA_ACCESS_KEY`,
 `GLM_CAPTCHA_SECRET_KEY` and the `*_ACCOUNT_PASSWORD` values are credentials. On
 any host, put them in the platform's secret store, not in a committed file. The
-Aliyun appkey, scene id and prefix are public by design — the widget ships them
+Aliyun appkey, scene id and prefix are public by design - the widget ships them
 to every browser.
+
+**What you fill in.** Uncomment and give a value to: `GLM_KEYS` (or
+`GLM_PEOPLE`/`GLM_SUPERADMIN`), `SESSION_SECRET`, `GLM_UPSTREAM_KEY`,
+`GLM_ZAI_ACCOUNT_EMAIL` + `GLM_ZAI_ACCOUNT_PASSWORD` (or the `CN_` pair),
+`GLM_CAPTCHA_ACCESS_KEY` + `GLM_CAPTCHA_SECRET_KEY`, and optionally
+`GLM_STATE_FILE` and `GLM_EGRESS_ROUTES`. Node's `--env-file` rules:
+an unquoted `#` starts a comment even mid-value (quote a value containing `#`),
+surrounding quotes are stripped, trailing spaces are trimmed, a variable
+already set in the shell wins over the file, and the file is read once at
+startup - restart to apply an edit. The account password is trimmed on load.
+
+**What never goes in `.env`.** Entered at runtime instead: contributed upstream
+bearer tokens (Accounts tab, `POST /upstream/keys`, memory only), contributed
+email+password accounts (`POST /upstream/accounts`, memory only; they inherit
+the operator's `GLM_*_LOGIN_URL`/`_REFRESH_URL`/`_TOKEN_FIELD`), people created
+by the superadmin (`POST /people`, stored as hashes), donated captcha values
+(`POST /tokens`), and the client key a router such as 9Router issues.
 
 ---
 
