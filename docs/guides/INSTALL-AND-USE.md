@@ -24,7 +24,7 @@ Get the code and run the checks once to prove the checkout is sound:
 
 ```powershell
 cd app
-npm run check        # 482 hub assertions + 151 zai-bridge tests, exit 0
+npm run check        # 530 hub assertions + 151 zai-bridge tests, exit 0
 ```
 
 That suite starts its own throwaway hubs on ports 5199–5212 and kills them; it
@@ -140,7 +140,7 @@ Copy-Item .env.example .env        # then edit .env
 ```
 
 The two required values are your **own** Aliyun Captcha account (RAM user with
-`AliyunCaptchaFullAccess`; see
+`AliyunYundunAFSFullAccess`; see
 [DEPLOYMENT_QUICKSTART.md](DEPLOYMENT_QUICKSTART.md), gap 2):
 
 ```ini
