@@ -30,13 +30,14 @@ Configuration differences from the active build: uses Python 3.12 + FastAPI + uv
 1. Read `docs/guides/INSTRUCTION.md`.
 2. Read `docs/reference/README_REFERENCE.md` for every route, setting, and model id.
 3. Read `docs/guides/DEPLOYMENT.md` for the host-by-host shape.
-4. Read `docs/guides/DEPLOYMENT_HUGGINGFACE.md` if deploying to Hugging Face Spaces.
-5. Get a real upstream origin and key for chat if you want chat forwarding to work.
-6. Get a real Aliyun scene and prefix if you want real mints.
-7. Pin `GLM_KEYS`, `SESSION_SECRET`, and `GLM_STATE_FILE` for any deployment that should survive restarts.
-8. Put TLS in front if anyone signs in from another machine.
-9. Run `npm run check` from the active build.
-10. Run `node check-serve.mjs <url>` from a local checkout if the site is live.
+4. Read `docs/guides/DEPLOYMENT_HUGGINGFACE.md` if deploying to Hugging Face Spaces (a paid plan is needed to create a Docker Space).
+5. Read `docs/reference/ENVIRONMENT.md` for every variable's meaning, default and cost.
+6. Get a real upstream origin and key for chat if you want chat forwarding to work.
+7. Get a real Aliyun scene and prefix (and a RAM AccessKey pair for real verdicts) if you want real mints.
+8. Pin `GLM_KEYS`, `SESSION_SECRET`, and `GLM_STATE_FILE` for any deployment that should survive restarts.
+9. Put TLS in front if anyone signs in from another machine.
+10. Run `npm run check` from the active build.
+11. Run `node check-serve.mjs <url>` from a local checkout if the site is live.
 
 ### 2.2 Python target
 
@@ -52,16 +53,21 @@ Configuration differences from the active build: uses Python 3.12 + FastAPI + uv
 
 ### 3.1 Active build — Hugging Face Space
 
-1. Create a Space on Hugging Face with the Docker SDK, port 7860.
-2. Set visibility deliberately; private keeps access tokens out of search.
-3. Enable persistent storage and mount it at `/data`.
-4. Set `PORT=7860`, `HOST=0.0.0.0`, `NODE_ENV=production`.
-5. Set `GLM_KEYS`, `SESSION_SECRET`, `GLM_STATE_FILE=/data/state.json`, and `GLM_PUBLIC_URL` to the Space URL.
-6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` only if you have a real upstream credential. For an email+password account (optional, `DECISION-09`), also set `GLM_ZAI_ACCOUNT_EMAIL`/`_PASSWORD` and declare the exchange: `GLM_ZAI_LOGIN_URL` (the URL the hub POSTs `{email, password}` to) and `GLM_ZAI_TOKEN_FIELD` (the response field). Visitors may contribute accounts of their own through the dashboard; those inherit your declared exchange.
-7. Set Aliyun scene/prefix values only if you have a real Aliyun scene.
-8. Push the repository to the Space and watch the Build tab.
+Full walkthrough, troubleshooting and the reasons behind each step:
+`docs/guides/DEPLOYMENT_HUGGINGFACE.md`. Short form:
+
+1. Confirm the account can create a **Docker** Space: Hugging Face requires a paid plan (PRO for personal accounts, Team or Enterprise for organizations). Static Spaces are free but cannot run this hub. CPU Basic hardware is enough.
+2. Create a Space on Hugging Face with the Docker SDK. Its README keeps a YAML header (`sdk: docker`, `app_port: 7860`, or `app_port: 5082` if you keep that port); pushing `app/` overwrites the README, so restore that header in the Space repository.
+3. Set visibility deliberately. Put every credential in **Secrets** (private, not copied on duplication); Variables are public and copied. The app is reachable at `https://<owner>-<space>.hf.space` (lowercase, hyphens) — not the `huggingface.co/spaces/...` page.
+4. Optional persistence: attach a **Storage Bucket** as a volume in the Space settings (the container filesystem is ephemeral; the repo `Dockerfile` declares `VOLUME /data`) and point `GLM_STATE_FILE` inside the mount, e.g. `/data/state.json`. Without a bucket leave `GLM_STATE_FILE` unset.
+5. Variables: `PORT=7860` (must equal `app_port`), `HOST=0.0.0.0`, `NODE_ENV=production`, `GLM_PUBLIC_URL=https://<owner>-<space>.hf.space`, `GLM_TRUST_PROXY=1` (the Space router is a proxy). Secrets: `GLM_KEYS`, `SESSION_SECRET`. `GLM_CHAT_AUTH` stays `required`.
+6. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` (Secret) only if you have a real upstream credential — without the origin, chat answers `501`. For an email+password account (optional, `DECISION-09`), also set `GLM_ZAI_ACCOUNT_EMAIL`/`_PASSWORD` and declare the exchange: `GLM_ZAI_LOGIN_URL` (the URL the hub POSTs `{email, password}` to) and `GLM_ZAI_TOKEN_FIELD` (the response field). Visitors may contribute accounts of their own through the dashboard; those inherit your declared exchange.
+7. Real mints need your own Aliyun Captcha 2.0 scene (`GLM_CAPTCHA_SCENE`, `GLM_CAPTCHA_PREFIX`, `GLM_CAPTCHA_REGION`) and, for `valid`/`invalid` verdicts, a RAM AccessKey pair in Secrets (`GLM_CAPTCHA_ACCESS_KEY`, `GLM_CAPTCHA_SECRET_KEY`). Leave `GLM_LOGIN_CAPTCHA` unset unless that pair works — enabling it without one locks every role out.
+8. Push the `app/` content to the Space and watch the Build and Container logs.
 9. Open the Space URL and verify `/` redirects to the login page and `/v1/models` answers.
-10. Sign in and verify the pages load with a session.
+10. Sign in and verify the pages load with a session; as admin, `/status` should show `deploy.source: GLM_PUBLIC_URL` and the captcha `signed` flag the runtime picked.
+
+The same hub can be put behind 9Router on your own machine instead — no Space, no paid plan: `docs/guides/CONNECT-9ROUTER.md`.
 
 ### 3.2 Active build — generic host
 

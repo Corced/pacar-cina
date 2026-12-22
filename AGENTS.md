@@ -46,6 +46,8 @@ not access control.
 - `docs/guides/DEPLOYMENT.md` — host setup.
 - `docs/guides/DEPLOYMENT_QUICKSTART.md` — credential runbooks.
 - `docs/guides/DEPLOYMENT_HUGGINGFACE.md` — Hugging Face Spaces deployment.
+- `docs/guides/CONNECT-9ROUTER.md` — putting the hub behind 9Router on one machine.
+- `docs/reference/ENVIRONMENT.md` — every environment variable, its default and what is free.
 - `docs/reference/README_REFERENCE.md` — every route, setting, model id, protocol.
 - `docs/reference/codemap.md`, `server/codemap.md`, `public/codemap.md` — architecture maps.
 - `docs/research/FREE_TIER_RESEARCH.md` — dated third-party facts.

@@ -13,6 +13,9 @@ Written and maintained by **Corced**.
 | Hands-on walkthrough: sign in, contribute a credential, make a call | [STEP-BY-STEP.md](docs/guides/STEP-BY-STEP.md) |
 | Run it locally and understand what to watch for | [INSTRUCTION.md](docs/guides/INSTRUCTION.md) |
 | Host frontend and backend together | [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) |
+| Deploy on Hugging Face Spaces (Docker Space; paid plan) | [DEPLOYMENT_HUGGINGFACE.md](docs/guides/DEPLOYMENT_HUGGINGFACE.md) |
+| Put the hub behind 9Router on your own machine | [CONNECT-9ROUTER.md](docs/guides/CONNECT-9ROUTER.md) |
+| Every environment variable, its default and what costs money | [ENVIRONMENT.md](docs/reference/ENVIRONMENT.md) |
 | Get free-tier keys, captcha scene and gap checks | [DEPLOYMENT_QUICKSTART.md](docs/guides/DEPLOYMENT_QUICKSTART.md) |
 | Every route, setting, model id and protocol detail | [Reference manual](docs/reference/README_REFERENCE.md) |
 | Evidence ledger and historical handoff notes | [HANDOFF.md](docs/archive/HANDOFF.md) |

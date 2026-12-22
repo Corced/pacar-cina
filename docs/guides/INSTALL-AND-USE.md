@@ -18,7 +18,7 @@ This page is only "get it installed and make a call".
 | **Node.js 22+** | The checks use built-in `WebSocket`, `fetch` and `node:sqlite`. The hub itself starts on Node 18+, `npm run hub:env` needs 20.6+ for `--env-file`. |
 | **A browser** | The hub's captcha minter is a browser tab holding a WebSocket. The bridge's optional token collector also drives a browser. |
 | **Nothing to install** | No `npm install`, no runtime dependencies, no bundler. `node_modules/` is not needed; do not add packages. |
-| **A `chat.z.ai` account** | Only for a *real* reply. Every local feature runs without one (unconfigured chat answers `501` with the reason). |
+| **A `chat.z.ai` account or API key** | Only for a *real* reply. Every local feature runs without one (unconfigured chat answers `501` with the reason). A z.ai key is free at <https://z.ai/manage/apikey> and the Flash models (`GLM-4.7-Flash`, `GLM-4.5-Flash`, `GLM-4.6V-Flash`) need no card. |
 
 Get the code and run the checks once to prove the checkout is sound:
 
@@ -123,6 +123,21 @@ node doctor.mjs live cn/glm-5.3   # same against chatglm.cn
 `live` starts its own throwaway hub with no state file and `GLM_CHAT_AUTH=open`,
 so it proves the `GLM_UPSTREAM_KEY` path only — not tokens contributed into
 your running hub.
+
+### 2.6 Connect a router (9Router)
+
+To put the hub behind [9Router](https://github.com/decolua/9router) on the same
+machine, run the hub pinned (`GLM_KEYS`, `GLM_UPSTREAM`, `GLM_UPSTREAM_KEY`),
+then in 9Router's dashboard add an **OpenAI Compatible** provider with Base URL
+`http://127.0.0.1:5082/v1`, API Type `Chat Completions`, prefix `glm2api`, and a
+connection whose API Key is a **hub key**. Models become
+`glm2api/z.ai/glm-5.3`; free Flash ids are added by hand. Step by step, with
+the caveats: [CONNECT-9ROUTER.md](CONNECT-9ROUTER.md).
+
+Every variable in `.env.example` (hub and `zai-bridge`) is explained in
+[ENVIRONMENT.md](../reference/ENVIRONMENT.md), with a free-vs-paid table at the
+end — the short version: the hub and the free z.ai Flash models cost nothing;
+Aliyun Captcha 2.0 verdicts and a Hugging Face Docker Space do.
 
 ---
 
@@ -282,7 +297,10 @@ Examples: `glm-5.3-flash-think`, `glm-5.3-flash-deepresearch-search-think`,
 | `cn/…` id on the bridge fails | Expected: the bridge only speaks `chat.z.ai`. Use the hub for `cn/`. |
 
 More: [STEP-BY-STEP.md](STEP-BY-STEP.md) (hub walkthrough),
-[INSTRUCTION.md](INSTRUCTION.md) (operator notes), [DEPLOYMENT.md](DEPLOYMENT.md)
-(hosting), [DEPLOYMENT_QUICKSTART.md](DEPLOYMENT_QUICKSTART.md) (credentials
-and free tiers), [README_REFERENCE.md](../reference/README_REFERENCE.md) (every
-route and setting), [zai-bridge/README.md](../../zai-bridge/README.md).
+[INSTRUCTION.md](INSTRUCTION.md) (operator notes),
+[CONNECT-9ROUTER.md](CONNECT-9ROUTER.md) (hub behind 9Router),
+[DEPLOYMENT.md](DEPLOYMENT.md) (hosting), [DEPLOYMENT_HUGGINGFACE.md](DEPLOYMENT_HUGGINGFACE.md)
+(Hugging Face Spaces), [DEPLOYMENT_QUICKSTART.md](DEPLOYMENT_QUICKSTART.md)
+(credentials and free tiers), [ENVIRONMENT.md](../reference/ENVIRONMENT.md)
+(every variable, and what is free), [README_REFERENCE.md](../reference/README_REFERENCE.md)
+(every route and setting), [zai-bridge/README.md](../../zai-bridge/README.md).
