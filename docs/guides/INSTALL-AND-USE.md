@@ -18,7 +18,7 @@ This page is only "get it installed and make a call".
 | **Node.js 22+** | The checks use built-in `WebSocket`, `fetch` and `node:sqlite`. The hub itself starts on Node 18+, `npm run hub:env` needs 20.6+ for `--env-file`. |
 | **A browser** | The hub's captcha minter is a browser tab holding a WebSocket. The bridge's optional token collector also drives a browser. |
 | **Nothing to install** | No `npm install`, no runtime dependencies, no bundler. `node_modules/` is not needed; do not add packages. |
-| **A `chat.z.ai` account or API key** | Only for a *real* reply. Every local feature runs without one (unconfigured chat answers `501` with the reason). A z.ai developer key is free at <https://z.ai/manage-apikey/apikey-list> (`https://z.ai/manage/apikey` is 404) and talks to `https://api.z.ai/api/paas/v4`, where the Flash models need no card; the default `https://chat.z.ai` origin takes a chat.z.ai web session bearer. |
+| **A `chat.z.ai` account or API key** | Only for a *real* reply. Every local feature runs without one (unconfigured chat answers `501` with the reason). A z.ai developer key is free at <https://z.ai/manage-apikey/apikey-list> (`https://z.ai/manage/apikey` is 404) and talks to `https://api.z.ai/api/paas/v4`, where the Flash models need no card (through this hub that base needs `GLM_ZAI_PATH=/chat/completions` and is unproven live); the default `https://chat.z.ai` origin takes a chat.z.ai web session bearer. |
 
 Get the code and run the checks once to prove the checkout is sound:
 

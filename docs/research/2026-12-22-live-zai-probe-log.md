@@ -64,6 +64,12 @@ password, session token or Aliyun key appears here.
   `https://z.ai/manage-apikey/apikey-list` / `https://z.ai/manage-apikey/apikey`
   and are used against `https://api.z.ai/api/paas/v4` (or
   `/api/coding/paas/v4`), not the web wire.
+- Pointing the hub at those bases is unproven live. The hub appends the source
+  path to `GLM_UPSTREAM` (`origin.path`, `GLM_ZAI_PATH`), so a developer key
+  needs `GLM_UPSTREAM=https://api.z.ai/api/paas/v4` plus
+  `GLM_ZAI_PATH=/chat/completions`; it still sends the chat.z.ai-shaped body
+  and signature headers. `api.z.ai` checks auth before routing (401 on any
+  path without a key), so reachability proves nothing about the call.
 - The hub's default `GLM_UPSTREAM=https://chat.z.ai` speaks
   `/api/v2/chat/completions`, so `GLM_UPSTREAM_KEY` must be a **chat.z.ai web
   session bearer** (the Local Storage `token` at chat.z.ai) or a contributed
