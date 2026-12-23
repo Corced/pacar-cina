@@ -282,6 +282,40 @@
     return '';
   }
 
+  /* chat.z.ai answers HTTP 200 even when it refused, with an SSE error
+   * envelope: {type:'chat:completion', data:{data:{error:{detail,code}}}}.
+   * Read the reason out of either a stream or a JSON body, or return ''. */
+  /** @param {any} obj @returns {{detail: string, code: string} | null} */
+  function errorOf(obj) {
+    if (!obj || typeof obj !== 'object') return null;
+    var e = obj.error || (obj.data && (obj.data.error || (obj.data.data && obj.data.data.error)));
+    if (!e || typeof e !== 'object') return null;
+    var code = e.code !== undefined ? e.code : e.error_code;
+    var detail = typeof e.detail === 'string' ? e.detail : (typeof e.message === 'string' ? e.message : '');
+    return { detail: detail || 'upstream error', code: code !== undefined ? String(code) : '' };
+  }
+
+  /** @param {string} raw @returns {string} */
+  function upstreamError(raw) {
+    var text = String(raw || '');
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      if (!line || line.indexOf('data:') !== 0) continue;
+      var chunk = line.slice(5).trim();
+      if (!chunk || chunk === '[DONE]') continue;
+      try {
+        var found = errorOf(JSON.parse(chunk));
+        if (found) return found.detail + (found.code ? ' [' + found.code + ']' : '');
+      } catch (e) { /* keep reading */ }
+    }
+    try {
+      var whole = errorOf(JSON.parse(text));
+      if (whole) return whole.detail + (whole.code ? ' [' + whole.code + ']' : '');
+    } catch (e2) { /* not JSON */ }
+    return '';
+  }
+
   /** @param {Exchange} o */
   function paintStrip(o) {
     text('s-chat', short(chatId));
@@ -374,6 +408,13 @@
       var reply = replyText(j);
       if (!reply) {
         release(o.node, o.body);
+        var upErr = upstreamError(o.raw);
+        if (upErr) {
+          say('The upstream refused the request even though the hub relayed HTTP 200: ' + upErr
+            + '. Nothing was answered, so the turn is not kept here or on the hub.', 'bad');
+          lastErr('200 - upstream error', 'bad');
+          return;
+        }
         say('The hub answered 200 but the body held no assistant message this page can read, so the '
           + 'turn is not kept here. The hub keeps a reply only when it can read one too, so the two '
           + 'sides agree.', 'bad');

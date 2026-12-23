@@ -351,15 +351,22 @@
   }
 
   /* The scene the upstream's own sign-in draws. A param solved for another
-   * scene is refused by the site that asked for it, so the visible widget for
-   * a z.ai account uses z.ai's sign-in widget rather than the hub's mint scene. */
+   * scene is refused by the site that asked for it. Probed on the live
+   * chat.z.ai sign-in page (prod-fe-1.2.110): #captcha-element initialises
+   * the popup scene q.SCENE_ID, which is `didk33e0` on chat.z.ai (else
+   * `xswyjefn`). `36qgs6xb` is the embed scene and sign-in answered 400
+   * "The captcha verification failed." with a param solved for it. See
+   * docs/research/2026-12-22-live-zai-probe-log.md. */
   /** @type {Record<string, string>} */
-  var ACCOUNT_SCENE = { 'z.ai': '36qgs6xb', cn: '' };
+  var ACCOUNT_SCENE = { 'z.ai': 'didk33e0', cn: '' };
 
   /** @param {string} source @returns {string} */
   function captchaSceneFor(source) {
     var pinned = (glmWin.GLM_MINT_SCENE && glmWin.GLM_MINT_SCENE.scene) || '';
-    return String(pinned || ACCOUNT_SCENE[source] || '');
+    // A param solved for the wrong scene is refused, so the sign-in scene
+    // wins over a mint-scene pin: account login is the one flow that needs
+    // the upstream's own popup scene.
+    return String(ACCOUNT_SCENE[source] || pinned || '');
   }
 
   /** @typedef {AccountsWindow & {

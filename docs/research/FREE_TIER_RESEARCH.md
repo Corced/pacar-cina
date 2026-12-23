@@ -1,6 +1,6 @@
 # Free-Tier Research: GLM2API Deployment Dependencies
 
-Researched 2026-11-26; reviewed against the implementation on 2026-11-27. External prices, quotas and console layouts change without notice. Verify them at the linked official sources before relying on them.
+Researched 2026-11-26; reviewed against the implementation on 2026-11-27; chat.z.ai credential kind re-probed 2026-12-23 (see [`2026-12-22-live-zai-probe-log.md`](2026-12-22-live-zai-probe-log.md)). External prices, quotas and console layouts change without notice. Verify them at the linked official sources before relying on them.
 
 This file records third-party facts and how they meet this repo. It is not an operator runbook. For commands and environment values, read [`DEPLOYMENT_QUICKSTART.md`](../guides/DEPLOYMENT_QUICKSTART.md) and [`README_REFERENCE.md`](../reference/README_REFERENCE.md).
 
@@ -33,7 +33,7 @@ Services covered:
 | Env var | Looks like | Notes |
 |---|---|---|
 | `GLM_CAPTCHA_APPKEY` | `3795d28242a11619bc25f786f84e53d4` | The Aliyun appkey the z.ai SDK uses for `sgp`, read from its own `Mt` table in `AliyunCaptcha.js`. Public by design: it ships to every browser. |
-| `GLM_CAPTCHA_SCENE` | `didk33e0` | The z.ai mint scene used by the hub's minter/widget. A scene id created in your own console also works. The Accounts-tab email+password form instead draws z.ai's own sign-in scene `36qgs6xb` (a param solved for another scene is refused by the site that asked for it). |
+| `GLM_CAPTCHA_SCENE` | `didk33e0` | The z.ai mint scene used by the hub's minter/widget (a popup scene in z.ai's own frontend; verified 2026-12-23). A scene id created in your own console also works. The Accounts-tab email+password form draws the same sign-in popup scene `didk33e0` on `chat.z.ai` (`xswyjefn` on a non-chat.z.ai host; pinned in `public/accounts.js`, over `GLM_MINT_SCENE`); a param solved for another scene is refused by the site that asked for it. `36qgs6xb` is the embed scene, not the sign-in one. |
 | `GLM_CAPTCHA_PREFIX` | `no8xfe` | Widget element-id prefix. |
 | `GLM_CAPTCHA_REGION` | `sgp` | Widget region: `cn-hangzhou` or `sgp`. With the RAM keys set it also picks the signed verify endpoint: `sgp` → `captcha.ap-southeast-1.aliyuncs.com`, `cn` → `captcha.cn-shanghai.aliyuncs.com`. |
 | `GLM_CAPTCHA_ACCESS_KEY` / `GLM_CAPTCHA_SECRET_KEY` | RAM AccessKey pair | Optional. A RAM user carrying `AliyunYundunAFSFullAccess`. With both set the hub signs `VerifyIntelligentCaptcha` (2023-03-05, ACS3-HMAC-SHA256) with `server/aliyun-sign.mjs`. Unset or half-set: signing is off. |
@@ -56,7 +56,7 @@ RAM policy docs, for reference: <https://www.alibabacloud.com/help/en/captcha/ca
 
 **What it is:** Z.ai's hosted GLM models, exposed through an OpenAI-compatible API. This repo's `z.ai/…` model ids target `https://chat.z.ai/api/v2/chat/completions` by default.
 
-**Official docs:** <https://docs.z.ai/> - pricing: <https://docs.z.ai/guides/overview/pricing> - API keys: <https://z.ai/manage/apikey>
+**Official docs:** <https://docs.z.ai/> - pricing: <https://docs.z.ai/guides/overview/pricing> - API keys: <https://z.ai/manage-apikey/apikey-list> (`https://z.ai/manage/apikey` answers 404, checked 2026-12-23)
 
 **Free tier facts, as researched on 2026-11-26:**
 
@@ -77,8 +77,8 @@ RAM policy docs, for reference: <https://www.alibabacloud.com/help/en/captcha/ca
 
 **Credential format:**
 
-- An API key from <https://z.ai/manage/apikey> is sent as `Authorization: Bearer <key>`.
-- This repo sends `GLM_UPSTREAM_KEY` as a bearer token to `GLM_UPSTREAM`, plus `x-fe-version`, `x-region` and a request signature from `GLM_SIGN_SALT`. It does not carry a chat.z.ai web session cookie.
+- A developer API key from <https://z.ai/manage-apikey/apikey-list> is sent as `Authorization: Bearer <key>` to the developer API bases below, not to the chat.z.ai web wire: the web wire (`/api/v2/chat/completions`) wants a chat.z.ai web session bearer (the `token` in the site's Local Storage). This repo sends `GLM_UPSTREAM_KEY` as a bearer token to `GLM_UPSTREAM`, plus `x-fe-version`, `x-region` and a request signature from `GLM_SIGN_SALT`. It does not carry a chat.z.ai web session cookie.
+- Live probe 2026-12-23 (guest token, captured frames in [`2026-12-22-live-zai-probe-log.md`](2026-12-22-live-zai-probe-log.md)): `POST https://chat.z.ai/api/v2/chat/completions` answers **HTTP 200 `text/event-stream` even for `stream:false`**. Refusals arrive as a `type: "chat:completion"` error envelope: `glm-5.3`/`glm-5.2`/`glm-4.7`/`glm-5`/`glm-4-flash` on a guest answer `{"detail":"Model not available for current user level","code":403}`, and `glm-5.3-flash` answers `FRONTEND_CAPTCHA_REQUIRED` (`captcha_error_type: missing_param`) unless a valid `captcha_verify_param` is attached. Other model ids answered HTTP 500 `text/plain`; no auth -> 403, a bogus bearer -> 401, an expired session -> 401 `ACCESS_TOKEN_EXPIRED`. The hub reads that envelope, counts the call failed with no turn kept, names the reason in `x-glm-upstream-error`, and the contribute-time probe records such a 200 as `unverified`, never `ok`.
 - Official API bases are `https://api.z.ai/api/paas/v4` (standard) and `https://api.z.ai/api/coding/paas/v4` (Coding Plan). The Coding Plan URL bills the account balance without an active plan. Source: <https://docs.z.ai/devpack/tool/coding-plan-endpoint>.
 - `chat.z.ai` and `api.z.ai` have separate sessions and terms. The default origin here is the web origin, with no SLA.
 

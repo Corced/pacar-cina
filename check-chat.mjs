@@ -41,7 +41,7 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
-let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'html' — what the SSE frames carry
+let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'html' - what the SSE frames carry
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 const stub = createServer((req, res) => {
   let raw = '';
@@ -77,6 +77,14 @@ const stub = createServer((req, res) => {
           // Half an answer, then the stream closes with no done-phase.
           res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'half an answer' } }] }) + '\n\n');
           res.end();
+          return;
+        }
+        if (stubStreamMode === 'error') {
+          // The exact envelope chat.z.ai sends on HTTP 200 when it refuses:
+          // an SSE body (even for stream:false) with the error in data.data.error.
+          const err = { detail: 'Model not available for current user level', code: 403 };
+          res.write('data: ' + JSON.stringify({ type: 'chat:completion', data: { data: { error: err, done: true }, error: err, done: true } }) + '\n\n');
+          res.end('data: [DONE]\n\n');
           return;
         }
         if (stubStreamMode === 'usage' || stubStreamMode === 'zero-usage') {
@@ -250,7 +258,7 @@ async function chat(model, cookie, extra) {
   const text = await r.text();
   let parsed = null;
   try { parsed = JSON.parse(text); } catch { /* keep text */ }
-  return { status: r.status, body: parsed, pool: r.headers.get('x-glm-pool'), headers: r.headers };
+  return { status: r.status, body: parsed, raw: text, pool: r.headers.get('x-glm-pool'), headers: r.headers };
 }
 
 const socks = [];
@@ -315,6 +323,8 @@ try {
     sent.body.features && sent.body.features.enable_thinking === true,
     JSON.stringify(sent.body.features));
   check('the response is labelled as having spent an entry', ok1.pool === 'spent', String(ok1.pool));
+  check('an answered 200 carries no upstream-error header',
+    !ok1.headers.get('x-glm-upstream-error'), String(ok1.headers.get('x-glm-upstream-error')));
   // No GLM_EGRESS_ROUTES on this hub: the call must say direct rather than
   // borrow a label it did not earn.
   check('with no routes configured the call is labelled direct',
@@ -348,6 +358,7 @@ try {
   check('a refunded entry is not counted as spent either',
     after2.chat.poolSpent === preFail.chat.poolSpent,
     'poolSpent ' + preFail.chat.poolSpent + ' -> ' + after2.chat.poolSpent);
+  check('a refunded entry is labelled refunded, not spent', ok2.pool === 'refunded', String(ok2.pool));
 
   /* ── 3. cn/ ids keep their own path through the same redirect ── */
   stubStatus = 200;
@@ -792,6 +803,33 @@ try {
       && (await status(adminCookie)).chat.failed > preCut.chat.failed,
     'turns=' + (cutRow && cutRow.turns) + ' status=' + (cutRow && cutRow.status));
 
+  // chat.z.ai answers HTTP 200 with an SSE error envelope when it refuses
+  // (model not available, captcha missing). The hub relays it verbatim but
+  // must not count a refusal as an answer: failed, no turn kept, the reason
+  // in a header the caller can read without parsing frames.
+  stubStream = true;
+  stubStreamMode = 'error';
+  const preErr = await status(adminCookie);
+  const errCall = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterErr = await status(adminCookie);
+  const errRow = afterErr.chatLedger.recent.find((c) => c.id === errCall.headers.get('x-glm-chat'));
+  check('a 200 with an SSE error envelope is counted failed, not ok',
+    errCall.status === 200 && afterErr.chat.failed - preErr.chat.failed === 1
+      && afterErr.chat.ok === preErr.chat.ok,
+    'ok ' + preErr.chat.ok + ' -> ' + afterErr.chat.ok + ' failed ' + preErr.chat.failed + ' -> ' + afterErr.chat.failed);
+  check('a 200 with an SSE error envelope keeps no assistant turn',
+    errRow && errRow.status === 'upstream_error' && (errRow.turns || 0) === 0,
+    'status=' + (errRow && errRow.status) + ' turns=' + (errRow && errRow.turns));
+  check('the upstream error reason rides x-glm-upstream-error',
+    errCall.headers.get('x-glm-upstream-error') === encodeURIComponent('Model not available for current user level [403]'),
+    String(errCall.headers.get('x-glm-upstream-error')));
+  check('the error envelope body is relayed verbatim',
+    errCall.raw.includes('"type":"chat:completion"') && errCall.raw.includes('Model not available'),
+    errCall.raw.slice(0, 80));
+  check('a 200 error envelope does not refund the spent entry', errCall.pool === 'spent', String(errCall.pool));
+
   /* ── 5. an empty pool still forwards, and says so ── */
   // Take the partner offline first, or the refill loop refills faster than the
   // pool can be drained and "empty" is never reached.
@@ -1064,6 +1102,36 @@ try {
         && healedRow && healedRow.health === 'ok',
       'HTTP ' + healed.status + ' x-glm-key=' + String(healed.headers.get('x-glm-key'))
         + ' health=' + (healedRow && healedRow.health));
+
+    // A 200 carrying the SSE error envelope answered nothing: it is neither a
+    // healthy probe nor proof that an unverified token works.
+    stubStatus = 500;
+    const envProbe = await contribute(partner2, 'z.ai', token + 'c');
+    const envProbeId = String((envProbe.body && envProbe.body.id) || '');
+    // Drop the healthy row first, or it answers the call instead of the
+    // unverified one this step is about.
+    await revoke2(partner2, shakyId);
+    stubStatus = 200; stubStream = true; stubStreamMode = 'error';
+    const envCall = await chat2('z.ai/glm-5.3');
+    stubStreamMode = 'plain'; stubStream = false;
+    const envRow = (await listKeys2(admin2)).keys.find((k) => k.id === envProbeId);
+    check('a 200 error envelope on a pool key does not promote it to ok',
+      envCall.status === 200 && envCall.headers.get('x-glm-key') === 'pool-unverified'
+        && envRow && envRow.health === 'unverified',
+      'x-glm-key=' + String(envCall.headers.get('x-glm-key')) + ' health=' + (envRow && envRow.health));
+    check('a 200 error envelope on the contributed key names the reason',
+      envCall.headers.get('x-glm-upstream-error')
+        === encodeURIComponent('Model not available for current user level [403]'),
+      String(envCall.headers.get('x-glm-upstream-error')));
+    stubStatus = 200; stubStream = true; stubStreamMode = 'error';
+    const envAdded = await contribute(alice2, 'z.ai', token + 'd');
+    stubStreamMode = 'plain'; stubStream = false;
+    check('the contribute-time probe calls a 200 error envelope unverified, not ok',
+      envAdded.status === 200 && envAdded.body && envAdded.body.health === 'unverified'
+        && (envAdded.body.checks || []).some((c) => /HTTP 200 with an upstream error/.test(c)
+          && c.includes('Model not available for current user level [403]')),
+      'HTTP ' + envAdded.status + ' health=' + String(envAdded.body && envAdded.body.health)
+        + ' checks=' + JSON.stringify((envAdded.body && envAdded.body.checks) || []).slice(0, 200));
   } finally {
     hub2.kill('SIGTERM');
     await sleep(150);

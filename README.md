@@ -21,6 +21,7 @@ Written and maintained by **Corced**.
 | Evidence ledger and historical handoff notes | [HANDOFF.md](docs/archive/HANDOFF.md) |
 | Architecture and code maps | [Codemap](docs/reference/codemap.md), [server](docs/reference/server/codemap.md), [public](docs/reference/public/codemap.md) |
 | Dated third-party free-tier facts | [FREE_TIER_RESEARCH.md](docs/research/FREE_TIER_RESEARCH.md) |
+| Live z.ai probe log: what chat.z.ai answered and what changed | [2026-12-22-live-zai-probe-log.md](docs/research/2026-12-22-live-zai-probe-log.md) |
 
 ## Common commands
 

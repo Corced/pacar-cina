@@ -1943,7 +1943,8 @@ function statusPayload(req) {
       donatedUnverified: state.donated.filter((d) => d.status === 'unverified').length,
       storage: stateStoreLabel()
         + (STATE_FILE || stateDb ? ' — minted params reload on start, minus those already expired' : ''),
-      note: 'each entry expires after ttlMs and moves to expired; below lowwater the hub asks partners for more; '
+      note: 'below lowwater the hub asks partners for more (pump tick, sweep, after a consume and after a mint); '
+        + 'mints stop at target with in-flight jobs counted; each entry expires after ttlMs and moves to expired; '
         + 'the chat path spends the oldest entry as captcha_verify_param and returns it on 401/403/429',
     },
 
@@ -2085,7 +2086,18 @@ function modelBucket(id) {
  * and the integrity counters read this one pass: content for the history,
  * tool_calls for the relay counters, usage for the zero-token flag. */
 function replyMeta(text, streaming) {
-  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false, sawDone: !streaming };
+  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false, sawDone: !streaming, error: '', errorCode: '' };
+  // z.ai's SSE error envelope (HTTP 200, even for stream:false):
+  // {type:'chat:completion', data:{data:{error:{detail,code},done:true}, error:{...}, done:true}}.
+  // The original client throws on it; ignoring it here counted a refusal as ok.
+  const readError = (err) => {
+    if (!err || typeof err !== 'object' || out.error) return;
+    const code = err.code !== undefined ? err.code : err.error_code;
+    const detail = typeof err.detail === 'string' ? err.detail
+      : typeof err.message === 'string' ? err.message : '';
+    out.error = detail || 'upstream error' + (code !== undefined ? ' ' + code : '');
+    out.errorCode = code !== undefined ? String(code) : '';
+  };
   // z.ai rewrites already-sent text with edit_content, a full replacement
   // starting at edit_index (UTF-16 code units, like the frontend's
   // substring()). Appending instead would store a garbled mix of the
@@ -2105,8 +2117,12 @@ function replyMeta(text, streaming) {
   };
   const readObject = (d) => {
     if (!d || typeof d !== 'object') return;
+    if (d.error && typeof d.error === 'object') readError(d.error);
+    if (d.data && typeof d.data === 'object' && d.data.error) readError(d.data.error);
+    if (d.data && typeof d.data === 'object' && d.data.data && typeof d.data.data === 'object'
+        && d.data.data.error) readError(d.data.data.error);
     // Both shapes land here: a whole answer ({choices:[{message}]}), one SSE
-    // frame ({choices:[{delta}]}) — descend into choices[0] first.
+    // frame ({choices:[{delta}]}) - descend into choices[0] first.
     const c0 = (Array.isArray(d.choices) && d.choices[0]) || d;
     const msg = c0.message || c0.delta || {};
     const data = d.data && typeof d.data === 'object' ? d.data : d;
@@ -2419,8 +2435,9 @@ function onMinterSocket(conn, req, session) {
 
     if (msg.type === 'captcha') {
       finishJob(msg.id, partner, 'ok', msg.param || '');
-      // immediately offer the next job if the pool still wants one
-      setTimeout(dispatchJob, 50);
+      // immediately offer the next job only if the pool is still below its
+      // low-water mark - the same rule as every other refill path
+      setTimeout(refillPool, 50);
       return;
     }
 
@@ -2447,9 +2464,12 @@ function onMinterSocket(conn, req, session) {
   };
 }
 
-/* Ask a partner for a mint. Called by the /v1 stub and by the timer. */
+/* Ask a partner for a mint. Called by the sweep, after a consume and after a
+ * job finishes. Same rule as refillPool(): only while the pool is under its
+ * low-water mark. The pump timer on its own must not fill to TARGET, or a
+ * connected tab mints forever while captcha params expire unconsumed. */
 setInterval(() => {
-  if (state.tokens.length + state.inflight < TARGET) dispatchJob();
+  refillPool();
 }, Number(process.env.PUMP_MS || 8000)).unref();
 
 /* ── static files ────────────────────────────────────────────────────────── */
@@ -2867,7 +2887,7 @@ async function probeWithKey(source, key, tag, egress) {
       }),
       timeoutMs: UPSTREAM_KEY_PROBE_MS,
     }, egress);
-    await r.text().catch(() => '');   // drain, so the socket is not left half-read
+    const body = await r.text().catch(() => '');   // read it, so the socket is not left half-read
     if (r.status === 401 || r.status === 403) {
       return { health: 'refused', status: r.status, note: 'the upstream refused the token (HTTP ' + r.status + ')' };
     }
@@ -2877,7 +2897,20 @@ async function probeWithKey(source, key, tag, egress) {
         note: 'the upstream throttled the token (HTTP 429); held for 10 minutes',
       };
     }
-    if (r.ok) return { health: 'ok', status: r.status, note: 'the upstream accepted the token (HTTP ' + r.status + ')' };
+    if (r.ok) {
+      // A 200 from chat.z.ai can still carry an SSE error envelope (model not
+      // available for this account, captcha required): the token reached the
+      // upstream, but the call was refused, so it is not proof of health.
+      const meta = replyMeta(body, /\bdata:\s*[{[]/.test(body) || /event-stream/i.test(r.headers.get('content-type') || ''));
+      if (meta.error) {
+        return {
+          health: 'unverified', status: r.status,
+          note: 'the probe answered HTTP ' + r.status + ' with an upstream error: ' + meta.error
+            + (meta.errorCode ? ' [' + meta.errorCode + ']' : ''),
+        };
+      }
+      return { health: 'ok', status: r.status, note: 'the upstream accepted the token (HTTP ' + r.status + ')' };
+    }
     return {
       health: 'unverified', status: r.status,
       note: 'the probe answered HTTP ' + r.status + ', which says nothing about the token',
@@ -4503,7 +4536,8 @@ const server = createServer(async (req, res) => {
     try {
       let up = null;
       let text = '';
-      // Two attempts at most: the chosen credential, and — only when the
+      let meta = null;
+      // Two attempts at most: the chosen credential, and - only when the
       // upstream refuses and another credential exists — one retry with the
       // next one. A refused pool token or account token gets its own mark
       // (dead, or the account's re-login) before the retry is chosen. The
@@ -4538,13 +4572,18 @@ const server = createServer(async (req, res) => {
           timeoutMs: UPSTREAM.timeoutMs,
         }, egress);
         text = await up.text();
+        // chat.z.ai answers text/event-stream even for stream:false, so a 200
+        // SSE body is read as frames whether or not the caller asked to stream.
+        if (up.ok) meta = replyMeta(text, Boolean(body.stream) || /^\s*data:/m.test(text));
         if (cred.entry) {
           cred.entry.uses = (cred.entry.uses || 0) + 1;
           cred.entry.lastUsed = Date.now();
           // A real completion through the token is stronger proof than the
           // one-shot contribute-time probe: promote an unverified row here, or
-          // it would stay unverified forever — nothing else re-probes it.
-          if (up.ok && cred.entry.health === 'unverified') {
+          // it would stay unverified forever - nothing else re-probes it. A
+          // 200 carrying an SSE error envelope answered nothing, so it is not
+          // proof either.
+          if (up.ok && meta && !meta.error && cred.entry.health === 'unverified') {
             cred.entry.health = 'ok';
             cred.entry.deadUntil = 0;
           }
@@ -4581,9 +4620,16 @@ const server = createServer(async (req, res) => {
         break;
       }
       res.setHeader('x-glm-key', cred.kind);
+      // The relayed 200 body may be an SSE error envelope no generic client
+      // reads; name it in a header too, URL-encoded so any detail is safe.
+      if (up.ok && meta && meta.error && !meta.content) {
+        res.setHeader('x-glm-upstream-error',
+          encodeURIComponent(meta.error + (meta.errorCode ? ' [' + meta.errorCode + ']' : '')));
+      }
       // Rejected because of the credential or the captcha, not because of the
       // question: put the entry back at the head so it is not silently burned.
-      if (spent && (up.status === 401 || up.status === 403 || up.status === 429)) {
+      const refunded = Boolean(spent) && (up.status === 401 || up.status === 403 || up.status === 429);
+      if (refunded) {
         state.tokens.unshift(spent);
         state.consumed = Math.max(0, state.consumed - 1);
         // The entry did not get spent, so the "spent" counter must not keep
@@ -4600,7 +4646,9 @@ const server = createServer(async (req, res) => {
       }
       res.writeHead(up.status, {
         'content-type': up.headers.get('content-type') || 'application/json',
-        'x-glm-pool': spent ? 'spent' : 'empty',
+        // A refunded entry went back to the pool: calling it "spent" would
+        // claim a cost the caller did not pay.
+        'x-glm-pool': spent ? (refunded ? 'refunded' : 'spent') : 'empty',
         'x-glm-egress': egress.label,
       });
       res.end(text);
@@ -4612,13 +4660,24 @@ const server = createServer(async (req, res) => {
         log('chat ' + chatId + ' (' + who + ') -> HTTP ' + up.status
           + ' with an HTML body: blocked by a WAF/edge, not answered by the model');
       }
-      if (up.ok) {
+      if (up.ok && meta && meta.error && !meta.content) {
+        // 200 with an SSE error envelope: z.ai answers 200 even when it
+        // refused (model not available, captcha missing). Nothing was
+        // answered, so it is a failure with the upstream's own reason - and
+        // the relayed body is left verbatim for the caller to read.
+        chatRow.turns = before || [];
+        chatRow.status = 'upstream_error';
+        state.chat.failed++;
+        modelBucket(entry.id).failed++;
+        log('chat ' + chatId + ' (' + who + ') -> ' + entry.id
+          + ' HTTP ' + up.status + ' with an upstream error: ' + meta.error
+          + (meta.errorCode ? ' [' + meta.errorCode + ']' : ''));
+      } else if (up.ok) {
         // What the answer carried: the reply for the conversation, tool_calls
-        // and usage for the integrity counters. The relay is pass-through —
-        // the hub never executes a tool — but it counts what it carried, and
+        // and usage for the integrity counters. The relay is pass-through -
+        // the hub never executes a tool - but it counts what it carried, and
         // an answer that called tools is not flagged as a zero-token success:
         // it answered with work to do, which is not silence.
-        const meta = replyMeta(text, Boolean(body.stream));
         // z.ai ends every stream with a done-phase ([DONE] or phase "done").
         // Without one the connection dropped mid-answer: the partial text was
         // relayed as it arrived, but it is not a completed reply, so it is

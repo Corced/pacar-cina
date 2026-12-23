@@ -4,7 +4,7 @@ This guide maps the five gaps in `docs/start/START-HERE.md` to credential source
 
 | Gap | Need | What is actually free | Verification |
 |---|---|---|---|
-| 1. chat.z.ai token | Bearer token for `GLM_UPSTREAM_KEY` | Sign up at <https://z.ai/>; GLM-4.7-Flash, GLM-4.5-Flash and GLM-4.6V-Flash are standing free. Key at <https://z.ai/manage/apikey>. | `node doctor.mjs live` after setting `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` in the environment. |
+| 1. chat.z.ai token | Bearer token for `GLM_UPSTREAM_KEY` | Sign up at <https://z.ai/>. A developer key (`https://z.ai/manage-apikey/apikey-list`; the old `https://z.ai/manage/apikey` is 404) talks to `https://api.z.ai/api/paas/v4`, where the Flash models are free. The default `https://chat.z.ai` wire wants a chat.z.ai web session bearer instead - see the probe log. | `node doctor.mjs live` after setting `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY` in the environment. |
 | 2. Aliyun scene | Scene id and prefix in the Captcha 2.0 console | No standing free quota. Trial packs may exist at <https://free.aliyun.com>; pay-as-you-go is a fraction of a cent per verification. | Mint a param in a real browser, then use admin `POST /captcha/verify` and read `/status`. |
 | 3. Suffix features | Same token as gap 1, one model id per suffix | No extra credential. | `node doctor.mjs live z.ai/glm-4.7-think`, plus the `-search` and `-deepresearch` ids. Record each body and judge whether the feature fired. |
 | 4. Minter tab stability | Real browser tab and half an hour | Local test, no credential. | Watch `minter.served` climb with no reconnect lines; check the 390 px layout. |
@@ -74,9 +74,9 @@ account fell back to its declared login.
 ## Gap 1 and gap 3: chat.z.ai
 
 1. Sign up at <https://z.ai/model-api>. No payment card is needed for the free models.
-2. Create a key at <https://z.ai/manage/apikey>.
-3. Set `GLM_UPSTREAM=https://chat.z.ai` and `GLM_UPSTREAM_KEY=<key>` in the shell or `.env`.
-4. Run `node doctor.mjs live`. A pass prints `PROVEN` and a 200 completion body.
+2. Two origins, two key kinds. `https://z.ai/manage/apikey` answers 404; developer keys are at <https://z.ai/manage-apikey/apikey-list> and are used against `https://api.z.ai/api/paas/v4` (or `/api/coding/paas/v4`), so set `GLM_UPSTREAM` to that base if you bring a developer key. For the default `GLM_UPSTREAM=https://chat.z.ai` the key is a chat.z.ai web session bearer (the `token` in the site's Local Storage) or a contributed bearer - not an `api.z.ai` developer key. Guest sessions only reach `glm-5.3-flash`, and only with a captcha param. See `../research/2026-12-22-live-zai-probe-log.md`.
+3. Set `GLM_UPSTREAM` and `GLM_UPSTREAM_KEY=<key>` in the shell or `.env`.
+4. Run `node doctor.mjs live`. A pass prints `PROVEN` and a 200 completion body. Note that chat.z.ai answers HTTP 200 with an SSE error envelope (e.g. "Model not available for current user level" code 403) when it refuses; the hub counts that as a failure, names it in `x-glm-upstream-error`, and `doctor.mjs live` reports the reason rather than a pass.
 5. Repeat with `node doctor.mjs live z.ai/glm-4.7-think`, `z.ai/glm-4.7-search` and `z.ai/glm-4.7-deepresearch`. Record each response body and decide whether the suffix visibly did anything. The hub sets a feature flag; it cannot prove the upstream acted on it.
 
 There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
@@ -84,7 +84,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 ## Gap 2: Aliyun Captcha
 
 1. Sign up at <https://www.alibabacloud.com/product/captcha>. Check <https://free.aliyun.com> for current trial packs. Pricing is pay-as-you-go; there is no standing free quota.
-2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID and client prefix. The z.ai values observed in its SDK are scene `didk33e0` and prefix `no8xfe`; z.ai's own sign-in widget uses scene `36qgs6xb`, which the Accounts-tab account form draws by default for `z.ai`.
+2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID and client prefix. The z.ai values observed in its SDK are scene `didk33e0` and prefix `no8xfe`; that is a popup scene, and the Accounts-tab account form pins the same `didk33e0` for `z.ai` on `chat.z.ai` (`xswyjefn` on other hosts). The embed scene `36qgs6xb` is not the sign-in one.
 3. Put those values in `.env`. Add a RAM user's AccessKey pair (policy `AliyunYundunAFSFullAccess`) from the Aliyun console so the hub calls the signed `VerifyIntelligentCaptcha` API instead of the unsigned fallback Aliyun refuses:
 
    ```bash
@@ -100,7 +100,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 
 With both RAM keys set, the hub signs a `VerifyIntelligentCaptcha` call (2023-03-05, ACS3-HMAC-SHA256, `server/aliyun-sign.mjs`) against the endpoint that matches `GLM_CAPTCHA_REGION` (`sgp` → `captcha.ap-southeast-1.aliyuncs.com`, `cn` → `captcha.cn-shanghai.aliyuncs.com`; `GLM_CAPTCHA_VERIFY_HOST` overrides it for a stub). Only `VerifyResult: true` with `VerifyCode: T001` counts as valid; `T002`/`T005` and an API error or timeout leave the value `unverified`, never valid. With the keys unset the hub falls back to an unsigned POST of `{sceneId, appkey, data}` to `GLM_CAPTCHA_VERIFY_URL`, which the live Aliyun host refuses; that path stays for local stubs. Setting only one of the pair turns signing off and leaves every source idle with the reason. The keys are never published on `/status` or `/config`, nor logged. See `../research/FREE_TIER_RESEARCH.md` §1.
 
-The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap. The z.ai sign-in scene `36qgs6xb` is the one observed on the upstream's own login widget; it is used only by the Accounts-tab account form and is not claimed to mint in the minter page.
+The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap. The Account form pins the sign-in popup scene `didk33e0` for `z.ai` (`public/accounts.js`); it is not claimed to mint in the minter page.
 
 ## Gap 4: minter tab stability
 

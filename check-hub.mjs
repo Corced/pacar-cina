@@ -55,6 +55,13 @@ const hub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
     PORT: String(PORT),
     HOST: '127.0.0.1',
     PUMP_MS: '150',
+    // The low-water pump stops asking once the pool reaches TOKEN_LOWWATER.
+    // This check needs it still asking when the silent partner below connects,
+    // so both marks sit far above anything the check can mint in its runs
+    // (a small target left the pool full and the silent partner was handed
+    // nothing).
+    TOKEN_TARGET: '100000',
+    TOKEN_LOWWATER: '100000',
     JOB_TIMEOUT_MS: '4000',
     GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
     GLM_PEOPLE: 'alice=partner:alice-secret,bob=admin:bob-secret',

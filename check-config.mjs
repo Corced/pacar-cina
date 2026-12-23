@@ -929,6 +929,10 @@ try {
       ['dashboard.js', 'overview.js', 'accounts.js', 'models.js', 'stats.js',
         'debug.js', 'prompts.js', 'retry.js', 'settings.js']
         .every((s) => new RegExp('src="' + s.replace('.', '\\.') + '"').test(dh)));
+    const accountsJs = readFileSync(join(ROOT, 'public', 'accounts.js'), 'utf8');
+    check('the account form solves the sign-in popup scene, not the minter embed scene',
+      /ACCOUNT_SCENE = \{ 'z\.ai': 'didk33e0'/.test(accountsJs),
+      'ACCOUNT_SCENE pinned in public/accounts.js');
     check('the dashboard has the nav slot the hub fills',
       /class="nav" id="d-nav"/.test(dh) && !/<!--nav-->/.test(dh));
 
@@ -1037,6 +1041,43 @@ try {
         String(before.body.pool.lowwater));
       check('/status says what the pool does when it drains',
         /expire|lowwater|low/i.test(before.body.pool.note || ''), String(before.body.pool.note));
+    });
+
+  /* D2. the pump timer asks only below low-water, not up to TOKEN_TARGET
+   * The 8 s pump used to dispatch while `tokens + inflight < TARGET`, so a
+   * connected tab minted forever and the pool filled to target with entries
+   * that expire unconsumed. It now uses the same rule as refillPool(). */
+  await withHub(PORT_A, { ...KEYS, TOKEN_TARGET: '10', TOKEN_LOWWATER: '2', PUMP_MS: '50', GLM_SWEEP_MS: '60000' },
+    async (base) => {
+      const partner = await signIn(base, 'partner', 'c-partner');
+      const admin = await signIn(base, 'admin', 'c-admin');
+      const ws = new WebSocket('ws://127.0.0.1:' + PORT_A + '/minter/ws', { headers: { cookie: partner.cookie } });
+      let mints = 0;
+      ws.onmessage = (ev) => {
+        let m = null;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.type === 'ping') { ws.send(JSON.stringify({ type: 'pong' })); return; }
+        if (m.type === 'job') {
+          mints++;
+          ws.send(JSON.stringify({ type: 'captcha', id: m.id, param: 'pump-' + mints + '-' + 'x'.repeat(30) }));
+        }
+      };
+      try {
+        await new Promise((res) => { ws.onopen = res; setTimeout(res, 1500); });
+        ws.send(JSON.stringify({ type: 'hello', ip: '203.0.113.21', proto: 2 }));
+        await sleep(700);                 // 14 pump ticks
+        const st = await getJson(base, '/status', admin.cookie);
+        const mintsAtRest = mints;
+        await sleep(400);                 // 8 more ticks: nothing left to ask for
+        check('the pump fills the pool to the low-water mark, not to TOKEN_TARGET',
+          st.body.pool.available === 2 && st.body.pool.target === 10 && mintsAtRest === 2,
+          'available=' + st.body.pool.available + ' lowwater=' + st.body.pool.lowwater
+            + ' target=' + st.body.pool.target + ' mints=' + mintsAtRest);
+        check('once at low-water the pump stops asking partners',
+          mints === mintsAtRest, 'mints ' + mintsAtRest + ' -> ' + mints);
+      } finally {
+        ws.close();
+      }
     });
 
   /* ── E. the login gate needs no session for its own assets ───────────── */

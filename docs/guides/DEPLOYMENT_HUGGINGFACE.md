@@ -65,8 +65,7 @@ Consequences specific to Spaces:
   RAM AccessKey pair — [`DEPLOYMENT_QUICKSTART.md`](DEPLOYMENT_QUICKSTART.md)
   gap 2. Without them the hub still runs; every verification records
   `unverified` and a minted param ends in `captcha mint timeout`.
-- Optional for chat: a z.ai key (`https://z.ai/manage/apikey`; the Flash models
-  are free without a card) or a bigmodel.cn key (`id.secret`, +86 phone).
+- Optional for chat: a credential for the origin you point `GLM_UPSTREAM` at - a z.ai developer key (`https://z.ai/manage-apikey/apikey-list`, used with `https://api.z.ai/api/paas/v4`, where the Flash models are free), a chat.z.ai web session bearer for the default `https://chat.z.ai`, or a bigmodel.cn key (`id.secret`, +86 phone). See `../research/2026-12-22-live-zai-probe-log.md`.
 
 ## Try it locally first
 
