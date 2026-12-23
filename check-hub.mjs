@@ -11,6 +11,7 @@
  * and the temp hub is touched; the hub holds everything in memory.
  */
 import { spawn } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { dirname, join } from 'node:path';
@@ -320,7 +321,7 @@ try {
   const chat = await fetch(BASE + '/v1/chat/completions', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ model: 'glm-4.7', messages: [{ role: 'user', content: 'hi' }] }),
+    body: JSON.stringify({ model: 'glm-5.4', messages: [{ role: 'user', content: 'hi' }] }),
   });
   const cj = await chat.json();
   check('/v1/chat/completions still refuses honestly with 501',
@@ -352,8 +353,27 @@ try {
   // ── model catalog: source/base[-suffix] ids ──
   const models = await getJson('/v1/models', null);
   const ids = (models.body && models.body.data ? models.body.data : []).map((m) => m.id);
+  // The live chat.z.ai /api/models capture is the source of truth the catalog
+  // answers to: every active model it lists - and the model it says is the
+  // default - must appear in /v1/models for both sources and in /config bases.
+  const liveCapture = JSON.parse(readFileSync(join(ROOT, 'model-id.txt'), 'utf8'));
+  const liveIds = (liveCapture.data || [])
+    .filter((d) => d && d.info && d.info.is_active !== false).map((d) => d.id);
+  const liveDefaults = Array.isArray(liveCapture.default_models) ? liveCapture.default_models : [];
+  const cfg = await getJson('/config', null);
+  const cfgBases = (cfg.body && cfg.body.models && cfg.body.models.bases) || [];
+  check('every active model in model-id.txt is in /v1/models for both sources',
+    liveIds.length > 0 && liveIds.every((id) => ids.includes('z.ai/' + id) && ids.includes('cn/' + id)),
+    liveIds.join(', '));
+  check('the catalog bases are exactly the live capture\'s bases',
+    liveIds.length > 0 && liveIds.slice().sort().join(',') === cfgBases.slice().sort().join(','),
+    'live ' + liveIds.join(', ') + ' vs /config ' + cfgBases.join(', '));
+  check('the default model in model-id.txt is in the catalog',
+    liveDefaults.length > 0 && liveDefaults.every((id) => ids.includes('z.ai/' + id) && cfgBases.includes(id)),
+    liveDefaults.join(', '));
   check('/v1/models lists the source-prefixed catalog',
-    models.status === 200 && ids.length === 32 && ids.includes('z.ai/glm-5.3') && ids.includes('cn/glm-5.3'),
+    models.status === 200 && ids.length === cfgBases.length * 8
+      && ids.includes('z.ai/glm-5.3') && ids.includes('cn/glm-5.3'),
     ids.length + ' ids');
   const thinkEntry = (models.body.data || []).find((m) => m.id === 'z.ai/glm-5.3-think');
   check('a -think id carries its declared feature',
@@ -365,9 +385,9 @@ try {
   check('an unknown model is refused with the catalog hint (400)',
     unknownModel.status === 400 && /source/.test(unknownModel.body.error.message), 'HTTP ' + unknownModel.status);
   const bareAlias = await postJson('/v1/chat/completions',
-    { model: 'glm-4.7', messages: [{ role: 'user', content: 'hi' }] }, null);
+    { model: 'glm-5.4', messages: [{ role: 'user', content: 'hi' }] }, null);
   check('a bare base name still resolves (alias) and 501s without upstream naming it',
-    bareAlias.status === 501 && bareAlias.body.error.resolved_model === 'z.ai/glm-4.7',
+    bareAlias.status === 501 && bareAlias.body.error.resolved_model === 'z.ai/glm-5.4',
     JSON.stringify(bareAlias.body.error && bareAlias.body.error.resolved_model));
   const suffixCall = await postJson('/v1/chat/completions',
     { model: 'cn/glm-5.3-deepresearch', messages: [{ role: 'user', content: 'hi' }] }, null);

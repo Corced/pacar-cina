@@ -116,8 +116,8 @@ const CONFIG = {
     },
   },
   models: {
-    // Extra bases an operator adds show up in the catalog; the captured four
-    // stay first so the default catalog is byte-for-byte the same list.
+    // Extra bases an operator adds show up in the catalog; the captured three
+    // stay first, taken from the live chat.z.ai /api/models answer (model-id.txt).
     extraBases: String(process.env.GLM_MODEL_EXTRA || '')
       .split(',').map((s) => s.trim()).filter(Boolean),
   },
@@ -495,11 +495,12 @@ function signZai(prompt, token) {
  * The person asked for model ids that say where they go and what they do:
  *   <source>/<base>[-suffix]   source: z.ai (chat.z.ai, overseas) or
  *                                      cn   (chatglm.cn)
- *                              base: glm-5.3, glm-5v-turbo, …
+ *                              base: glm-5.3, glm-5.4, glm-5.3-flash (the
+ *                              live chat.z.ai /api/models capture, model-id.txt)
  *                              suffix: -think (thinking on), -search (web
  *                              search on), -deepresearch (deep research on)
- * Aliases are additive: glm-4.7 keeps working as a bare alias for z.ai/glm-4.7
- * so older clients never break. Suffixes are validated, unknown ones refused.
+ * Aliases are additive: a bare base name resolves to its z.ai entry so older
+ * clients never break. Suffixes are validated, unknown ones refused.
  * The wire shape each suffix sets is read off chat.z.ai's own client
  * (ChatPage-*.js, 2026-12-20): -search adds "advanced-search" to mcp_servers,
  * -deepresearch sets features.flags ["deep_research"] and turns search on with
@@ -511,7 +512,7 @@ const SUFFIXES = [
   { name: '-deepresearch', feature: 'deep_research' },
 ];
 const SOURCES = CONFIG.upstream.sources;
-const BASE_MODELS = ['glm-5.3', 'glm-4.7', 'glm-4.6', 'glm-5v-turbo', ...CONFIG.models.extraBases];
+const BASE_MODELS = ['glm-5.3', 'glm-5.4', 'glm-5.3-flash', ...CONFIG.models.extraBases];
 
 function buildCatalog() {
   const out = [];
@@ -670,7 +671,6 @@ const state = {
    * claim routing a call did not get: the per-response label is x-glm-egress,
    * not this object. */
   egress: { mode: EGRESS_MODE, routes: EGRESS_ROUTES.length, dead: 0, removed: 0, lastError: null, note: '' },
-  models: ['glm-4.7', 'glm-4.6', 'glm-5v-turbo'],
   sessions: new Map(),          // sid -> {role, created, lastSeen}
   expiredSessions: 0,           // sign-ins that aged out, counted not dropped
   jobs: new Map(),              // jobId -> {id, partnerId, sentAt, timer}
@@ -1950,7 +1950,7 @@ function statusPayload(req) {
 
     features: state.features,
     egress: egressView(),
-    models: state.models,
+    models: CATALOG.map((m) => m.id),
 
     partners: partners.map((p) => ({
       id: p.id,
@@ -2880,7 +2880,7 @@ async function probeWithKey(source, key, tag, egress) {
         'x-signature': signZai(prompt, key),
       },
       body: JSON.stringify({
-        model: 'glm-4.7',
+        model: 'glm-5.3',
         messages: [{ role: 'user', content: prompt }],
         signature_prompt: prompt,
         stream: false,

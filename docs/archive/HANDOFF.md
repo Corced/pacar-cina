@@ -148,7 +148,7 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (543 assertions: 73 hub,
+Each line was proven by a check in `npm run check` (546 assertions: 76 hub,
 196 config, 9 multi-partner, 189 chat, 76 people). "Proven" means an assertion
 fails if it stops being true.
 
@@ -220,8 +220,11 @@ only that role's links. With one page there is no other role's page to wander
 into: which tabs do something is decided by the route behind each one, so a
 `user` who opens Settings gets honest refusals rather than a hidden panel.
 
-**Model catalog and forwarding.** 32 ids by default — 4 bases × 2 sources × 4
-suffixes — of the shape `<source>/<base>[-suffix]`, growing as `GLM_MODEL_EXTRA`
+**Model catalog and forwarding.** 24 ids by default — 3 bases × 2 sources × 4
+suffixes, the bases taken from the live chat.z.ai `/api/models` capture
+(`model-id.txt`: `glm-5.4`, `glm-5.3-flash`, `glm-5.3`; `check-hub.mjs` fails
+if the catalog drifts from the capture or its `default_models`) — of the shape
+`<source>/<base>[-suffix]`, growing as `GLM_MODEL_EXTRA`
 adds bases. With `GLM_UPSTREAM` set, chat forwards there — the model id still
 picks the path, so `cn/…` keeps its own endpoint — signs each request, and
 spends one pool entry on it; without it, `/v1/chat/completions` answers **501
@@ -580,7 +583,7 @@ controls never render; the shape is right, the upstream decides per account.
 
 _Close it by:_ the same credential as (1), one call per suffix, recorded.
 
-`node doctor.mjs live z.ai/glm-4.7-think` (and the same for `-search` and
+`node doctor.mjs live z.ai/glm-5.3-think` (and the same for `-search` and
 `-deepresearch`) makes each call and prints the reply, so step 1 below is one
 command per suffix. What the reply *means* is still the judgement call in step 2.
 
@@ -636,7 +639,7 @@ chatglm.cn issues usable tokens the same way is untested.
 _Close it by:_ one live capture against chatglm.cn with a credential, recorded
 alongside the z.ai one.
 
-`node doctor.mjs live cn/glm-4.7` runs the call in step 3 once the token is set
+`node doctor.mjs live cn/glm-5.3` runs the call in step 3 once the token is set
 — if the model id and the origin disagree you will see the path in the error
 body, which is the finding.
 
@@ -752,7 +755,7 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-html.mjs`      | —                    | tags balanced and properly nested, and every id a script reads is defined by a page or made at run time |
 | `check-types.mjs`     | —                    | all six scripts in `public/` type-check clean under `tsc --strict` (skips loudly when no tsc is installed) |
 | `check-links.mjs`     | 37 links + 6 anchors | every local reference **and** every `#anchor`, in-page and cross-page                                  |
-| `check-hub.mjs`       | 73                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`                     |
+| `check-hub.mjs`       | 76                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`, the catalog checked against `model-id.txt`             |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
 | `check-config.mjs`    | 196                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 worked example, request shape, verdicts, unverified cases), server-side session expiry, a pool that survives a restart, the pump stopping at low-water and the account form's sign-in popup scene |
 | `check-chat.mjs`      | 189                  | forwarding, request signing, pool spend and refund (`x-glm-pool` spent / refunded / empty), feature defaults, empty-pool labelling, a 200 SSE error envelope counted failed with no turn kept and its reason in `x-glm-upstream-error`, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, a probe or call answered 200 with an upstream error staying unverified, a form-solved captcha param travelling with the login instead of a pool entry, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |

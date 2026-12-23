@@ -24,7 +24,7 @@ Get the code and run the checks once to prove the checkout is sound:
 
 ```powershell
 cd app
-npm run check        # 543 hub assertions + 151 zai-bridge tests, exit 0
+npm run check        # 546 hub assertions + 151 zai-bridge tests, exit 0
 ```
 
 That suite starts its own throwaway hubs on ports 5199–5212 and kills them; it
@@ -106,7 +106,8 @@ curl.exe http://127.0.0.1:5082/v1/chat/completions `
 - `GLM_CHAT_AUTH` defaults to `required`: pass a hub key as a bearer token, or
   reuse a signed-in browser cookie. `GLM_CHAT_AUTH=open` disables that check
   (never on the open internet).
-- `GET /v1/models` lists the declared catalog (32 ids) and needs no auth.
+- `GET /v1/models` lists the declared catalog (24 ids, the three bases in
+  `model-id.txt`) and needs no auth.
 - Reply headers tell you what happened: `x-glm-key` (which credential answered),
   `x-glm-egress` (route), `x-glm-chat` (conversation id), `x-glm-model-known`.
 - Continue a conversation: send the previous `x-glm-chat` value back as
@@ -267,7 +268,9 @@ Examples: `glm-5.3-flash-think`, `glm-5.3-flash-deepresearch-search-think`,
 
 - Sources: `z.ai/` → `chat.z.ai`, `cn/` → `chatglm.cn`.
 - Catalog suffixes: `-think`, `-search`, `-deepresearch`. `GET /v1/models`
-  lists 32 ids, each labelled `declared_only: true` (same caveat as above).
+  lists 24 ids (bases `glm-5.4`, `glm-5.3-flash`, `glm-5.3` from the live
+  `model-id.txt` capture), each labelled `declared_only: true` (same caveat as
+  above).
   The hub sends the same shapes: `-search` → `mcp_servers: ["advanced-search"]`,
   `-deepresearch` → `features.flags: ["deep_research"]` plus search,
   `-think` → `enable_thinking`.

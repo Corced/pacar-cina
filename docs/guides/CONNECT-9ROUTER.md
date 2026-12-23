@@ -103,7 +103,7 @@ npm install -g 9router
 
 9Router reads `GET http://127.0.0.1:5082/v1/models` with the connection's API
 Key and wraps each returned id with the node's prefix. The hub returns the
-32-id catalog (`z.ai/glm-5.3`, `cn/glm-5.3-think`, …), so the full ids in
+24-id catalog (`z.ai/glm-5.3`, `cn/glm-5.3-think`, …), so the full ids in
 9Router look like:
 
 ```text
@@ -117,10 +117,11 @@ and hands the remainder to the hub untouched — the nested slash is fine.
 
 On the node page, the model list comes from `/models` and there is an **Import
 from /models** button, plus a **Model ID** box and an **Add** button for ids the
-list does not carry. Use that box for anything outside the 32-id catalog:
+list does not carry. Use that box for anything outside the 24-id catalog:
 
 - **Free Flash models** are not in the hub catalog:
-  `z.ai/glm-4.7-flash`, `z.ai/glm-4.5-flash`, `z.ai/glm-4.6v-flash`. Add them
+  `z.ai/glm-4.7-flash`, `z.ai/glm-4.5-flash`, `z.ai/glm-4.6v-flash` (the live
+  chat.z.ai catalog lists `glm-5.3-flash` as the guest-tier entry). Add them
   without the `glm2api/` prefix (`z.ai/glm-4.7-flash`); 9Router displays them as
   `glm2api/z.ai/glm-4.7-flash`.
 - Any other `glm…` base is forwarded by the hub and labelled
@@ -172,7 +173,7 @@ egress route answered, hit `http://127.0.0.1:5082/v1/chat/completions` itself.
 
 ## Verify before blaming 9Router
 
-1. `curl http://127.0.0.1:5082/v1/models` — hub is up, catalog lists 32 ids.
+1. `curl http://127.0.0.1:5082/v1/models` - hub is up, catalog lists 24 ids.
 2. `curl http://127.0.0.1:5082/v1/chat/completions` with `Authorization: Bearer
    <hub key>` and `"model":"z.ai/glm-5.3"` — the hub answers on its own.
 3. `curl http://127.0.0.1:20128/v1/models` with the 9Router key — should list

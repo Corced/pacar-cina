@@ -277,7 +277,7 @@ and the free-vs-paid table.
 | `GLM_ZAI_ORIGIN` / `GLM_ZAI_PATH` | `https://chat.z.ai` / `/api/v2/chat/completions`  | where `z.ai/…` ids go                                                                                                                                                                                                                                          |
 | `GLM_CN_ORIGIN` / `GLM_CN_PATH`   | `https://chatglm.cn` / `/api/v1/chat/completions` | where `cn/…` ids go                                                                                                                                                                                                                                            |
 | `GLM_ZAI_REGION` / `GLM_CN_REGION` | `overseas` / `cn`                                | the `x-region` header sent upstream with `z.ai/…` and `cn/…` ids                                                                                                                                                                                               |
-| `GLM_MODEL_EXTRA`                 | — (the four captured bases)                       | extra model bases, comma-separated; they are appended after the captured four and expand into the catalog                                                                                                                                                      |
+| `GLM_MODEL_EXTRA`                 | - (the three captured bases)                      | extra model bases, comma-separated; they are appended after the captured three (glm-5.3, glm-5.4, glm-5.3-flash, from model-id.txt) and expand into the catalog                                                                                               |
 | `GLM_UPSTREAM`                    | — (chat 501s)                                     | where `/v1/chat/completions` forwards; the source in the model id still picks the path, so `cn/…` keeps `/api/v1` whatever the origin                                                                                                                          |
 | `GLM_UPSTREAM_KEY`                | - (no header)                                     | optional bearer credential for the upstream - for the default `https://chat.z.ai` web wire that is a chat.z.ai web session bearer or a contributed bearer, not an `api.z.ai` developer key (developer keys: `https://z.ai/manage-apikey/apikey-list`, used with `https://api.z.ai/api/paas/v4` plus `GLM_ZAI_PATH=/chat/completions`, since the hub appends the source path; unproven live); a verified token in the shared pool wins over it for its own source, and `x-glm-key` says which one answered                                                                                                                                                                       |
 | `GLM_UPSTREAM_TIMEOUT`            | `30000`                                           | upstream call deadline in ms                                                                                                                                                                                                                                   |
@@ -350,13 +350,15 @@ Every model id is `<source>/<base>[-suffix]`:
 
 - **Source** — `z.ai/` routes to chat.z.ai (overseas, `/api/v2/chat/completions`);
   `cn/` routes to chatglm.cn (`/api/v1/chat/completions`).
-- **Base** — `glm-5.3`, `glm-4.7`, `glm-4.6`, `glm-5v-turbo`.
-- **Suffix** — `-think` (thinking), `-search` (web search),
+- **Base** - `glm-5.3`, `glm-5.4`, `glm-5.3-flash` (the live chat.z.ai
+  `/api/models` capture in `model-id.txt`; `check-hub.mjs` fails if the catalog
+  drifts from it).
+- **Suffix** - `-think` (thinking), `-search` (web search),
   `-deepresearch` (deep research); at most one of each, order as written.
 
 So `z.ai/glm-5.3-think` and `cn/glm-5.3-search` are both valid, and bare names
-like `glm-4.7` keep working as aliases for their z.ai id. `GET /v1/models`
-lists all 32 catalog ids with each one's declared features — declared, not
+like `glm-5.4` keep working as aliases for their z.ai id. `GET /v1/models`
+lists all 24 catalog ids with each one's declared features - declared, not
 exercised: what a suffix actually does on the wire depends on the upstream.
 The hub rewrites the model id to the source's plain base name, sets the
 declared feature in the shape chat.z.ai's own client sends (`-search` →
@@ -487,7 +489,7 @@ npm run check        # the chain: html, links, types, the five hub suites, docs,
 node check-html.mjs          # every built page's tags balanced and properly nested, every id a script reads defined
 node check-links.mjs         # every local href/src resolves inside dist/
 node check-types.mjs         # the scripts that opt in with // @ts-check type-check clean (skips when no tsc is installed)
-node check-hub.mjs           # 73 assertions: auth gates (a key names its role), session, socket, /status, /status/self, models, upstream, donations, the donation cap
+node check-hub.mjs           # 76 assertions: auth gates (a key names its role), session, socket, /status, /status/self, models (checked against model-id.txt), upstream, donations, the donation cap
 node check-hub-multi.mjs     # 9 expectations: 3 partners, even spread, pool stops at target
 node check-config.mjs        # 196 assertions: dynamic config, the page gate, the dashboard and its tabs, the pool life cycle, the pump low-water rule, the sign-in popup scene, session expiry, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 vectors, request shape, verdicts, unverified cases)
 node check-chat.mjs          # 189 assertions: forwarding, request signing, pool spend and refund (x-glm-pool spent/refunded/empty), a 200 SSE error envelope counted failed (x-glm-upstream-error), feature defaults, the per-address and per-caller 429, the account kind (refresh, fallback login with the call's captcha entry, cooldown, contributed accounts with a form-solved captcha param), per-model telemetry with tool-call and zero-token counters, SOCKS5 routing, egress pools, removal on error rate, reinstate
@@ -508,7 +510,7 @@ no job id sent twice, nothing failed, everyone idle at rest.
 
 `check-config.mjs` is what proves the deployment values are **dynamic, not baked
 in**. It starts the hub twice. First with nothing configured, and asserts every
-captcha value, the FE version, both upstream origins and the four model bases
+captcha value, the FE version, both upstream origins and the three model bases
 come back exactly as the original capture had them — that is the faithful
 default. Then with every knob overridden, and asserts each override wins, the
 extra model bases appear in `/v1/models`, and the catalog grew by 8 ids per new

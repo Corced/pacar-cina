@@ -35,7 +35,7 @@ The Python target is a separate planned build with the same module intent, expre
 Name: `server/hub.mjs`
 Purpose: one process that serves the site, authenticates roles, dispatches mint jobs, keeps the pool, verifies donations, and forwards chat.
 Inputs: HTTP requests, WebSocket upgrades, environment variables, `GLM_STATE_FILE`.
-Outputs: HTTP responses, WebSocket messages, signed session cookies, `/status` JSON, `/config` JSON.
+Outputs: HTTP responses, WebSocket messages, signed session cookies, `/status` JSON, `/config` JSON. The model catalog (`BASE_MODELS` in `server/hub.mjs`, expanded as `<source>/<base>[-suffix]`) is the three bases in the live chat.z.ai `/api/models` capture `model-id.txt` (`glm-5.3`, `glm-5.4`, `glm-5.3-flash`, 24 ids with two sources and three suffixes); `check-hub.mjs` checks the catalog against that capture (`REQ-24a`), and `/status.models` publishes the same catalog ids the dashboard summarises.
 Dependencies: `server/ws.mjs`, `server/socks5.mjs`, `public/`, environment.
 State: partners, tokens, donated, people, sessions, jobs, upstream keys, counters.
 

@@ -53,6 +53,7 @@ REQ-21: A model id must parse as `<source>/<base>[-suffix]`.
 REQ-22: The source must be one the hub speaks; an unknown base must start with `glm` unless pinned in `GLM_MODEL_EXTRA`.
 REQ-23: The catalog must be a published list, not an allow-list; ids outside it must be served and labelled `known: false`.
 REQ-24: Suffixes must rewrite the model id and set the declared feature flags in the request body.
+REQ-24a: The default catalog bases must match what chat.z.ai actually serves: the active ids and `default_models` in the committed `/api/models` capture (`model-id.txt`) must appear in `/v1/models` (both sources) and `/config.models.bases`, and the default base list must not drift from that capture. - Met: `BASE_MODELS` is `glm-5.3`, `glm-5.4`, `glm-5.3-flash` (the capture's three active ids); `check-hub.mjs` parses `model-id.txt` and asserts every active id and the default are in the catalog and that `/config.models.bases` is the same set. A stale name still resolves by the `glm*` rule and is labelled `known: false`.
 
 ### 1.6 Donations
 

@@ -41,9 +41,9 @@ function closing(n) {
   return {
     1: 'a credential: contribute one with POST /upstream/keys, or set GLM_UPSTREAM + GLM_UPSTREAM_KEY, then `node doctor.mjs live`',
     2: 'a real browser: docs/archive/HANDOFF.md gap 2 (sign in, watch /minter/ws, verify the param)',
-    3: 'the same credential, once per suffix: `node doctor.mjs live z.ai/glm-4.7-think`',
+    3: 'the same credential, once per suffix: `node doctor.mjs live z.ai/glm-5.3-think`',
     4: 'time and a screenshot: docs/archive/HANDOFF.md gap 4 (30 min tab, 390 px diff)',
-    5: 'a chatglm.cn credential: `node doctor.mjs live cn/glm-4.7`',
+    5: 'a chatglm.cn credential: `node doctor.mjs live cn/glm-5.3`',
   }[n] || 'docs/archive/HANDOFF.md, gap ' + n;
 }
 
@@ -116,7 +116,7 @@ function report() {
     ready.push('node doctor.mjs live            # gap 1, and gap 5 with a cn/ model');
   } else {
     ready.push('node doctor.mjs live            # gap 1, and gap 5 with a cn/ model');
-    if (key) ready.push('node doctor.mjs live z.ai/glm-4.7-think   # gap 3, once per suffix');
+    if (key) ready.push('node doctor.mjs live z.ai/glm-5.3-think   # gap 3, once per suffix');
   }
   console.log('Next commands');
   for (const line of ready) console.log('  ' + line);
@@ -128,7 +128,7 @@ function report() {
 async function live(modelArg) {
   const origin = process.env.GLM_UPSTREAM || '';
   const key = process.env.GLM_UPSTREAM_KEY || '';
-  const model = modelArg || process.env.DOCTOR_MODEL || 'z.ai/glm-4.7';
+  const model = modelArg || process.env.DOCTOR_MODEL || 'z.ai/glm-5.3';
   if (!origin) {
     console.log('GLM_UPSTREAM is not set, so there is nowhere to send the call.');
     console.log('  $env:GLM_UPSTREAM=\'https://chat.z.ai\'');

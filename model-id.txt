@@ -1,0 +1,2580 @@
+{
+  "data": [
+    {
+      "id": "glm-5.4",
+      "name": "GLM-5.4",
+      "object": "model",
+      "created": 1795253294,
+      "owned_by": "openai",
+      "info": {
+        "id": "glm-5.4",
+        "user_id": "",
+        "base_model_id": null,
+        "name": "GLM-5.4",
+        "params": {
+          "max_tokens": 128000,
+          "temperature": 1,
+          "top_p": 0.95
+        },
+        "meta": {
+          "capabilities": {
+            "agent_mode": true,
+            "file_qa": true,
+            "language_detection": false,
+            "mcp": true,
+            "preview_mode": false,
+            "reasoning_effort": true,
+            "restore_n_source": true,
+            "returnFc": true,
+            "returnThink": true,
+            "think": true,
+            "usage": false,
+            "vision": true,
+            "web_search": true
+          },
+          "hidden": false,
+          "info": {
+            "desc": {
+              "cn": "轻量旗舰模型，高质量极速响应",
+              "en": "Lightweight flagship model, premium quality, instant response."
+            },
+            "thinking_effort_level": [
+              "low",
+              "high",
+              "max"
+            ]
+          },
+          "suggestion_prompts": [
+            {
+              "display_name": "default 5.0 chat mode",
+              "features": [
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "default",
+              "group_name_en": "default",
+              "hidden": true,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "8ae26670-ea7f-4b5e-a9e5-94b6a267aea3",
+              "media": false,
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placeholder",
+                  "name_en": "placeholder",
+                  "prompt": "placeholder",
+                  "prompt_en": "placeholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AgentModeDefault",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "AgentMode",
+              "group_name_en": "AgentMode",
+              "hidden": true,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "73783d9b-426a-4c29-8f22-775312211caf",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placegholder",
+                  "name_en": "placegholder",
+                  "prompt": "placegholder",
+                  "prompt_en": "placegholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "Write Agent Mode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "write"
+              ],
+              "gallery": false,
+              "group_name": "智能写作",
+              "group_name_en": "Writing",
+              "hidden": false,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M1.66663 14.3333L5.36614 12.9105C5.60277 12.8194 5.72108 12.7739 5.83177 12.7145C5.93009 12.6617 6.02383 12.6008 6.11199 12.5324C6.21124 12.4554 6.30088 12.3658 6.48015 12.1865L14 4.66668C14.7364 3.9303 14.7364 2.73639 14 2.00001C13.2636 1.26363 12.0697 1.26363 11.3333 2.00001L3.81348 9.51982C3.63421 9.69909 3.54457 9.78873 3.46755 9.88798C3.39914 9.97614 3.33823 10.0699 3.28545 10.1682C3.22603 10.2789 3.18053 10.3972 3.08951 10.6338L1.66663 14.3333ZM1.66663 14.3333L3.03871 10.766C3.13689 10.5107 3.18598 10.3831 3.27019 10.3246C3.34377 10.2735 3.43483 10.2542 3.52282 10.271C3.62351 10.2902 3.72021 10.3869 3.91361 10.5803L5.41967 12.0864C5.61307 12.2798 5.70977 12.3765 5.729 12.4772C5.74581 12.5652 5.72648 12.6562 5.67539 12.7298C5.61692 12.814 5.48928 12.8631 5.23401 12.9613L1.66663 14.3333Z\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33333\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "eae348ff-35ae-4555-b748-9a0d500d43c0",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "赛博功德+1！做一个能联机积德的网页，带后台管理",
+                  "name_en": "Digital good karma! Code a shareable merit counter with an admin panel",
+                  "prompt": "做一个共享功德箱，点击+1点功德，保存到数据库在写一个管理员页面的功能，可以手动编辑修改这个总功德数",
+                  "prompt_en": "Create a shared merit box. Click \"+1\" to add merit, which will be saved to the database. Additionally, develop a function for the admin page that allows manual editing and modification of the total merit count.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用代码创造一个\"梦幻宝石消消乐\"游戏",
+                  "name_en": "Code a dreamy match-3 game with magical gems and dazzling effects",
+                  "prompt": "《梦幻宝石消消乐》：游戏玩法机制：经典三消规则，玩家通过交换相邻的两个宝石（水平或垂直）以匹配三个及以上同种宝石；匹配3个消除，匹配4个生成横/纵线消除宝石，匹配5个生成\"魔法宝石\"。关卡系统：游戏按关卡推进，每关有目标（如：消除指定颜色宝石、在限定步数内达到分数）；玩家完成当前关卡后自动解锁下一关。分数和评级：每消除一组宝石可获得积分，根据分数自动生成1~3星评级；游戏内需显示当前分数、剩余步数、目标进度。特效机制：连续消除触发\"连击奖励\"；特殊宝石组合可触发全屏爆炸、十字清除等特效。美术与界面风格：整体风格为梦幻魔法主题，色调以粉蓝、紫、金为主；宝石为高光材质、半透明质感，采用精致3D拟真效果（SVG或WebGL支持）；背景采用渐变星空与魔法符文动画，加入轻微粒子流动特效。UI设计：使用卡通圆角面板、软阴影、悬浮按钮；每个宝石点击时有轻微弹跳动画，交换时附带\"拖拽光影轨迹\"。音效与反馈：每次消除播放清脆的魔法音效；特殊连锁触发有光效闪烁 + 音乐高潮段落。",
+                  "prompt_en": "Fantasy Gem Match – Gameplay & Design Prompt: Gameplay Mechanics: Classic match-3 rules where players swap two adjacent gems (horizontally or vertically) to match three or more of the same type; matching 3 gems clears them; matching 4 creates a horizontal or vertical line-clearing gem; matching 5 creates a \"Magic Gem\" with powerful effects; Level System: The game progresses through levels, each with a unique objective (e.g., eliminate specific colored gems, reach a target score within a limited number of moves); completing a level automatically unlocks the next one; Scoring & Rating: Each gem match grants points; players are awarded a 1–3 star rating based on their score; the UI should display the current score, remaining moves, and objective progress in real-time; Special Effects: Consecutive matches trigger combo bonuses; special gem combinations can activate screen-wide explosions, cross-shaped clears, and other visual effects; Art & Visual Style: The game features a dreamy magical theme, using a color palette of pastel pink, blue, purple, and gold; gems are rendered with high-gloss, semi-transparent materials using detailed 3D effects (via SVG or WebGL); the background includes gradient starry skies, magical rune animations, and subtle flowing particle effects; UI Design: Use rounded, cartoon-style panels with soft shadows and floating buttons; gems have a slight bounce animation when tapped and emit trailing light effects when dragged during swaps; Sound & Feedback: Every gem match plays a crisp magical sound; special combos trigger bright visual flashes and uplifting musical sequences to enhance the emotional impact.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用Three.js复刻一个梦幻的紫色星云",
+                  "name_en": "Code a dreamy, rotating purple nebula with Three.js",
+                  "prompt": "使用Three.js创建一个宇宙星云背景：效果要求：深黑太空背景 + 白色闪烁星星；紫色/粉色星云团块，半透明烟雾质感；缓慢旋转动画；适合白色文字展示。实现要点：1. 星空：5000个白色粒子，随机分布，微弱闪烁；2. 星云：2-3个大型紫色粒子团块，使用AdditiveBlending混合模式；3. 颜色：#8B5CF6, #C084FC, #F472B6 (紫到粉渐变)；4. 动画：整体rotation.y += 0.001，星星opacity闪烁；5. 设置：WebGLRenderer + alpha:true + 黑色背景。",
+                  "prompt_en": "Create a cosmic nebula background using Three.js with the following requirements: a deep black space background with twinkling white stars; 2–3 large semi-transparent purple/pink nebula clouds with a smoky texture; slow rotation animation; optimized for white text display. Implementation details: 1. Starfield: 5000 white particles randomly distributed with subtle twinkling; 2. Nebula: 2–3 large purple particle clusters using additive blending mode; 3. Colors: #8B5CF6, #C084FC, #F472B6 (purple to pink gradient); 4. Animation: overall rotation.y += 0.001, stars' opacity flickering; 5. Setup: WebGLRenderer with alpha:true and black background.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-writing",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AnalysisAgentMode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "analysis"
+              ],
+              "gallery": false,
+              "group_name": "数据洞察",
+              "group_name_en": "Data Insight",
+              "hidden": false,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M14 14H3.06667C2.6933 14 2.50661 14 2.36401 13.9273C2.23856 13.8634 2.13658 13.7614 2.07266 13.636C2 13.4934 2 13.3067 2 12.9333V2M14 4.66667L10.3771 8.28954C10.2451 8.42155 10.1791 8.48755 10.103 8.51228C10.0361 8.53403 9.96394 8.53403 9.89699 8.51228C9.82089 8.48755 9.75488 8.42155 9.62288 8.28954L8.37712 7.04379C8.24512 6.91178 8.17912 6.84578 8.10301 6.82105C8.03606 6.7993 7.96394 6.7993 7.89699 6.82105C7.82088 6.84578 7.75488 6.91178 7.62288 7.04379L4.66667 10M14 4.66667H11.3333M14 4.66667V7.33333\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.5\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "d6d39f58-b960-4a25-b5d3-1d266d4a86ac",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "赛博功德+1！做一个能联机积德的网页，带后台管理",
+                  "name_en": "Digital good karma! Code a shareable merit counter with an admin panel",
+                  "prompt": "做一个共享功德箱，点击+1点功德，保存到数据库在写一个管理员页面的功能，可以手动编辑修改这个总功德数",
+                  "prompt_en": "Create a shared merit box. Click \"+1\" to add merit, which will be saved to the database. Additionally, develop a function for the admin page that allows manual editing and modification of the total merit count.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用代码创造一个\"梦幻宝石消消乐\"游戏",
+                  "name_en": "Code a dreamy match-3 game with magical gems and dazzling effects",
+                  "prompt": "《梦幻宝石消消乐》：游戏玩法机制：经典三消规则，玩家通过交换相邻的两个宝石（水平或垂直）以匹配三个及以上同种宝石；匹配3个消除，匹配4个生成横/纵线消除宝石，匹配5个生成\"魔法宝石\"。关卡系统：游戏按关卡推进，每关有目标（如：消除指定颜色宝石、在限定步数内达到分数）；玩家完成当前关卡后自动解锁下一关。分数和评级：每消除一组宝石可获得积分，根据分数自动生成1~3星评级；游戏内需显示当前分数、剩余步数、目标进度。特效机制：连续消除触发\"连击奖励\"；特殊宝石组合可触发全屏爆炸、十字清除等特效。美术与界面风格：整体风格为梦幻魔法主题，色调以粉蓝、紫、金为主；宝石为高光材质、半透明质感，采用精致3D拟真效果（SVG或WebGL支持）；背景采用渐变星空与魔法符文动画，加入轻微粒子流动特效。UI设计：使用卡通圆角面板、软阴影、悬浮按钮；每个宝石点击时有轻微弹跳动画，交换时附带\"拖拽光影轨迹\"。音效与反馈：每次消除播放清脆的魔法音效；特殊连锁触发有光效闪烁 + 音乐高潮段落。",
+                  "prompt_en": "Fantasy Gem Match – Gameplay & Design Prompt: Gameplay Mechanics: Classic match-3 rules where players swap two adjacent gems (horizontally or vertically) to match three or more of the same type; matching 3 gems clears them; matching 4 creates a horizontal or vertical line-clearing gem; matching 5 creates a \"Magic Gem\" with powerful effects; Level System: The game progresses through levels, each with a unique objective (e.g., eliminate specific colored gems, reach a target score within a limited number of moves); completing a level automatically unlocks the next one; Scoring & Rating: Each gem match grants points; players are awarded a 1–3 star rating based on their score; the UI should display the current score, remaining moves, and objective progress in real-time; Special Effects: Consecutive matches trigger combo bonuses; special gem combinations can activate screen-wide explosions, cross-shaped clears, and other visual effects; Art & Visual Style: The game features a dreamy magical theme, using a color palette of pastel pink, blue, purple, and gold; gems are rendered with high-gloss, semi-transparent materials using detailed 3D effects (via SVG or WebGL); the background includes gradient starry skies, magical rune animations, and subtle flowing particle effects; UI Design: Use rounded, cartoon-style panels with soft shadows and floating buttons; gems have a slight bounce animation when tapped and emit trailing light effects when dragged during swaps; Sound & Feedback: Every gem match plays a crisp magical sound; special combos trigger bright visual flashes and uplifting musical sequences to enhance the emotional impact.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用Three.js复刻一个梦幻的紫色星云",
+                  "name_en": "Code a dreamy, rotating purple nebula with Three.js",
+                  "prompt": "使用Three.js创建一个宇宙星云背景：效果要求：深黑太空背景 + 白色闪烁星星；紫色/粉色星云团块，半透明烟雾质感；缓慢旋转动画；适合白色文字展示。实现要点：1. 星空：5000个白色粒子，随机分布，微弱闪烁；2. 星云：2-3个大型紫色粒子团块，使用AdditiveBlending混合模式；3. 颜色：#8B5CF6, #C084FC, #F472B6 (紫到粉渐变)；4. 动画：整体rotation.y += 0.001，星星opacity闪烁；5. 设置：WebGLRenderer + alpha:true + 黑色背景。",
+                  "prompt_en": "Create a cosmic nebula background using Three.js with the following requirements: a deep black space background with twinkling white stars; 2–3 large semi-transparent purple/pink nebula clouds with a smoky texture; slow rotation animation; optimized for white text display. Implementation details: 1. Starfield: 5000 white particles randomly distributed with subtle twinkling; 2. Nebula: 2–3 large purple particle clusters using additive blending mode; 3. Colors: #8B5CF6, #C084FC, #F472B6 (purple to pink gradient); 4. Animation: overall rotation.y += 0.001, stars' opacity flickering; 5. Setup: WebGLRenderer with alpha:true and black background.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "data-insight",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "灵感画板 agent mode",
+              "features": [
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                },
+                {
+                  "server": "web_search",
+                  "status": "hidden",
+                  "type": "web_search"
+                }
+              ],
+              "flags": [
+                "ai_design"
+              ],
+              "gallery": false,
+              "group_name": "灵感画板",
+              "group_name_en": "Magic Design",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke-width=\"1.5\"  xmlns=\"http://www.w3.org/2000/svg\"\u003E\n\u003Cpath d=\"M3.24346 2.66695C3.38135 2.62972 3.52659 2.62931 3.66469 2.66575L6.85803 3.50775L9.63403 1.72175C9.75405 1.6445 9.89223 1.60005 10.0348 1.59284C10.1773 1.58563 10.3193 1.61591 10.4465 1.68066C10.5737 1.74541 10.6817 1.84237 10.7598 1.96187C10.8378 2.08137 10.8832 2.21925 10.8914 2.36175L11.0767 5.65908L13.6354 7.74775C13.746 7.83805 13.8311 7.95579 13.882 8.08922C13.9329 8.22265 13.948 8.3671 13.9257 8.50817C13.9033 8.64923 13.8444 8.78198 13.7547 8.89315C13.6651 9.00433 13.5478 9.09004 13.4147 9.14175L11.0154 10.0731L10.5001 10.501L10.072 11.0157L9.1407 13.4157C9.08899 13.5489 9.00327 13.6661 8.8921 13.7558C8.78092 13.8454 8.64818 13.9044 8.50711 13.9267C8.36605 13.949 8.22159 13.934 8.08816 13.883C7.95473 13.8321 7.83699 13.7471 7.7467 13.6364L5.65869 11.0777L2.36136 10.8924C1.73603 10.8571 1.38136 10.1611 1.72003 9.63442L3.50936 6.85708L2.66669 3.66375C2.63025 3.52565 2.63067 3.38041 2.6679 3.24252C2.70513 3.10463 2.77787 2.97891 2.87886 2.87792C2.97986 2.77692 3.10557 2.70418 3.24346 2.66695Z\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003Cpath d=\"M10.5 10.5L14 14\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "db9adde5-5d87-42bc-be70-7b046d1011e6",
+              "media": false,
+              "mode": "chat",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "生成一张小红书封面图，简单介绍蕾姆。",
+                  "name_en": "Create a \"Neo-Tokyo Cyberpunk Street Fashion Lookbook\" with 5 futuristic outfits and AI-generated models.",
+                  "prompt": "生成一张小红书封面图，简单介绍蕾姆。",
+                  "prompt_en": "Create a \"Neo-Tokyo Cyberpunk Street Fashion Lookbook\" with 5 futuristic outfits and AI-generated models.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "做一个「如何用1000元搭建高颜值桌面办公区」的指南。",
+                  "name_en": "Design a \"Minimalist Scandinavian Living Room\" mood board with a cozy and clean aesthetic, ppt should have some beautiful pics",
+                  "prompt": "做一个「如何用1000元搭建高颜值桌面办公区」的指南。",
+                  "prompt_en": "Design a \"Minimalist Scandinavian Living Room\" mood board with a cozy and clean aesthetic, ppt should have some beautiful pics",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "制作一个「宫崎骏动画里的治愈食谱」，包含插画封面。",
+                  "name_en": "Design a \"Luxury Travel Instagram Carousel\" showcasing the Maldives with cinematic color grading.",
+                  "prompt": "制作一个「宫崎骏动画里的治愈食谱」，包含插画封面。",
+                  "prompt_en": "Design a \"Luxury Travel Instagram Carousel\" showcasing the Maldives with cinematic color grading. **Objective:**   \n Design a fun, engaging, and slightly nerdy PPT that celebrates the show's brilliance, with a mix of humor, science, and pop culture references. Think *'Bazinga!* meets PowerPoint.'   \n **Key Requirements:**   \n 1. **Title Slide:** Something witty like *'The Big Bang Theory: Proof That Nerds Are Cooler Than You'* or *'How to Win at Life Using Quantum Physics (or Just Laugh Trying).'*   \n 2. **Show Summary:** Briefly explain the premise—but in the style of a overly excited fanboy/girl. Example: *'4 socially awkward scientists + 1 normal(ish) neighbor = COMEDY GOLD.'*   \n 3. **Character Highlights:** Dedicate slides to the main cast (Sheldon, Leonard, Penny, etc.). Roast them lovingly—e.g., *'Sheldon Cooper: The Human Equivalent of Autocorrect on Overdrive.'*   \n 4. **Nerdiest Moments:** Showcase iconic scenes (e.g., *'Rock-Paper-Scissors-Lizard-Spock'*) with sarcastic commentary.   \n 5. **Why You Should Watch:** Sell it like a used-car salesman hyping a rocket-powered Prius. *'Guaranteed to make you 73.6% smarter (results may vary).'*   \n 6. **Memes & GIFs:** Include reaction memes (e.g., *'When someone says science is boring'* + Sheldon's eye roll).   \n 7. **Closing Slide:** A dramatic mic drop like *'In conclusion, resistance is futile. Watch it. Or risk being less fun than a flat universe.'*   \n **Tone:**   \n - Playfully sarcastic (but not mean).   \n - Packed with geeky humor (e.g., *'This PPT has more layers than Sheldon's roommate agreement.'*).   \n - Bonus points for *actual* science puns.   \n **Formatting:**   \n - Clean but colorful (think comic-book-meets-lab-notebook).   \n - Use *The Big Bang Theory* fonts/colors if possible. ",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "给我写一个「2025北京必打卡咖啡馆地图」，并附推荐饮品。要有一些漂亮图片",
+                  "name_en": "Design a \"Futuristic Electric Car Concept Poster\" with sleek curves and neon reflections.",
+                  "prompt": "给我写一个「2025北京必打卡咖啡馆地图」，并附推荐饮品。要有一些漂亮图片",
+                  "prompt_en": "Design a \"Futuristic Electric Car Concept Poster\" with sleek curves and neon reflections.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AI PPT Agent Mode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "virtual-ppt-template-server",
+                  "status": "selected",
+                  "type": "ppt-template"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "ppt_composer"
+              ],
+              "gallery": false,
+              "group_name": "AI 幻灯片",
+              "group_name_en": "AI Slides",
+              "hidden": true,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M4.6665 3.99826V2.8427C4.6665 2.2536 5.14406 1.77603 5.73317 1.77603H10.2665C10.8556 1.77603 11.3332 2.2536 11.3332 2.8427V3.99826\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n    \u003Cpath\n      d=\"M3.3335 6.66667V5.33333C3.3335 4.59695 3.93045 4 4.66683 4H11.3335C12.0699 4 12.6668 4.59695 12.6668 5.33333V6.66667\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n    \u003Cpath\n      d=\"M12.6667 6.66666H3.33333C2.59695 6.66666 2 7.26359 2 7.99999V13.3333C2 14.0697 2.59695 14.6667 3.33333 14.6667H12.6667C13.4031 14.6667 14 14.0697 14 13.3333V7.99999C14 7.26359 13.4031 6.66666 12.6667 6.66666Z\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "ea17b248-e4bf-44a6-9358-8860727d1f93",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "确诊！给我做一份《追剧人精神诊断书》，风格要像贴满弹幕的电影胶片",
+                  "name_en": "Create a presentation on Nadal's career, themed around the \"King of Clay\"",
+                  "prompt": "《追剧人精神诊断书》：风格采用影视胶片风 + 弹幕涂鸦，5 页内容，写当代追剧年轻人的精神状态",
+                  "prompt_en": "Create a presentation on Nadal's career, themed around the \"King of Clay\"",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "制作一份回顾纳达尔\"红土之王\"生涯的PPT",
+                  "name_en": "From fashion victim to style icon: A deep dive into Andy's outfits in \"The Devil Wears Prada\"",
+                  "prompt": "制作一份回顾纳达尔\"红土之王\"生涯的PPT",
+                  "prompt_en": "Analyze the style evolution of the protagonist, Andy, in the movie \"The Devil Wears Prada,\" comparing her outfits before, during, and after her time at Runway magazine. Evaluate what these changes represent in terms of her personal growth and fashion culture",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "00 后社交黑话演变史：从 \"yyds\" 到 \"绝绝子\"",
+                  "name_en": "Bazinga! Create a hilarious, nerdy presentation to celebrate The Big Bang Theory.",
+                  "prompt": "00 后社交黑话演变史：从 \"yyds\" 到 \"绝绝子\"",
+                  "prompt_en": " I need your help to create an outrageously entertaining PowerPoint that promotes *The Big Bang Theory*—because let's face it, Sheldon would approve of outsourcing this to a superior intellect.   \n **Objective:**   \n Design a fun, engaging, and slightly nerdy PPT that celebrates the show's brilliance, with a mix of humor, science, and pop culture references. Think *'Bazinga!* meets PowerPoint.'   \n **Key Requirements:**   \n 1. **Title Slide:** Something witty like *'The Big Bang Theory: Proof That Nerds Are Cooler Than You'* or *'How to Win at Life Using Quantum Physics (or Just Laugh Trying).'*   \n 2. **Show Summary:** Briefly explain the premise—but in the style of a overly excited fanboy/girl. Example: *'4 socially awkward scientists + 1 normal(ish) neighbor = COMEDY GOLD.'*   \n 3. **Character Highlights:** Dedicate slides to the main cast (Sheldon, Leonard, Penny, etc.). Roast them lovingly—e.g., *'Sheldon Cooper: The Human Equivalent of Autocorrect on Overdrive.'*   \n 4. **Nerdiest Moments:** Showcase iconic scenes (e.g., *'Rock-Paper-Scissors-Lizard-Spock'*) with sarcastic commentary.   \n 5. **Why You Should Watch:** Sell it like a used-car salesman hyping a rocket-powered Prius. *'Guaranteed to make you 73.6% smarter (results may vary).'*   \n 6. **Memes & GIFs:** Include reaction memes (e.g., *'When someone says science is boring'* + Sheldon's eye roll).   \n 7. **Closing Slide:** A dramatic mic drop like *'In conclusion, resistance is futile. Watch it. Or risk being less fun than a flat universe.'*   \n **Tone:**   \n - Playfully sarcastic (but not mean).   \n - Packed with geeky humor (e.g., *'This PPT has more layers than Sheldon's roommate agreement.'*).   \n - Bonus points for *actual* science puns.   \n **Formatting:**   \n - Clean but colorful (think comic-book-meets-lab-notebook).   \n - Use *The Big Bang Theory* fonts/colors if possible. ",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "健身小白求带！从零开始的保姆级攻略",
+                  "name_en": "From zero to hero: Your ultimate fitness starter pack",
+                  "prompt": "生成一份\"新手健身入门指南\"，分章节介绍如何选择健身房、基础器械的使用方法和饮食建议",
+                  "prompt_en": "Generate a \"Beginner's Guide to Fitness,\" with separate sections on choosing a gym, using basic equipment, and dietary advice",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-slides",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "PPTMode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "virtual-ppt-template-server",
+                  "status": "selected",
+                  "type": "ppt-template"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "ppt_agent"
+              ],
+              "gallery": false,
+              "group_name": "PPT",
+              "group_name_en": "PPT",
+              "hidden": false,
+              "icon": "\u003Csvg\n\twidth=\"16\"\n\theight=\"16\"\n\tviewBox=\"0 0 16 16\"\n\tfill=\"none\"\n\txmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n\t\u003Cg\u003E\n\t\t\u003Cpath\n\t\t\td=\"M4.6665 3.99826V2.8427C4.6665 2.2536 5.14406 1.77603 5.73317 1.77603H10.2665C10.8556 1.77603 11.3332 2.2536 11.3332 2.8427V3.99826\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\t\u003Cpath\n\t\t\td=\"M3.3335 6.66667V5.33333C3.3335 4.59695 3.93045 4 4.66683 4H11.3335C12.0699 4 12.6668 4.59695 12.6668 5.33333V6.66667\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\t\u003Cpath\n\t\t\td=\"M12.6667 6.66666H3.33333C2.59695 6.66666 2 7.26359 2 7.99999V13.3333C2 14.0697 2.59695 14.6667 3.33333 14.6667H12.6667C13.4031 14.6667 14 14.0697 14 13.3333V7.99999C14 7.26359 13.4031 6.66666 12.6667 6.66666Z\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "c22c99ae-beb0-448b-9e62-3de5078f0f99",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placeholder",
+                  "name_en": "placeholder",
+                  "prompt": "placeholder",
+                  "prompt_en": "placeholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-slides",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "Artifact",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "artifact"
+              ],
+              "gallery": false,
+              "group_name": "网页设计",
+              "group_name_en": "Artifact",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"\u003E\n\u003Cpath d=\"M4 5.33335H4.00667M6.66667 5.33335H6.67333M9.33333 5.33335H9.34M2.66667 2.66669H13.3333C14.0697 2.66669 14.6667 3.26364 14.6667 4.00002V12C14.6667 12.7364 14.0697 13.3334 13.3333 13.3334H2.66667C1.93029 13.3334 1.33333 12.7364 1.33333 12V4.00002C1.33333 3.26364 1.93029 2.66669 2.66667 2.66669Z\" stroke=\"currentColor\" stroke-width=\"1.33333\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003C/svg\u003E\n",
+              "icon_url": "",
+              "id": "3f380408-3a5b-47e2-940d-25beefec180f",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "artifact",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "scheduled",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "定时任务",
+              "group_name_en": "Scheduled",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "ab69aabf-fdc1-4de0-a1b5-f2b194faa407",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "none",
+                  "name_en": "none",
+                  "prompt": "none",
+                  "prompt_en": "none",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "scheduled",
+              "tag": "",
+              "tag_en": ""
+            }
+          ],
+          "tags": [
+            {
+              "name": "NEW"
+            }
+          ]
+        },
+        "access_control": null,
+        "is_active": true,
+        "min_available_level": 10,
+        "updated_at": 1796381547,
+        "created_at": 1795253294
+      },
+      "actions": [],
+      "tags": [
+        {
+          "name": "NEW"
+        }
+      ]
+    },
+    {
+      "id": "glm-5.3-flash",
+      "name": "GLM-5.3-Flash",
+      "object": "model",
+      "created": 1797429250,
+      "owned_by": "openai",
+      "info": {
+        "id": "glm-5.3-flash",
+        "user_id": "",
+        "base_model_id": null,
+        "name": "GLM-5.3-Flash",
+        "params": {
+          "max_tokens": 128000,
+          "temperature": 1,
+          "top_p": 0.95
+        },
+        "meta": {
+          "capabilities": {
+            "agent_mode": true,
+            "citations": false,
+            "file_qa": true,
+            "free_think": false,
+            "language_detection": false,
+            "mcp": false,
+            "preview_mode": false,
+            "reasoning_effort": true,
+            "restore_n_source": false,
+            "returnFc": true,
+            "returnThink": true,
+            "skip_think": false,
+            "think": true,
+            "vision": true,
+            "vlm_tools_enable": false,
+            "vlm_web_search_enable": false,
+            "vlm_website_mode": false,
+            "web_search": true
+          },
+          "description": "Lightweight flagship model, premium quality, instant response.",
+          "info": {
+            "desc": {
+              "cn": "轻量旗舰模型，高质量极速响应",
+              "en": "Lightweight flagship model, premium quality, instant response."
+            },
+            "thinking_effort_level": [
+              "low",
+              "high",
+              "max"
+            ]
+          },
+          "mcpServerIds": [
+            "deep-web-search",
+            "ppt-maker",
+            "vibe-coding",
+            "image-search",
+            "advanced-search"
+          ],
+          "profile_image_url": "/static/favicon.png",
+          "suggestion_prompts": [
+            {
+              "display_name": "default 5.0 chat mode",
+              "features": [
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "default",
+              "group_name_en": "default",
+              "hidden": true,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "8ae26670-ea7f-4b5e-a9e5-94b6a267aea3",
+              "media": false,
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placeholder",
+                  "name_en": "placeholder",
+                  "prompt": "placeholder",
+                  "prompt_en": "placeholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AgentModeDefault",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "AgentMode",
+              "group_name_en": "AgentMode",
+              "hidden": true,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "73783d9b-426a-4c29-8f22-775312211caf",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placegholder",
+                  "name_en": "placegholder",
+                  "prompt": "placegholder",
+                  "prompt_en": "placegholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "Write Agent Mode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "write"
+              ],
+              "gallery": false,
+              "group_name": "智能写作",
+              "group_name_en": "Writing",
+              "hidden": false,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M1.66663 14.3333L5.36614 12.9105C5.60277 12.8194 5.72108 12.7739 5.83177 12.7145C5.93009 12.6617 6.02383 12.6008 6.11199 12.5324C6.21124 12.4554 6.30088 12.3658 6.48015 12.1865L14 4.66668C14.7364 3.9303 14.7364 2.73639 14 2.00001C13.2636 1.26363 12.0697 1.26363 11.3333 2.00001L3.81348 9.51982C3.63421 9.69909 3.54457 9.78873 3.46755 9.88798C3.39914 9.97614 3.33823 10.0699 3.28545 10.1682C3.22603 10.2789 3.18053 10.3972 3.08951 10.6338L1.66663 14.3333ZM1.66663 14.3333L3.03871 10.766C3.13689 10.5107 3.18598 10.3831 3.27019 10.3246C3.34377 10.2735 3.43483 10.2542 3.52282 10.271C3.62351 10.2902 3.72021 10.3869 3.91361 10.5803L5.41967 12.0864C5.61307 12.2798 5.70977 12.3765 5.729 12.4772C5.74581 12.5652 5.72648 12.6562 5.67539 12.7298C5.61692 12.814 5.48928 12.8631 5.23401 12.9613L1.66663 14.3333Z\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33333\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "eae348ff-35ae-4555-b748-9a0d500d43c0",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "赛博功德+1！做一个能联机积德的网页，带后台管理",
+                  "name_en": "Digital good karma! Code a shareable merit counter with an admin panel",
+                  "prompt": "做一个共享功德箱，点击+1点功德，保存到数据库在写一个管理员页面的功能，可以手动编辑修改这个总功德数",
+                  "prompt_en": "Create a shared merit box. Click \"+1\" to add merit, which will be saved to the database. Additionally, develop a function for the admin page that allows manual editing and modification of the total merit count.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用代码创造一个\"梦幻宝石消消乐\"游戏",
+                  "name_en": "Code a dreamy match-3 game with magical gems and dazzling effects",
+                  "prompt": "《梦幻宝石消消乐》：游戏玩法机制：经典三消规则，玩家通过交换相邻的两个宝石（水平或垂直）以匹配三个及以上同种宝石；匹配3个消除，匹配4个生成横/纵线消除宝石，匹配5个生成\"魔法宝石\"。关卡系统：游戏按关卡推进，每关有目标（如：消除指定颜色宝石、在限定步数内达到分数）；玩家完成当前关卡后自动解锁下一关。分数和评级：每消除一组宝石可获得积分，根据分数自动生成1~3星评级；游戏内需显示当前分数、剩余步数、目标进度。特效机制：连续消除触发\"连击奖励\"；特殊宝石组合可触发全屏爆炸、十字清除等特效。美术与界面风格：整体风格为梦幻魔法主题，色调以粉蓝、紫、金为主；宝石为高光材质、半透明质感，采用精致3D拟真效果（SVG或WebGL支持）；背景采用渐变星空与魔法符文动画，加入轻微粒子流动特效。UI设计：使用卡通圆角面板、软阴影、悬浮按钮；每个宝石点击时有轻微弹跳动画，交换时附带\"拖拽光影轨迹\"。音效与反馈：每次消除播放清脆的魔法音效；特殊连锁触发有光效闪烁 + 音乐高潮段落。",
+                  "prompt_en": "Fantasy Gem Match – Gameplay & Design Prompt: Gameplay Mechanics: Classic match-3 rules where players swap two adjacent gems (horizontally or vertically) to match three or more of the same type; matching 3 gems clears them; matching 4 creates a horizontal or vertical line-clearing gem; matching 5 creates a \"Magic Gem\" with powerful effects; Level System: The game progresses through levels, each with a unique objective (e.g., eliminate specific colored gems, reach a target score within a limited number of moves); completing a level automatically unlocks the next one; Scoring & Rating: Each gem match grants points; players are awarded a 1–3 star rating based on their score; the UI should display the current score, remaining moves, and objective progress in real-time; Special Effects: Consecutive matches trigger combo bonuses; special gem combinations can activate screen-wide explosions, cross-shaped clears, and other visual effects; Art & Visual Style: The game features a dreamy magical theme, using a color palette of pastel pink, blue, purple, and gold; gems are rendered with high-gloss, semi-transparent materials using detailed 3D effects (via SVG or WebGL); the background includes gradient starry skies, magical rune animations, and subtle flowing particle effects; UI Design: Use rounded, cartoon-style panels with soft shadows and floating buttons; gems have a slight bounce animation when tapped and emit trailing light effects when dragged during swaps; Sound & Feedback: Every gem match plays a crisp magical sound; special combos trigger bright visual flashes and uplifting musical sequences to enhance the emotional impact.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用Three.js复刻一个梦幻的紫色星云",
+                  "name_en": "Code a dreamy, rotating purple nebula with Three.js",
+                  "prompt": "使用Three.js创建一个宇宙星云背景：效果要求：深黑太空背景 + 白色闪烁星星；紫色/粉色星云团块，半透明烟雾质感；缓慢旋转动画；适合白色文字展示。实现要点：1. 星空：5000个白色粒子，随机分布，微弱闪烁；2. 星云：2-3个大型紫色粒子团块，使用AdditiveBlending混合模式；3. 颜色：#8B5CF6, #C084FC, #F472B6 (紫到粉渐变)；4. 动画：整体rotation.y += 0.001，星星opacity闪烁；5. 设置：WebGLRenderer + alpha:true + 黑色背景。",
+                  "prompt_en": "Create a cosmic nebula background using Three.js with the following requirements: a deep black space background with twinkling white stars; 2–3 large semi-transparent purple/pink nebula clouds with a smoky texture; slow rotation animation; optimized for white text display. Implementation details: 1. Starfield: 5000 white particles randomly distributed with subtle twinkling; 2. Nebula: 2–3 large purple particle clusters using additive blending mode; 3. Colors: #8B5CF6, #C084FC, #F472B6 (purple to pink gradient); 4. Animation: overall rotation.y += 0.001, stars' opacity flickering; 5. Setup: WebGLRenderer with alpha:true and black background.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-writing",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AnalysisAgentMode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "analysis"
+              ],
+              "gallery": false,
+              "group_name": "数据洞察",
+              "group_name_en": "Data Insight",
+              "hidden": false,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M14 14H3.06667C2.6933 14 2.50661 14 2.36401 13.9273C2.23856 13.8634 2.13658 13.7614 2.07266 13.636C2 13.4934 2 13.3067 2 12.9333V2M14 4.66667L10.3771 8.28954C10.2451 8.42155 10.1791 8.48755 10.103 8.51228C10.0361 8.53403 9.96394 8.53403 9.89699 8.51228C9.82089 8.48755 9.75488 8.42155 9.62288 8.28954L8.37712 7.04379C8.24512 6.91178 8.17912 6.84578 8.10301 6.82105C8.03606 6.7993 7.96394 6.7993 7.89699 6.82105C7.82088 6.84578 7.75488 6.91178 7.62288 7.04379L4.66667 10M14 4.66667H11.3333M14 4.66667V7.33333\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.5\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "d6d39f58-b960-4a25-b5d3-1d266d4a86ac",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "赛博功德+1！做一个能联机积德的网页，带后台管理",
+                  "name_en": "Digital good karma! Code a shareable merit counter with an admin panel",
+                  "prompt": "做一个共享功德箱，点击+1点功德，保存到数据库在写一个管理员页面的功能，可以手动编辑修改这个总功德数",
+                  "prompt_en": "Create a shared merit box. Click \"+1\" to add merit, which will be saved to the database. Additionally, develop a function for the admin page that allows manual editing and modification of the total merit count.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用代码创造一个\"梦幻宝石消消乐\"游戏",
+                  "name_en": "Code a dreamy match-3 game with magical gems and dazzling effects",
+                  "prompt": "《梦幻宝石消消乐》：游戏玩法机制：经典三消规则，玩家通过交换相邻的两个宝石（水平或垂直）以匹配三个及以上同种宝石；匹配3个消除，匹配4个生成横/纵线消除宝石，匹配5个生成\"魔法宝石\"。关卡系统：游戏按关卡推进，每关有目标（如：消除指定颜色宝石、在限定步数内达到分数）；玩家完成当前关卡后自动解锁下一关。分数和评级：每消除一组宝石可获得积分，根据分数自动生成1~3星评级；游戏内需显示当前分数、剩余步数、目标进度。特效机制：连续消除触发\"连击奖励\"；特殊宝石组合可触发全屏爆炸、十字清除等特效。美术与界面风格：整体风格为梦幻魔法主题，色调以粉蓝、紫、金为主；宝石为高光材质、半透明质感，采用精致3D拟真效果（SVG或WebGL支持）；背景采用渐变星空与魔法符文动画，加入轻微粒子流动特效。UI设计：使用卡通圆角面板、软阴影、悬浮按钮；每个宝石点击时有轻微弹跳动画，交换时附带\"拖拽光影轨迹\"。音效与反馈：每次消除播放清脆的魔法音效；特殊连锁触发有光效闪烁 + 音乐高潮段落。",
+                  "prompt_en": "Fantasy Gem Match – Gameplay & Design Prompt: Gameplay Mechanics: Classic match-3 rules where players swap two adjacent gems (horizontally or vertically) to match three or more of the same type; matching 3 gems clears them; matching 4 creates a horizontal or vertical line-clearing gem; matching 5 creates a \"Magic Gem\" with powerful effects; Level System: The game progresses through levels, each with a unique objective (e.g., eliminate specific colored gems, reach a target score within a limited number of moves); completing a level automatically unlocks the next one; Scoring & Rating: Each gem match grants points; players are awarded a 1–3 star rating based on their score; the UI should display the current score, remaining moves, and objective progress in real-time; Special Effects: Consecutive matches trigger combo bonuses; special gem combinations can activate screen-wide explosions, cross-shaped clears, and other visual effects; Art & Visual Style: The game features a dreamy magical theme, using a color palette of pastel pink, blue, purple, and gold; gems are rendered with high-gloss, semi-transparent materials using detailed 3D effects (via SVG or WebGL); the background includes gradient starry skies, magical rune animations, and subtle flowing particle effects; UI Design: Use rounded, cartoon-style panels with soft shadows and floating buttons; gems have a slight bounce animation when tapped and emit trailing light effects when dragged during swaps; Sound & Feedback: Every gem match plays a crisp magical sound; special combos trigger bright visual flashes and uplifting musical sequences to enhance the emotional impact.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用Three.js复刻一个梦幻的紫色星云",
+                  "name_en": "Code a dreamy, rotating purple nebula with Three.js",
+                  "prompt": "使用Three.js创建一个宇宙星云背景：效果要求：深黑太空背景 + 白色闪烁星星；紫色/粉色星云团块，半透明烟雾质感；缓慢旋转动画；适合白色文字展示。实现要点：1. 星空：5000个白色粒子，随机分布，微弱闪烁；2. 星云：2-3个大型紫色粒子团块，使用AdditiveBlending混合模式；3. 颜色：#8B5CF6, #C084FC, #F472B6 (紫到粉渐变)；4. 动画：整体rotation.y += 0.001，星星opacity闪烁；5. 设置：WebGLRenderer + alpha:true + 黑色背景。",
+                  "prompt_en": "Create a cosmic nebula background using Three.js with the following requirements: a deep black space background with twinkling white stars; 2–3 large semi-transparent purple/pink nebula clouds with a smoky texture; slow rotation animation; optimized for white text display. Implementation details: 1. Starfield: 5000 white particles randomly distributed with subtle twinkling; 2. Nebula: 2–3 large purple particle clusters using additive blending mode; 3. Colors: #8B5CF6, #C084FC, #F472B6 (purple to pink gradient); 4. Animation: overall rotation.y += 0.001, stars' opacity flickering; 5. Setup: WebGLRenderer with alpha:true and black background.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "data-insight",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "灵感画板 agent mode",
+              "features": [
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                },
+                {
+                  "server": "web_search",
+                  "status": "hidden",
+                  "type": "web_search"
+                }
+              ],
+              "flags": [
+                "ai_design"
+              ],
+              "gallery": false,
+              "group_name": "灵感画板",
+              "group_name_en": "Magic Design",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke-width=\"1.5\"  xmlns=\"http://www.w3.org/2000/svg\"\u003E\n\u003Cpath d=\"M3.24346 2.66695C3.38135 2.62972 3.52659 2.62931 3.66469 2.66575L6.85803 3.50775L9.63403 1.72175C9.75405 1.6445 9.89223 1.60005 10.0348 1.59284C10.1773 1.58563 10.3193 1.61591 10.4465 1.68066C10.5737 1.74541 10.6817 1.84237 10.7598 1.96187C10.8378 2.08137 10.8832 2.21925 10.8914 2.36175L11.0767 5.65908L13.6354 7.74775C13.746 7.83805 13.8311 7.95579 13.882 8.08922C13.9329 8.22265 13.948 8.3671 13.9257 8.50817C13.9033 8.64923 13.8444 8.78198 13.7547 8.89315C13.6651 9.00433 13.5478 9.09004 13.4147 9.14175L11.0154 10.0731L10.5001 10.501L10.072 11.0157L9.1407 13.4157C9.08899 13.5489 9.00327 13.6661 8.8921 13.7558C8.78092 13.8454 8.64818 13.9044 8.50711 13.9267C8.36605 13.949 8.22159 13.934 8.08816 13.883C7.95473 13.8321 7.83699 13.7471 7.7467 13.6364L5.65869 11.0777L2.36136 10.8924C1.73603 10.8571 1.38136 10.1611 1.72003 9.63442L3.50936 6.85708L2.66669 3.66375C2.63025 3.52565 2.63067 3.38041 2.6679 3.24252C2.70513 3.10463 2.77787 2.97891 2.87886 2.87792C2.97986 2.77692 3.10557 2.70418 3.24346 2.66695Z\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003Cpath d=\"M10.5 10.5L14 14\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "db9adde5-5d87-42bc-be70-7b046d1011e6",
+              "media": false,
+              "mode": "chat",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "生成一张小红书封面图，简单介绍蕾姆。",
+                  "name_en": "Create a \"Neo-Tokyo Cyberpunk Street Fashion Lookbook\" with 5 futuristic outfits and AI-generated models.",
+                  "prompt": "生成一张小红书封面图，简单介绍蕾姆。",
+                  "prompt_en": "Create a \"Neo-Tokyo Cyberpunk Street Fashion Lookbook\" with 5 futuristic outfits and AI-generated models.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "做一个「如何用1000元搭建高颜值桌面办公区」的指南。",
+                  "name_en": "Design a \"Minimalist Scandinavian Living Room\" mood board with a cozy and clean aesthetic, ppt should have some beautiful pics",
+                  "prompt": "做一个「如何用1000元搭建高颜值桌面办公区」的指南。",
+                  "prompt_en": "Design a \"Minimalist Scandinavian Living Room\" mood board with a cozy and clean aesthetic, ppt should have some beautiful pics",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "制作一个「宫崎骏动画里的治愈食谱」，包含插画封面。",
+                  "name_en": "Design a \"Luxury Travel Instagram Carousel\" showcasing the Maldives with cinematic color grading.",
+                  "prompt": "制作一个「宫崎骏动画里的治愈食谱」，包含插画封面。",
+                  "prompt_en": "Design a \"Luxury Travel Instagram Carousel\" showcasing the Maldives with cinematic color grading. **Objective:**   \n Design a fun, engaging, and slightly nerdy PPT that celebrates the show's brilliance, with a mix of humor, science, and pop culture references. Think *'Bazinga!* meets PowerPoint.'   \n **Key Requirements:**   \n 1. **Title Slide:** Something witty like *'The Big Bang Theory: Proof That Nerds Are Cooler Than You'* or *'How to Win at Life Using Quantum Physics (or Just Laugh Trying).'*   \n 2. **Show Summary:** Briefly explain the premise—but in the style of a overly excited fanboy/girl. Example: *'4 socially awkward scientists + 1 normal(ish) neighbor = COMEDY GOLD.'*   \n 3. **Character Highlights:** Dedicate slides to the main cast (Sheldon, Leonard, Penny, etc.). Roast them lovingly—e.g., *'Sheldon Cooper: The Human Equivalent of Autocorrect on Overdrive.'*   \n 4. **Nerdiest Moments:** Showcase iconic scenes (e.g., *'Rock-Paper-Scissors-Lizard-Spock'*) with sarcastic commentary.   \n 5. **Why You Should Watch:** Sell it like a used-car salesman hyping a rocket-powered Prius. *'Guaranteed to make you 73.6% smarter (results may vary).'*   \n 6. **Memes & GIFs:** Include reaction memes (e.g., *'When someone says science is boring'* + Sheldon's eye roll).   \n 7. **Closing Slide:** A dramatic mic drop like *'In conclusion, resistance is futile. Watch it. Or risk being less fun than a flat universe.'*   \n **Tone:**   \n - Playfully sarcastic (but not mean).   \n - Packed with geeky humor (e.g., *'This PPT has more layers than Sheldon's roommate agreement.'*).   \n - Bonus points for *actual* science puns.   \n **Formatting:**   \n - Clean but colorful (think comic-book-meets-lab-notebook).   \n - Use *The Big Bang Theory* fonts/colors if possible. ",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "给我写一个「2025北京必打卡咖啡馆地图」，并附推荐饮品。要有一些漂亮图片",
+                  "name_en": "Design a \"Futuristic Electric Car Concept Poster\" with sleek curves and neon reflections.",
+                  "prompt": "给我写一个「2025北京必打卡咖啡馆地图」，并附推荐饮品。要有一些漂亮图片",
+                  "prompt_en": "Design a \"Futuristic Electric Car Concept Poster\" with sleek curves and neon reflections.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AI PPT Agent Mode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "virtual-ppt-template-server",
+                  "status": "selected",
+                  "type": "ppt-template"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "ppt_composer"
+              ],
+              "gallery": false,
+              "group_name": "AI 幻灯片",
+              "group_name_en": "AI Slides",
+              "hidden": true,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M4.6665 3.99826V2.8427C4.6665 2.2536 5.14406 1.77603 5.73317 1.77603H10.2665C10.8556 1.77603 11.3332 2.2536 11.3332 2.8427V3.99826\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n    \u003Cpath\n      d=\"M3.3335 6.66667V5.33333C3.3335 4.59695 3.93045 4 4.66683 4H11.3335C12.0699 4 12.6668 4.59695 12.6668 5.33333V6.66667\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n    \u003Cpath\n      d=\"M12.6667 6.66666H3.33333C2.59695 6.66666 2 7.26359 2 7.99999V13.3333C2 14.0697 2.59695 14.6667 3.33333 14.6667H12.6667C13.4031 14.6667 14 14.0697 14 13.3333V7.99999C14 7.26359 13.4031 6.66666 12.6667 6.66666Z\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "ea17b248-e4bf-44a6-9358-8860727d1f93",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "确诊！给我做一份《追剧人精神诊断书》，风格要像贴满弹幕的电影胶片",
+                  "name_en": "Create a presentation on Nadal's career, themed around the \"King of Clay\"",
+                  "prompt": "《追剧人精神诊断书》：风格采用影视胶片风 + 弹幕涂鸦，5 页内容，写当代追剧年轻人的精神状态",
+                  "prompt_en": "Create a presentation on Nadal's career, themed around the \"King of Clay\"",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "制作一份回顾纳达尔\"红土之王\"生涯的PPT",
+                  "name_en": "From fashion victim to style icon: A deep dive into Andy's outfits in \"The Devil Wears Prada\"",
+                  "prompt": "制作一份回顾纳达尔\"红土之王\"生涯的PPT",
+                  "prompt_en": "Analyze the style evolution of the protagonist, Andy, in the movie \"The Devil Wears Prada,\" comparing her outfits before, during, and after her time at Runway magazine. Evaluate what these changes represent in terms of her personal growth and fashion culture",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "00 后社交黑话演变史：从 \"yyds\" 到 \"绝绝子\"",
+                  "name_en": "Bazinga! Create a hilarious, nerdy presentation to celebrate The Big Bang Theory.",
+                  "prompt": "00 后社交黑话演变史：从 \"yyds\" 到 \"绝绝子\"",
+                  "prompt_en": " I need your help to create an outrageously entertaining PowerPoint that promotes *The Big Bang Theory*—because let's face it, Sheldon would approve of outsourcing this to a superior intellect.   \n **Objective:**   \n Design a fun, engaging, and slightly nerdy PPT that celebrates the show's brilliance, with a mix of humor, science, and pop culture references. Think *'Bazinga!* meets PowerPoint.'   \n **Key Requirements:**   \n 1. **Title Slide:** Something witty like *'The Big Bang Theory: Proof That Nerds Are Cooler Than You'* or *'How to Win at Life Using Quantum Physics (or Just Laugh Trying).'*   \n 2. **Show Summary:** Briefly explain the premise—but in the style of a overly excited fanboy/girl. Example: *'4 socially awkward scientists + 1 normal(ish) neighbor = COMEDY GOLD.'*   \n 3. **Character Highlights:** Dedicate slides to the main cast (Sheldon, Leonard, Penny, etc.). Roast them lovingly—e.g., *'Sheldon Cooper: The Human Equivalent of Autocorrect on Overdrive.'*   \n 4. **Nerdiest Moments:** Showcase iconic scenes (e.g., *'Rock-Paper-Scissors-Lizard-Spock'*) with sarcastic commentary.   \n 5. **Why You Should Watch:** Sell it like a used-car salesman hyping a rocket-powered Prius. *'Guaranteed to make you 73.6% smarter (results may vary).'*   \n 6. **Memes & GIFs:** Include reaction memes (e.g., *'When someone says science is boring'* + Sheldon's eye roll).   \n 7. **Closing Slide:** A dramatic mic drop like *'In conclusion, resistance is futile. Watch it. Or risk being less fun than a flat universe.'*   \n **Tone:**   \n - Playfully sarcastic (but not mean).   \n - Packed with geeky humor (e.g., *'This PPT has more layers than Sheldon's roommate agreement.'*).   \n - Bonus points for *actual* science puns.   \n **Formatting:**   \n - Clean but colorful (think comic-book-meets-lab-notebook).   \n - Use *The Big Bang Theory* fonts/colors if possible. ",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "健身小白求带！从零开始的保姆级攻略",
+                  "name_en": "From zero to hero: Your ultimate fitness starter pack",
+                  "prompt": "生成一份\"新手健身入门指南\"，分章节介绍如何选择健身房、基础器械的使用方法和饮食建议",
+                  "prompt_en": "Generate a \"Beginner's Guide to Fitness,\" with separate sections on choosing a gym, using basic equipment, and dietary advice",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-slides",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "PPTMode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "virtual-ppt-template-server",
+                  "status": "selected",
+                  "type": "ppt-template"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "ppt_agent"
+              ],
+              "gallery": false,
+              "group_name": "PPT",
+              "group_name_en": "PPT",
+              "hidden": false,
+              "icon": "\u003Csvg\n\twidth=\"16\"\n\theight=\"16\"\n\tviewBox=\"0 0 16 16\"\n\tfill=\"none\"\n\txmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n\t\u003Cg\u003E\n\t\t\u003Cpath\n\t\t\td=\"M4.6665 3.99826V2.8427C4.6665 2.2536 5.14406 1.77603 5.73317 1.77603H10.2665C10.8556 1.77603 11.3332 2.2536 11.3332 2.8427V3.99826\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\t\u003Cpath\n\t\t\td=\"M3.3335 6.66667V5.33333C3.3335 4.59695 3.93045 4 4.66683 4H11.3335C12.0699 4 12.6668 4.59695 12.6668 5.33333V6.66667\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\t\u003Cpath\n\t\t\td=\"M12.6667 6.66666H3.33333C2.59695 6.66666 2 7.26359 2 7.99999V13.3333C2 14.0697 2.59695 14.6667 3.33333 14.6667H12.6667C13.4031 14.6667 14 14.0697 14 13.3333V7.99999C14 7.26359 13.4031 6.66666 12.6667 6.66666Z\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "c22c99ae-beb0-448b-9e62-3de5078f0f99",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placeholder",
+                  "name_en": "placeholder",
+                  "prompt": "placeholder",
+                  "prompt_en": "placeholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-slides",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "Artifact",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "artifact"
+              ],
+              "gallery": false,
+              "group_name": "网页设计",
+              "group_name_en": "Artifact",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"\u003E\n\u003Cpath d=\"M4 5.33335H4.00667M6.66667 5.33335H6.67333M9.33333 5.33335H9.34M2.66667 2.66669H13.3333C14.0697 2.66669 14.6667 3.26364 14.6667 4.00002V12C14.6667 12.7364 14.0697 13.3334 13.3333 13.3334H2.66667C1.93029 13.3334 1.33333 12.7364 1.33333 12V4.00002C1.33333 3.26364 1.93029 2.66669 2.66667 2.66669Z\" stroke=\"currentColor\" stroke-width=\"1.33333\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003C/svg\u003E\n",
+              "icon_url": "",
+              "id": "3f380408-3a5b-47e2-940d-25beefec180f",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "artifact",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "scheduled",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "定时任务",
+              "group_name_en": "Scheduled",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "ab69aabf-fdc1-4de0-a1b5-f2b194faa407",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "none",
+                  "name_en": "none",
+                  "prompt": "none",
+                  "prompt_en": "none",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "scheduled",
+              "tag": "",
+              "tag_en": ""
+            }
+          ],
+          "tags": [
+            {
+              "name": "NEW"
+            }
+          ]
+        },
+        "access_control": null,
+        "is_active": true,
+        "min_available_level": 1,
+        "updated_at": 1797431009,
+        "created_at": 1797429250
+      },
+      "actions": [],
+      "tags": [
+        {
+          "name": "NEW"
+        }
+      ]
+    },
+    {
+      "id": "glm-5.3",
+      "name": "GLM-5.3",
+      "object": "model",
+      "created": 1786955631,
+      "owned_by": "openai",
+      "urlIdx": 1,
+      "openai": {
+        "id": "glm-5.3"
+      },
+      "info": {
+        "id": "glm-5.3",
+        "user_id": "",
+        "base_model_id": null,
+        "name": "GLM-5.3",
+        "params": {
+          "max_tokens": 128000,
+          "temperature": 1,
+          "top_p": 0.95
+        },
+        "meta": {
+          "capabilities": {
+            "agent_mode": true,
+            "citations": false,
+            "file_qa": true,
+            "free_think": false,
+            "language_detection": false,
+            "mcp": true,
+            "preview_mode": false,
+            "reasoning_effort": true,
+            "restore_n_source": false,
+            "returnFc": true,
+            "returnThink": true,
+            "skip_think": false,
+            "think": true,
+            "vision": false,
+            "vlm_tools_enable": false,
+            "vlm_web_search_enable": false,
+            "vlm_website_mode": false,
+            "web_search": true
+          },
+          "description": "Flagship model, excels at coding and long-horizon tasks",
+          "info": {
+            "thinking_effort_level": [
+              "low",
+              "high",
+              "max"
+            ]
+          },
+          "mcpServerIds": [
+            "deep-web-search",
+            "ppt-maker",
+            "vibe-coding",
+            "image-search",
+            "advanced-search"
+          ],
+          "profile_image_url": "/static/favicon.png",
+          "suggestion_prompts": [
+            {
+              "display_name": "default 5.0 chat mode",
+              "features": [
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "default",
+              "group_name_en": "default",
+              "hidden": true,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "8ae26670-ea7f-4b5e-a9e5-94b6a267aea3",
+              "media": false,
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placeholder",
+                  "name_en": "placeholder",
+                  "prompt": "placeholder",
+                  "prompt_en": "placeholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AgentModeDefault",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "AgentMode",
+              "group_name_en": "AgentMode",
+              "hidden": true,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "73783d9b-426a-4c29-8f22-775312211caf",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placegholder",
+                  "name_en": "placegholder",
+                  "prompt": "placegholder",
+                  "prompt_en": "placegholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "Write Agent Mode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "write"
+              ],
+              "gallery": false,
+              "group_name": "智能写作",
+              "group_name_en": "Writing",
+              "hidden": false,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M1.66663 14.3333L5.36614 12.9105C5.60277 12.8194 5.72108 12.7739 5.83177 12.7145C5.93009 12.6617 6.02383 12.6008 6.11199 12.5324C6.21124 12.4554 6.30088 12.3658 6.48015 12.1865L14 4.66668C14.7364 3.9303 14.7364 2.73639 14 2.00001C13.2636 1.26363 12.0697 1.26363 11.3333 2.00001L3.81348 9.51982C3.63421 9.69909 3.54457 9.78873 3.46755 9.88798C3.39914 9.97614 3.33823 10.0699 3.28545 10.1682C3.22603 10.2789 3.18053 10.3972 3.08951 10.6338L1.66663 14.3333ZM1.66663 14.3333L3.03871 10.766C3.13689 10.5107 3.18598 10.3831 3.27019 10.3246C3.34377 10.2735 3.43483 10.2542 3.52282 10.271C3.62351 10.2902 3.72021 10.3869 3.91361 10.5803L5.41967 12.0864C5.61307 12.2798 5.70977 12.3765 5.729 12.4772C5.74581 12.5652 5.72648 12.6562 5.67539 12.7298C5.61692 12.814 5.48928 12.8631 5.23401 12.9613L1.66663 14.3333Z\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33333\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "eae348ff-35ae-4555-b748-9a0d500d43c0",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "赛博功德+1！做一个能联机积德的网页，带后台管理",
+                  "name_en": "Digital good karma! Code a shareable merit counter with an admin panel",
+                  "prompt": "做一个共享功德箱，点击+1点功德，保存到数据库在写一个管理员页面的功能，可以手动编辑修改这个总功德数",
+                  "prompt_en": "Create a shared merit box. Click \"+1\" to add merit, which will be saved to the database. Additionally, develop a function for the admin page that allows manual editing and modification of the total merit count.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用代码创造一个\"梦幻宝石消消乐\"游戏",
+                  "name_en": "Code a dreamy match-3 game with magical gems and dazzling effects",
+                  "prompt": "《梦幻宝石消消乐》：游戏玩法机制：经典三消规则，玩家通过交换相邻的两个宝石（水平或垂直）以匹配三个及以上同种宝石；匹配3个消除，匹配4个生成横/纵线消除宝石，匹配5个生成\"魔法宝石\"。关卡系统：游戏按关卡推进，每关有目标（如：消除指定颜色宝石、在限定步数内达到分数）；玩家完成当前关卡后自动解锁下一关。分数和评级：每消除一组宝石可获得积分，根据分数自动生成1~3星评级；游戏内需显示当前分数、剩余步数、目标进度。特效机制：连续消除触发\"连击奖励\"；特殊宝石组合可触发全屏爆炸、十字清除等特效。美术与界面风格：整体风格为梦幻魔法主题，色调以粉蓝、紫、金为主；宝石为高光材质、半透明质感，采用精致3D拟真效果（SVG或WebGL支持）；背景采用渐变星空与魔法符文动画，加入轻微粒子流动特效。UI设计：使用卡通圆角面板、软阴影、悬浮按钮；每个宝石点击时有轻微弹跳动画，交换时附带\"拖拽光影轨迹\"。音效与反馈：每次消除播放清脆的魔法音效；特殊连锁触发有光效闪烁 + 音乐高潮段落。",
+                  "prompt_en": "Fantasy Gem Match – Gameplay & Design Prompt: Gameplay Mechanics: Classic match-3 rules where players swap two adjacent gems (horizontally or vertically) to match three or more of the same type; matching 3 gems clears them; matching 4 creates a horizontal or vertical line-clearing gem; matching 5 creates a \"Magic Gem\" with powerful effects; Level System: The game progresses through levels, each with a unique objective (e.g., eliminate specific colored gems, reach a target score within a limited number of moves); completing a level automatically unlocks the next one; Scoring & Rating: Each gem match grants points; players are awarded a 1–3 star rating based on their score; the UI should display the current score, remaining moves, and objective progress in real-time; Special Effects: Consecutive matches trigger combo bonuses; special gem combinations can activate screen-wide explosions, cross-shaped clears, and other visual effects; Art & Visual Style: The game features a dreamy magical theme, using a color palette of pastel pink, blue, purple, and gold; gems are rendered with high-gloss, semi-transparent materials using detailed 3D effects (via SVG or WebGL); the background includes gradient starry skies, magical rune animations, and subtle flowing particle effects; UI Design: Use rounded, cartoon-style panels with soft shadows and floating buttons; gems have a slight bounce animation when tapped and emit trailing light effects when dragged during swaps; Sound & Feedback: Every gem match plays a crisp magical sound; special combos trigger bright visual flashes and uplifting musical sequences to enhance the emotional impact.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用Three.js复刻一个梦幻的紫色星云",
+                  "name_en": "Code a dreamy, rotating purple nebula with Three.js",
+                  "prompt": "使用Three.js创建一个宇宙星云背景：效果要求：深黑太空背景 + 白色闪烁星星；紫色/粉色星云团块，半透明烟雾质感；缓慢旋转动画；适合白色文字展示。实现要点：1. 星空：5000个白色粒子，随机分布，微弱闪烁；2. 星云：2-3个大型紫色粒子团块，使用AdditiveBlending混合模式；3. 颜色：#8B5CF6, #C084FC, #F472B6 (紫到粉渐变)；4. 动画：整体rotation.y += 0.001，星星opacity闪烁；5. 设置：WebGLRenderer + alpha:true + 黑色背景。",
+                  "prompt_en": "Create a cosmic nebula background using Three.js with the following requirements: a deep black space background with twinkling white stars; 2–3 large semi-transparent purple/pink nebula clouds with a smoky texture; slow rotation animation; optimized for white text display. Implementation details: 1. Starfield: 5000 white particles randomly distributed with subtle twinkling; 2. Nebula: 2–3 large purple particle clusters using additive blending mode; 3. Colors: #8B5CF6, #C084FC, #F472B6 (purple to pink gradient); 4. Animation: overall rotation.y += 0.001, stars' opacity flickering; 5. Setup: WebGLRenderer with alpha:true and black background.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-writing",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AnalysisAgentMode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "analysis"
+              ],
+              "gallery": false,
+              "group_name": "数据洞察",
+              "group_name_en": "Data Insight",
+              "hidden": false,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M14 14H3.06667C2.6933 14 2.50661 14 2.36401 13.9273C2.23856 13.8634 2.13658 13.7614 2.07266 13.636C2 13.4934 2 13.3067 2 12.9333V2M14 4.66667L10.3771 8.28954C10.2451 8.42155 10.1791 8.48755 10.103 8.51228C10.0361 8.53403 9.96394 8.53403 9.89699 8.51228C9.82089 8.48755 9.75488 8.42155 9.62288 8.28954L8.37712 7.04379C8.24512 6.91178 8.17912 6.84578 8.10301 6.82105C8.03606 6.7993 7.96394 6.7993 7.89699 6.82105C7.82088 6.84578 7.75488 6.91178 7.62288 7.04379L4.66667 10M14 4.66667H11.3333M14 4.66667V7.33333\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.5\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "d6d39f58-b960-4a25-b5d3-1d266d4a86ac",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "赛博功德+1！做一个能联机积德的网页，带后台管理",
+                  "name_en": "Digital good karma! Code a shareable merit counter with an admin panel",
+                  "prompt": "做一个共享功德箱，点击+1点功德，保存到数据库在写一个管理员页面的功能，可以手动编辑修改这个总功德数",
+                  "prompt_en": "Create a shared merit box. Click \"+1\" to add merit, which will be saved to the database. Additionally, develop a function for the admin page that allows manual editing and modification of the total merit count.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用代码创造一个\"梦幻宝石消消乐\"游戏",
+                  "name_en": "Code a dreamy match-3 game with magical gems and dazzling effects",
+                  "prompt": "《梦幻宝石消消乐》：游戏玩法机制：经典三消规则，玩家通过交换相邻的两个宝石（水平或垂直）以匹配三个及以上同种宝石；匹配3个消除，匹配4个生成横/纵线消除宝石，匹配5个生成\"魔法宝石\"。关卡系统：游戏按关卡推进，每关有目标（如：消除指定颜色宝石、在限定步数内达到分数）；玩家完成当前关卡后自动解锁下一关。分数和评级：每消除一组宝石可获得积分，根据分数自动生成1~3星评级；游戏内需显示当前分数、剩余步数、目标进度。特效机制：连续消除触发\"连击奖励\"；特殊宝石组合可触发全屏爆炸、十字清除等特效。美术与界面风格：整体风格为梦幻魔法主题，色调以粉蓝、紫、金为主；宝石为高光材质、半透明质感，采用精致3D拟真效果（SVG或WebGL支持）；背景采用渐变星空与魔法符文动画，加入轻微粒子流动特效。UI设计：使用卡通圆角面板、软阴影、悬浮按钮；每个宝石点击时有轻微弹跳动画，交换时附带\"拖拽光影轨迹\"。音效与反馈：每次消除播放清脆的魔法音效；特殊连锁触发有光效闪烁 + 音乐高潮段落。",
+                  "prompt_en": "Fantasy Gem Match – Gameplay & Design Prompt: Gameplay Mechanics: Classic match-3 rules where players swap two adjacent gems (horizontally or vertically) to match three or more of the same type; matching 3 gems clears them; matching 4 creates a horizontal or vertical line-clearing gem; matching 5 creates a \"Magic Gem\" with powerful effects; Level System: The game progresses through levels, each with a unique objective (e.g., eliminate specific colored gems, reach a target score within a limited number of moves); completing a level automatically unlocks the next one; Scoring & Rating: Each gem match grants points; players are awarded a 1–3 star rating based on their score; the UI should display the current score, remaining moves, and objective progress in real-time; Special Effects: Consecutive matches trigger combo bonuses; special gem combinations can activate screen-wide explosions, cross-shaped clears, and other visual effects; Art & Visual Style: The game features a dreamy magical theme, using a color palette of pastel pink, blue, purple, and gold; gems are rendered with high-gloss, semi-transparent materials using detailed 3D effects (via SVG or WebGL); the background includes gradient starry skies, magical rune animations, and subtle flowing particle effects; UI Design: Use rounded, cartoon-style panels with soft shadows and floating buttons; gems have a slight bounce animation when tapped and emit trailing light effects when dragged during swaps; Sound & Feedback: Every gem match plays a crisp magical sound; special combos trigger bright visual flashes and uplifting musical sequences to enhance the emotional impact.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "用Three.js复刻一个梦幻的紫色星云",
+                  "name_en": "Code a dreamy, rotating purple nebula with Three.js",
+                  "prompt": "使用Three.js创建一个宇宙星云背景：效果要求：深黑太空背景 + 白色闪烁星星；紫色/粉色星云团块，半透明烟雾质感；缓慢旋转动画；适合白色文字展示。实现要点：1. 星空：5000个白色粒子，随机分布，微弱闪烁；2. 星云：2-3个大型紫色粒子团块，使用AdditiveBlending混合模式；3. 颜色：#8B5CF6, #C084FC, #F472B6 (紫到粉渐变)；4. 动画：整体rotation.y += 0.001，星星opacity闪烁；5. 设置：WebGLRenderer + alpha:true + 黑色背景。",
+                  "prompt_en": "Create a cosmic nebula background using Three.js with the following requirements: a deep black space background with twinkling white stars; 2–3 large semi-transparent purple/pink nebula clouds with a smoky texture; slow rotation animation; optimized for white text display. Implementation details: 1. Starfield: 5000 white particles randomly distributed with subtle twinkling; 2. Nebula: 2–3 large purple particle clusters using additive blending mode; 3. Colors: #8B5CF6, #C084FC, #F472B6 (purple to pink gradient); 4. Animation: overall rotation.y += 0.001, stars' opacity flickering; 5. Setup: WebGLRenderer with alpha:true and black background.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "data-insight",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "灵感画板 agent mode",
+              "features": [
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                },
+                {
+                  "server": "web_search",
+                  "status": "hidden",
+                  "type": "web_search"
+                }
+              ],
+              "flags": [
+                "ai_design"
+              ],
+              "gallery": false,
+              "group_name": "灵感画板",
+              "group_name_en": "Magic Design",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" stroke-width=\"1.5\"  xmlns=\"http://www.w3.org/2000/svg\"\u003E\n\u003Cpath d=\"M3.24346 2.66695C3.38135 2.62972 3.52659 2.62931 3.66469 2.66575L6.85803 3.50775L9.63403 1.72175C9.75405 1.6445 9.89223 1.60005 10.0348 1.59284C10.1773 1.58563 10.3193 1.61591 10.4465 1.68066C10.5737 1.74541 10.6817 1.84237 10.7598 1.96187C10.8378 2.08137 10.8832 2.21925 10.8914 2.36175L11.0767 5.65908L13.6354 7.74775C13.746 7.83805 13.8311 7.95579 13.882 8.08922C13.9329 8.22265 13.948 8.3671 13.9257 8.50817C13.9033 8.64923 13.8444 8.78198 13.7547 8.89315C13.6651 9.00433 13.5478 9.09004 13.4147 9.14175L11.0154 10.0731L10.5001 10.501L10.072 11.0157L9.1407 13.4157C9.08899 13.5489 9.00327 13.6661 8.8921 13.7558C8.78092 13.8454 8.64818 13.9044 8.50711 13.9267C8.36605 13.949 8.22159 13.934 8.08816 13.883C7.95473 13.8321 7.83699 13.7471 7.7467 13.6364L5.65869 11.0777L2.36136 10.8924C1.73603 10.8571 1.38136 10.1611 1.72003 9.63442L3.50936 6.85708L2.66669 3.66375C2.63025 3.52565 2.63067 3.38041 2.6679 3.24252C2.70513 3.10463 2.77787 2.97891 2.87886 2.87792C2.97986 2.77692 3.10557 2.70418 3.24346 2.66695Z\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003Cpath d=\"M10.5 10.5L14 14\" stroke=\"currentColor\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "db9adde5-5d87-42bc-be70-7b046d1011e6",
+              "media": false,
+              "mode": "chat",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "生成一张小红书封面图，简单介绍蕾姆。",
+                  "name_en": "Create a \"Neo-Tokyo Cyberpunk Street Fashion Lookbook\" with 5 futuristic outfits and AI-generated models.",
+                  "prompt": "生成一张小红书封面图，简单介绍蕾姆。",
+                  "prompt_en": "Create a \"Neo-Tokyo Cyberpunk Street Fashion Lookbook\" with 5 futuristic outfits and AI-generated models.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "做一个「如何用1000元搭建高颜值桌面办公区」的指南。",
+                  "name_en": "Design a \"Minimalist Scandinavian Living Room\" mood board with a cozy and clean aesthetic, ppt should have some beautiful pics",
+                  "prompt": "做一个「如何用1000元搭建高颜值桌面办公区」的指南。",
+                  "prompt_en": "Design a \"Minimalist Scandinavian Living Room\" mood board with a cozy and clean aesthetic, ppt should have some beautiful pics",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "制作一个「宫崎骏动画里的治愈食谱」，包含插画封面。",
+                  "name_en": "Design a \"Luxury Travel Instagram Carousel\" showcasing the Maldives with cinematic color grading.",
+                  "prompt": "制作一个「宫崎骏动画里的治愈食谱」，包含插画封面。",
+                  "prompt_en": "Design a \"Luxury Travel Instagram Carousel\" showcasing the Maldives with cinematic color grading. **Objective:**   \n Design a fun, engaging, and slightly nerdy PPT that celebrates the show's brilliance, with a mix of humor, science, and pop culture references. Think *'Bazinga!* meets PowerPoint.'   \n **Key Requirements:**   \n 1. **Title Slide:** Something witty like *'The Big Bang Theory: Proof That Nerds Are Cooler Than You'* or *'How to Win at Life Using Quantum Physics (or Just Laugh Trying).'*   \n 2. **Show Summary:** Briefly explain the premise—but in the style of a overly excited fanboy/girl. Example: *'4 socially awkward scientists + 1 normal(ish) neighbor = COMEDY GOLD.'*   \n 3. **Character Highlights:** Dedicate slides to the main cast (Sheldon, Leonard, Penny, etc.). Roast them lovingly—e.g., *'Sheldon Cooper: The Human Equivalent of Autocorrect on Overdrive.'*   \n 4. **Nerdiest Moments:** Showcase iconic scenes (e.g., *'Rock-Paper-Scissors-Lizard-Spock'*) with sarcastic commentary.   \n 5. **Why You Should Watch:** Sell it like a used-car salesman hyping a rocket-powered Prius. *'Guaranteed to make you 73.6% smarter (results may vary).'*   \n 6. **Memes & GIFs:** Include reaction memes (e.g., *'When someone says science is boring'* + Sheldon's eye roll).   \n 7. **Closing Slide:** A dramatic mic drop like *'In conclusion, resistance is futile. Watch it. Or risk being less fun than a flat universe.'*   \n **Tone:**   \n - Playfully sarcastic (but not mean).   \n - Packed with geeky humor (e.g., *'This PPT has more layers than Sheldon's roommate agreement.'*).   \n - Bonus points for *actual* science puns.   \n **Formatting:**   \n - Clean but colorful (think comic-book-meets-lab-notebook).   \n - Use *The Big Bang Theory* fonts/colors if possible. ",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "给我写一个「2025北京必打卡咖啡馆地图」，并附推荐饮品。要有一些漂亮图片",
+                  "name_en": "Design a \"Futuristic Electric Car Concept Poster\" with sleek curves and neon reflections.",
+                  "prompt": "给我写一个「2025北京必打卡咖啡馆地图」，并附推荐饮品。要有一些漂亮图片",
+                  "prompt_en": "Design a \"Futuristic Electric Car Concept Poster\" with sleek curves and neon reflections.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "AI PPT Agent Mode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "virtual-ppt-template-server",
+                  "status": "selected",
+                  "type": "ppt-template"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "ppt_composer"
+              ],
+              "gallery": false,
+              "group_name": "AI 幻灯片",
+              "group_name_en": "AI Slides",
+              "hidden": true,
+              "icon": "\u003Csvg\n  class=\"icon\"\n  width=\"16\"\n  height=\"16\"\n  viewBox=\"0 0 16 16\"\n  fill=\"none\"\n  xmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n  \u003Cg\u003E\n    \u003Cpath\n      d=\"M4.6665 3.99826V2.8427C4.6665 2.2536 5.14406 1.77603 5.73317 1.77603H10.2665C10.8556 1.77603 11.3332 2.2536 11.3332 2.8427V3.99826\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n    \u003Cpath\n      d=\"M3.3335 6.66667V5.33333C3.3335 4.59695 3.93045 4 4.66683 4H11.3335C12.0699 4 12.6668 4.59695 12.6668 5.33333V6.66667\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n    \u003Cpath\n      d=\"M12.6667 6.66666H3.33333C2.59695 6.66666 2 7.26359 2 7.99999V13.3333C2 14.0697 2.59695 14.6667 3.33333 14.6667H12.6667C13.4031 14.6667 14 14.0697 14 13.3333V7.99999C14 7.26359 13.4031 6.66666 12.6667 6.66666Z\"\n      stroke=\"currentColor\"\n      stroke-width=\"1.33\"\n      stroke-linecap=\"round\"\n      stroke-linejoin=\"round\"\n    /\u003E\n  \u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "ea17b248-e4bf-44a6-9358-8860727d1f93",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "确诊！给我做一份《追剧人精神诊断书》，风格要像贴满弹幕的电影胶片",
+                  "name_en": "Create a presentation on Nadal's career, themed around the \"King of Clay\"",
+                  "prompt": "《追剧人精神诊断书》：风格采用影视胶片风 + 弹幕涂鸦，5 页内容，写当代追剧年轻人的精神状态",
+                  "prompt_en": "Create a presentation on Nadal's career, themed around the \"King of Clay\"",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "制作一份回顾纳达尔\"红土之王\"生涯的PPT",
+                  "name_en": "From fashion victim to style icon: A deep dive into Andy's outfits in \"The Devil Wears Prada\"",
+                  "prompt": "制作一份回顾纳达尔\"红土之王\"生涯的PPT",
+                  "prompt_en": "Analyze the style evolution of the protagonist, Andy, in the movie \"The Devil Wears Prada,\" comparing her outfits before, during, and after her time at Runway magazine. Evaluate what these changes represent in terms of her personal growth and fashion culture",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "00 后社交黑话演变史：从 \"yyds\" 到 \"绝绝子\"",
+                  "name_en": "Bazinga! Create a hilarious, nerdy presentation to celebrate The Big Bang Theory.",
+                  "prompt": "00 后社交黑话演变史：从 \"yyds\" 到 \"绝绝子\"",
+                  "prompt_en": " I need your help to create an outrageously entertaining PowerPoint that promotes *The Big Bang Theory*—because let's face it, Sheldon would approve of outsourcing this to a superior intellect.   \n **Objective:**   \n Design a fun, engaging, and slightly nerdy PPT that celebrates the show's brilliance, with a mix of humor, science, and pop culture references. Think *'Bazinga!* meets PowerPoint.'   \n **Key Requirements:**   \n 1. **Title Slide:** Something witty like *'The Big Bang Theory: Proof That Nerds Are Cooler Than You'* or *'How to Win at Life Using Quantum Physics (or Just Laugh Trying).'*   \n 2. **Show Summary:** Briefly explain the premise—but in the style of a overly excited fanboy/girl. Example: *'4 socially awkward scientists + 1 normal(ish) neighbor = COMEDY GOLD.'*   \n 3. **Character Highlights:** Dedicate slides to the main cast (Sheldon, Leonard, Penny, etc.). Roast them lovingly—e.g., *'Sheldon Cooper: The Human Equivalent of Autocorrect on Overdrive.'*   \n 4. **Nerdiest Moments:** Showcase iconic scenes (e.g., *'Rock-Paper-Scissors-Lizard-Spock'*) with sarcastic commentary.   \n 5. **Why You Should Watch:** Sell it like a used-car salesman hyping a rocket-powered Prius. *'Guaranteed to make you 73.6% smarter (results may vary).'*   \n 6. **Memes & GIFs:** Include reaction memes (e.g., *'When someone says science is boring'* + Sheldon's eye roll).   \n 7. **Closing Slide:** A dramatic mic drop like *'In conclusion, resistance is futile. Watch it. Or risk being less fun than a flat universe.'*   \n **Tone:**   \n - Playfully sarcastic (but not mean).   \n - Packed with geeky humor (e.g., *'This PPT has more layers than Sheldon's roommate agreement.'*).   \n - Bonus points for *actual* science puns.   \n **Formatting:**   \n - Clean but colorful (think comic-book-meets-lab-notebook).   \n - Use *The Big Bang Theory* fonts/colors if possible. ",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                },
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "健身小白求带！从零开始的保姆级攻略",
+                  "name_en": "From zero to hero: Your ultimate fitness starter pack",
+                  "prompt": "生成一份\"新手健身入门指南\"，分章节介绍如何选择健身房、基础器械的使用方法和饮食建议",
+                  "prompt_en": "Generate a \"Beginner's Guide to Fitness,\" with separate sections on choosing a gym, using basic equipment, and dietary advice",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-slides",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "PPTMode",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "virtual-ppt-template-server",
+                  "status": "selected",
+                  "type": "ppt-template"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "ppt_agent"
+              ],
+              "gallery": false,
+              "group_name": "PPT",
+              "group_name_en": "PPT",
+              "hidden": false,
+              "icon": "\u003Csvg\n\twidth=\"16\"\n\theight=\"16\"\n\tviewBox=\"0 0 16 16\"\n\tfill=\"none\"\n\txmlns=\"http://www.w3.org/2000/svg\"\n\u003E\n\t\u003Cg\u003E\n\t\t\u003Cpath\n\t\t\td=\"M4.6665 3.99826V2.8427C4.6665 2.2536 5.14406 1.77603 5.73317 1.77603H10.2665C10.8556 1.77603 11.3332 2.2536 11.3332 2.8427V3.99826\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\t\u003Cpath\n\t\t\td=\"M3.3335 6.66667V5.33333C3.3335 4.59695 3.93045 4 4.66683 4H11.3335C12.0699 4 12.6668 4.59695 12.6668 5.33333V6.66667\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\t\u003Cpath\n\t\t\td=\"M12.6667 6.66666H3.33333C2.59695 6.66666 2 7.26359 2 7.99999V13.3333C2 14.0697 2.59695 14.6667 3.33333 14.6667H12.6667C13.4031 14.6667 14 14.0697 14 13.3333V7.99999C14 7.26359 13.4031 6.66666 12.6667 6.66666Z\"\n\t\t\tstroke=\"currentColor\"\n\t\t\tstroke-width=\"1.333333\"\n\t\t\tstroke-linecap=\"round\"\n\t\t\tstroke-linejoin=\"round\"\n\t\t/\u003E\n\t\u003C/g\u003E\n\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "c22c99ae-beb0-448b-9e62-3de5078f0f99",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "placeholder",
+                  "name_en": "placeholder",
+                  "prompt": "placeholder",
+                  "prompt_en": "placeholder",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "ai-slides",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "Artifact",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [
+                "artifact"
+              ],
+              "gallery": false,
+              "group_name": "网页设计",
+              "group_name_en": "Artifact",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"16\" height=\"16\" viewBox=\"0 0 16 16\" fill=\"none\" xmlns=\"http://www.w3.org/2000/svg\"\u003E\n\u003Cpath d=\"M4 5.33335H4.00667M6.66667 5.33335H6.67333M9.33333 5.33335H9.34M2.66667 2.66669H13.3333C14.0697 2.66669 14.6667 3.26364 14.6667 4.00002V12C14.6667 12.7364 14.0697 13.3334 13.3333 13.3334H2.66667C1.93029 13.3334 1.33333 12.7364 1.33333 12V4.00002C1.33333 3.26364 1.93029 2.66669 2.66667 2.66669Z\" stroke=\"currentColor\" stroke-width=\"1.33333\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/\u003E\n\u003C/svg\u003E\n",
+              "icon_url": "",
+              "id": "3f380408-3a5b-47e2-940d-25beefec180f",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "Z.AI博客论坛",
+                  "name_en": "Z.AI Blog forum",
+                  "prompt": "设计并构建一个以 Z.AI 为主题的未来感博客与论坛网站，背景采用 Three.js 创建的宇宙星云效果。背景应呈现深黑色太空，包含 5000 颗闪烁的白色星星，以及 2-3 个大型半透明的紫色/粉色星云团块，使用加色混合（Additive Blending）渲染，并缓慢旋转（rotation.y += 0.001）。配色使用 #8B5CF6、#C084FC 和 #F472B6。界面优化为深色模式，适合白色文字显示。包含视差滚动、鼠标触发的星星涟漪和发光悬停等动画交互效果。页面包括首页、话题中心、博客文章、讨论串、用户个人资料和全屏发帖编辑器，整体风格融入太空元素的动态与发光 UI 设计。",
+                  "prompt_en": "Design a futuristic blog and forum website themed around Z.AI, using a cosmic nebula background created with Three.js. The background should feature a deep black space with 5000 twinkling white stars, 2–3 large semi-transparent purple/pink nebula clouds using additive blending, and slow scene rotation (rotation.y += 0.001). Use colors like #8B5CF6, #C084FC, and #F472B6. The UI should be optimized for white text and dark mode. Include animated interactions like parallax scrolling, mouse-triggered star ripples, and glowing hover effects. Pages include a landing page, topic hub, blog posts, discussion threads, user profiles, and a full-screen post editor—all styled with space-inspired motion and glowing UI elements.",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "artifact",
+              "tag": "",
+              "tag_en": ""
+            },
+            {
+              "display_name": "scheduled",
+              "features": [
+                {
+                  "server": "web_search_h",
+                  "status": "hidden",
+                  "type": "web_search"
+                },
+                {
+                  "server": "tool_selector_h",
+                  "status": "hidden",
+                  "type": "tool_selector"
+                },
+                {
+                  "server": "hidden-thinking",
+                  "status": "hidden",
+                  "type": "hidden-thinking"
+                }
+              ],
+              "flags": [],
+              "gallery": false,
+              "group_name": "定时任务",
+              "group_name_en": "Scheduled",
+              "hidden": false,
+              "icon": "\u003Csvg width=\"24\" height=\"24\" viewBox=\"0 0 24 24\" fill=\"currentColor\"\u003E\u003Ccircle cx=\"12\" cy=\"12\" r=\"10\"/\u003E\u003C/svg\u003E",
+              "icon_url": "",
+              "id": "ab69aabf-fdc1-4de0-a1b5-f2b194faa407",
+              "media": false,
+              "mode": "agent",
+              "prompts": [
+                {
+                  "files": [],
+                  "id": "",
+                  "name": "none",
+                  "name_en": "none",
+                  "prompt": "none",
+                  "prompt_en": "none",
+                  "remix": {
+                    "share_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    },
+                    "source_id": {
+                      "en-US": "",
+                      "zh-CN": ""
+                    }
+                  },
+                  "thumb": {
+                    "en-US": "",
+                    "zh-CN": ""
+                  }
+                }
+              ],
+              "scene": "scheduled",
+              "tag": "",
+              "tag_en": ""
+            }
+          ],
+          "tags": []
+        },
+        "access_control": null,
+        "is_active": true,
+        "min_available_level": 10,
+        "updated_at": 1796381567,
+        "created_at": 1786955631
+      },
+      "actions": []
+    }
+  ],
+  "default_models": [
+    "glm-5.3"
+  ]
+}

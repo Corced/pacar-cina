@@ -174,7 +174,7 @@ Every other setting in `.env.example` is optional and has a working default.
 
 ### 4. Verify the deployment
 
-- `https://<owner>-<space>.hf.space/v1/models` — open, returns the 32-id catalog.
+- `https://<owner>-<space>.hf.space/v1/models` - open, returns the 24-id catalog.
 - `https://<owner>-<space>.hf.space/` — signed out, redirects to `login.html`.
 - Sign in with the partner key; the dashboard loads; open the minter; it shows
   LIVE and an egress IP.

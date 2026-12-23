@@ -98,7 +98,7 @@ That is the design, not a misconfiguration.
 | `GLM_REGION` | `overseas` | Advertised as `upstream.region` on `/config` and `/status`; the `x-region` sent upstream comes from the per-source value below. | You choose. Free. |
 | `GLM_ZAI_ORIGIN` / `GLM_ZAI_PATH` / `GLM_ZAI_REGION` | `https://chat.z.ai` / `/api/v2/chat/completions` / `overseas` | Where `z.ai/…` ids go and the `x-region` sent with them. | Captured; change only if the site moves. Free. |
 | `GLM_CN_ORIGIN` / `GLM_CN_PATH` / `GLM_CN_REGION` | `https://chatglm.cn` / `/api/v1/chat/completions` / `cn` | Same three for `cn/…` ids. | Captured. Free. |
-| `GLM_MODEL_EXTRA` | — (the four captured bases) | Extra model bases, comma-separated, appended to the catalog and matched exactly — the way to pin a name that would otherwise be re-split as base + suffix. | You choose. Free. |
+| `GLM_MODEL_EXTRA` | - (the three captured bases) | Extra model bases, comma-separated, appended to the catalog and matched exactly - the way to pin a name that would otherwise be re-split as base + suffix. | You choose. Free. |
 
 **The email+password account kind (`DECISION-09`).** One operator account per
 source. Credentials are environment-only: never in the state file, never logged,

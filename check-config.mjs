@@ -51,7 +51,7 @@ const CAPTURED = {
   zaiPath: '/api/v2/chat/completions',
   cnOrigin: 'https://chatglm.cn',
   cnPath: '/api/v1/chat/completions',
-  bases: ['glm-5.3', 'glm-4.7', 'glm-4.6', 'glm-5v-turbo'],
+  bases: ['glm-5.3', 'glm-5.4', 'glm-5.3-flash'],
 };
 
 /* Start a hub, hand it to fn, then stop it. Each run gets a fresh process so a
@@ -753,8 +753,8 @@ try {
       bases.length + ' base(s)');
 
     const models = await getJson(base, '/v1/models');
-    check('the catalog is still 32 ids from the four captured bases',
-      models.status === 200 && models.body.data.length === 32, (models.body.data || []).length + ' ids');
+    check('the catalog is still 24 ids from the three captured bases',
+      models.status === 200 && models.body.data.length === 24, (models.body.data || []).length + ' ids');
 
     const status = await getJson(base, '/status', (await signIn(base, 'admin', 'c-admin')).cookie);
     check('/status reports the FE version in use', status.body && status.body.finder
@@ -806,7 +806,7 @@ try {
     check('the extra bases really appear in the catalog',
       ids.includes('z.ai/glm-9.9') && ids.includes('cn/glm-8v'), ids.length + ' ids');
     check('the catalog grew by two bases (8 ids each, with suffixes)',
-      ids.length === 32 + 16, ids.length + ' ids');
+      ids.length === 24 + 16, ids.length + ' ids');
 
     /* ── the page gate ── */
     const gated = await getJson(base, '/dashboard.html', null, 'manual');
