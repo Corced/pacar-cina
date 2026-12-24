@@ -1153,6 +1153,7 @@ try {
   const PORT7 = PORT + 10;
   const BASE7 = 'http://127.0.0.1:' + PORT7;
   let loginStatus = 200;
+  let loginReply = null;            // a custom refusal body { status, type, text } for the login stub
   let refreshStatus = 200;
   let refreshValid = true;          // false: the refresh endpoint refuses even a token it issued
   let loginCounter = 0;
@@ -1196,6 +1197,9 @@ try {
         stubTokenGate.add(tok);
         res.writeHead(200, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ token: tok }));
+      } else if (loginReply) {
+        res.writeHead(loginReply.status, { 'content-type': loginReply.type });
+        res.end(loginReply.text);
       } else {
         res.writeHead(loginStatus, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ error: 'bad credentials' }));
@@ -1661,6 +1665,45 @@ try {
       'HTTP ' + notAnEndpoint.status + ' body=' + JSON.stringify(notAnEndpoint.body).slice(0, 300)
         + ' rows=' + rowsBefore404 + '->' + after404);
     loginStatus = 200;
+
+    // The upstream's own refusal reason (chat.z.ai answers 400 with
+    // {"detail":"The captcha verification failed."}) is surfaced instead of
+    // being hidden behind the generic "without a token field" sentence.
+    loginStatus = 429;
+    loginReply = {
+      status: 400, type: 'application/json',
+      text: JSON.stringify({ detail: 'The captcha verification failed.' }),
+    };
+    const refusedWhy = await contrib(user7, {
+      source: 'z.ai', email: 'throwaway-h@example.com', password: 'pw-contrib-h',
+    });
+    loginReply = null;
+    loginStatus = 200;
+    check('a login refusal carries the upstream reason and is not blamed on the URL',
+      refusedWhy.status === 400 && !refusedWhy.body.operatorFix
+        && /did not answer these credentials with a token/.test(refusedWhy.text)
+        && /upstream said: The captcha verification failed\./.test(refusedWhy.text)
+        && !/not a login endpoint/.test(refusedWhy.text),
+      'HTTP ' + refusedWhy.status + ' body=' + JSON.stringify(refusedWhy.body).slice(0, 320));
+
+    // An HTML 405 is an edge/WAF block, not an absent endpoint: the operator's
+    // URL must not be blamed, and the note says what actually answered.
+    loginStatus = 429;
+    loginReply = {
+      status: 405, type: 'text/html',
+      text: '<!doctype html><html lang="zh-cn"><head><title>405</title></head><body>blocked</body></html>',
+    };
+    const wafWrong = await contrib(user7, {
+      source: 'z.ai', email: 'throwaway-w@example.com', password: 'pw-contrib-w',
+    });
+    loginReply = null;
+    loginStatus = 200;
+    check('an HTML 405 from the login URL is reported as a WAF block, not a wrong URL',
+      wafWrong.status === 400 && !wafWrong.body.operatorFix
+        && /did not answer these credentials with a token/.test(wafWrong.text)
+        && /HTML page \(a WAF\/edge block/.test(wafWrong.text)
+        && !/not a login endpoint/.test(wafWrong.text),
+      'HTTP ' + wafWrong.status + ' body=' + JSON.stringify(wafWrong.body).slice(0, 320));
 
     // A second contributor, so ownership is real and not a formality.
     const gaveB = await contrib(partner7, {

@@ -378,6 +378,25 @@ const ACCOUNT_RELOGIN_COOLDOWN_MS = Math.max(
  * it and the contribute route reads it back for the visitor's checks list. */
 let probeNote = '';
 let probeStatus = 0;
+let probeBadUrl = false;   // 404/405 from a JSON/plain answer: the URL is not a login endpoint
+/* The upstream's own one-line reason from a login refusal, if it gave one a
+ * person can read (`{"detail":"The captcha verification failed."}`). Never the
+ * whole body: it can echo request fields, and a WAF page is HTML, not a reason. */
+function refusalReason(answer) {
+  if (!answer || typeof answer !== 'object') return '';
+  const pick = [
+    answer.detail,
+    answer.message,
+    answer.error && answer.error.message,
+    answer.error,
+  ];
+  for (const v of pick) {
+    if (typeof v === 'string' && v.trim()) {
+      return v.replace(/[\s\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 140);
+    }
+  }
+  return '';
+}
 /* How long a token the upstream refused is held before it is tried again: long
  * enough that a refusal is not re-spent on every poll, short enough that a
  * token that was only throttled comes back on its own. */
@@ -3031,7 +3050,7 @@ async function accountRefresh(acct, cause) {
       acct.lastStatus = r.status;
       acct.reloginUntil = 0;
       acct.note = 'refreshed after ' + cause + ' (' + r.status + '); the password was not re-sent';
-      probeNote = ''; probeStatus = r.status;
+      probeNote = ''; probeStatus = r.status; probeBadUrl = false;
       log('account ' + src + ' session refreshed (HTTP ' + r.status + '), the held token was replaced');
       scheduleSaveState();
       return acct;
@@ -3060,6 +3079,7 @@ async function accountRefresh(acct, cause) {
 async function accountRelogin(acct, cause, captchaParam) {
   const src = acct.source;
   const now = Date.now();
+  probeBadUrl = false;
   if (acct.reloginUntil > now) return false;   // a failed login is not retried yet
   if (acct.token && acct.refreshUrl) {
     const refreshed = await accountRefresh(acct, cause);
@@ -3113,7 +3133,7 @@ async function accountRelogin(acct, cause, captchaParam) {
       acct.note = 're-logged after ' + cause + ' (' + r.status + ')'
         + (captchaParam && /contribution/.test(cause) ? ' using the supplied captcha param'
           : spent ? ' using a minted captcha param' : ' with no captcha param in the pool');
-      probeNote = ''; probeStatus = r.status;
+      probeNote = ''; probeStatus = r.status; probeBadUrl = false;
       log('account ' + src + ' re-logged in (HTTP ' + r.status + '), a fresh session token is held');
       scheduleSaveState();
       return acct;                      // truthy for the callers; token fields for the contribute probe
@@ -3124,8 +3144,12 @@ async function accountRelogin(acct, cause, captchaParam) {
     /* A 404 (and a 405) says the declared URL is not a login endpoint at all:
      * the operator's declaration is wrong, not the credentials. Saying "did not
      * answer these credentials with a token" here sends a visitor hunting for a
-     * typo in an address that was never the problem. */
-    const urlWrong = r.status === 404 || r.status === 405;
+     * typo in an address that was never the problem. An HTML body is the
+     * exception: an edge/WAF page answering 405 says the request was blocked,
+     * not that the address is absent (observed live on chat.z.ai, 2026-12-23). */
+    const wafPage = /^\s*(<!doctype|<html)/i.test(text);
+    const urlWrong = (r.status === 404 || r.status === 405) && !wafPage;
+    const why = refusalReason(answer);
     const noField = answer && typeof answer === 'object'
       && !(acct.tokenField in answer)
       && !(answer.data && typeof answer.data === 'object' && acct.tokenField in answer.data);
@@ -3134,11 +3158,12 @@ async function accountRelogin(acct, cause, captchaParam) {
         + ' (an operator setting: GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN') + '_LOGIN_URL); these credentials'
         + ' were not judged and nothing was stored'
       : 'the declared login answered HTTP ' + r.status
-        + (noField ? ' without a "' + acct.tokenField + '" field' : '')
+        + (wafPage ? ' with an HTML page (a WAF/edge block, not a login answer)' : '')
+        + (why ? ' — upstream said: ' + why : noField ? ' without a "' + acct.tokenField + '" field' : '')
         + (spent ? '' : ' (the pool held no captcha param to send)')
         + (!captchaParam && spent ? ' (captcha: a minted pool entry was sent)' : '')
         + (acct.token ? '; token unchanged' : '; no token was stored');
-    probeNote = acct.note; probeStatus = r.status;   // surfaced by the contribute probe
+    probeNote = acct.note; probeStatus = r.status; probeBadUrl = urlWrong;   // surfaced by the contribute probe
     log('account ' + src + ' re-login refused: HTTP ' + r.status + '; keeping the old token');
     return false;
   } catch (e) {
@@ -3151,7 +3176,7 @@ async function accountRelogin(acct, cause, captchaParam) {
     acct.reloginUntil = now + ACCOUNT_RELOGIN_COOLDOWN_MS;
     acct.note = 'the declared login is unreachable ('
       + (e && e.name === 'AbortError' ? 'timed out' : 'could not connect') + ')';
-    probeNote = acct.note; probeStatus = 0;
+    probeNote = acct.note; probeStatus = 0; probeBadUrl = false;
     log('account ' + src + ' re-login failed: ' + acct.note);
     return false;
   }
@@ -3899,10 +3924,11 @@ const server = createServer(async (req, res) => {
       lastStatus: null, reloginUntil: 0, note: '',
     }, 'contribution check', supplied || undefined);
     if (!probe) {
-      // A 404/405 from the declared URL is the operator's declaration being
+      // A 404/405 from a JSON/plain answer is the operator's declaration being
       // wrong, not the caller's credentials: say that in the headline too, so
       // the first line a visitor reads is not "did not answer these credentials".
-      const badUrl = probeStatus === 404 || probeStatus === 405;
+      // An HTML 405 (a WAF block) is not that, and the sure fact is probeBadUrl.
+      const badUrl = probeBadUrl;
       return json(res, 400, {
         error: badUrl
           ? 'this hub\'s declared login URL for ' + source + ' answered HTTP ' + probeStatus

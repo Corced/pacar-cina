@@ -490,6 +490,13 @@
     }
 
     // Everything else, including a non-200 the hub forwarded verbatim from upstream.
+    if (/^\s*(<!doctype|<html)/i.test(String(o.raw || ''))) {
+      say('HTTP ' + o.status + ' with an HTML page from upstream (not this hub): a WAF/edge block '
+        + 'or a site error page, so no credential was judged and nothing was answered. '
+        + '(The hub log names the chat request; the status was kept as received.)', 'bad');
+      lastErr('HTTP ' + o.status + ' · HTML block page', 'bad');
+      return;
+    }
     var detail = msg || String(o.raw || '').slice(0, 300) || 'no body';
     say('HTTP ' + o.status + '. ' + detail, 'bad');
     lastErr('HTTP ' + o.status, 'bad');

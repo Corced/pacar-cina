@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (546 assertions: 76 hub,
-196 config, 9 multi-partner, 189 chat, 76 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (548 assertions: 76 hub,
+196 config, 9 multi-partner, 191 chat, 76 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -310,10 +310,10 @@ labels the answer `x-glm-key: pool | pool-unverified | env | none`.
 bearer-token form (`#uk-form`) and the email+password account form (`#ua-form`)
 each have exactly one submit listener, owned by `accounts.js`; a duplicate
 listener in `dashboard.js` once sent every key contribution twice. The account
-form draws the Aliyun widget inline (`GLM.mintCaptchaIn(#ua-captcha, scene)`,
-z.ai's sign-in popup scene `didk33e0` for `z.ai`, pinned over the page's mint-scene override;
-`xswyjefn` on non-chat.z.ai hosts - the earlier `36qgs6xb` was the embed scene
-and got every login refused) and sends the solved param as
+form draws the Aliyun widget inline (`GLM.mintCaptchaIn(#ua-captcha, scene, mode)`,
+z.ai's sign-in embed scene `36qgs6xb` with `mode: 'embed'` for `z.ai`, pinned over
+the page's mint-scene override; `didk33e0` is the chat-completion popup scene, not
+sign-in) and sends the solved param as
 `captchaParam` with the POST, so the login spends what the person solved rather
 than a minted pool entry. The hub refuses a non-empty `captchaParam` that is not
 captcha-shaped with **400** before any login attempt. The SDK answers once per
@@ -757,8 +757,8 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-links.mjs`     | 37 links + 6 anchors | every local reference **and** every `#anchor`, in-page and cross-page                                  |
 | `check-hub.mjs`       | 76                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`, the catalog checked against `model-id.txt`             |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
-| `check-config.mjs`    | 196                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 worked example, request shape, verdicts, unverified cases), server-side session expiry, a pool that survives a restart, the pump stopping at low-water and the account form's sign-in popup scene |
-| `check-chat.mjs`      | 189                  | forwarding, request signing, pool spend and refund (`x-glm-pool` spent / refunded / empty), feature defaults, empty-pool labelling, a 200 SSE error envelope counted failed with no turn kept and its reason in `x-glm-upstream-error`, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, a probe or call answered 200 with an upstream error staying unverified, a form-solved captcha param travelling with the login instead of a pool entry, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
+| `check-config.mjs`    | 196                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 worked example, request shape, verdicts, unverified cases), server-side session expiry, a pool that survives a restart, the pump stopping at low-water and the account form's sign-in embed scene |
+| `check-chat.mjs`      | 191                  | forwarding, request signing, pool spend and refund (`x-glm-pool` spent / refunded / empty), feature defaults, empty-pool labelling, a 200 SSE error envelope counted failed with no turn kept and its reason in `x-glm-upstream-error`, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, a probe or call answered 200 with an upstream error staying unverified, a form-solved captcha param travelling with the login instead of a pool entry, the login refusal carrying the upstream detail, an HTML 405 not blamed on the login URL, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
 | `check-people.mjs`    | 76                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets are asserted absent from both state stores, every route view and the log, and the account does not resurrect after a restart |
 | `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |

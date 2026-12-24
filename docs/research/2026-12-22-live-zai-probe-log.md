@@ -5,25 +5,46 @@ hub's account form and chat call failed against them, and what changed in the
 code afterwards. Probes used a guest token and public bundles only; no account
 password, session token or Aliyun key appears here.
 
-## 1. Sign-in 400 was a captcha scene mismatch
+## 1. Sign-in 400 was a captcha rejection (and the scene correction)
 
 - `POST https://chat.z.ai/api/v1/auths/signin` with `{email, password}` and
-  again with any `captcha_verify_param` answered **400**
+  again with any `captcha_verify_param` (including one minted from the
+  `didk33e0` popup scene) answered **400**
   `{"detail":"The captcha verification failed."}`. An empty body answered 422
-  naming `AppLoginEnvelope.device_id`, so the shape was right and the captcha
-  was being refused.
-- The web client's `Vce` posts exactly `{email, password, captcha_verify_param}`
-  and carries no `device_id`, which confirms the 400 is the captcha rejection.
-- z.ai's frontend `prod-fe-1.2.110`, `captcha-D0LVr3lQ.js`:
-  - `36qgs6xb` is the **embed** scene used by the minter (the hub's own
-    `GLM_CAPTCHA_SCENE` default, `didk33e0`, is the popup scene z.ai's own
-    minter uses).
-  - `didk33e0` on `chat.z.ai` (else `xswyjefn`) is the **popup** the sign-in
-    page initialises on `#captcha-element` via `q.SCENE_ID`.
-  - `1nl1cfkp` is the SMS send-code widget.
-- `public/accounts.js` pinned `ACCOUNT_SCENE = { 'z.ai': '36qgs6xb', cn: '' }`,
-  so the account form solved the wrong scene and every login was refused.
-  **Fix:** `ACCOUNT_SCENE` for `z.ai` is now `didk33e0`.
+  naming `AppLoginEnvelope`, so the shape was right and the captcha was being
+  refused.
+- The web client's `Hce(email, password, captchaParam, mode)` in the
+  `prod-fe-1.2.111` bundle (`zai-index-1.2.111.js`) posts exactly
+  `{email, password, captcha_verify_param}` to `/api/v1/auths/signin` and adds
+  the site's own headers: `X-WebUI-CSRF: 1` with `?session_mode=token_v2` or
+  `cookie_v2` (the `C3()` path returns `data.{token,user}`), or a legacy
+  `X-Device-ID` (`/^uid_[A-Za-z0-9]{7,}$/` from Local Storage `_arms_uid`).
+  The hub sends only `content-type: application/json` and no `session_mode`; a
+  live probe with `?session_mode=token_v2` and no CSRF header answered 403
+  `CSRF_HEADER_REQUIRED`, with it 400 captcha. `GET` on the sign-in path is 405
+  JSON; `GET /api/v1/auths/signout` is 200.
+- The `prod-fe-1.2.111` `captcha-D0LVr3lQ.js` exports three blocks:
+  - `t` (exported as `C`): `SCENE_ID: "36qgs6xb"`, `MODE: "embed"`, prefix
+    `no8xfe`, region `sgp`.
+  - `i` (exported as `a`): `SCENE_ID: "1nl1cfkp"`, the SMS send-code widget.
+  - `a` (exported as `b`): `SCENE_ID` getter `didk33e0` on `chat.z.ai` else
+    `xswyjefn`, `MODE: "popup"`, no `MODE` on the SMS block.
+  `AuthPage-Dp03Jaih.js` imports `import{C as q,a as a1}` and calls
+  `initAliyunCaptcha({SceneId: q.SCENE_ID, mode: q.MODE, element:
+  "#captcha-element", ...})` — the sign-in page draws the **embed** scene
+  `36qgs6xb` inline, with no `button`. `ChatPage-BPupct0W.js` imports
+  `import{b as Ju}` — the `didk33e0` **popup** is the chat-completion captcha,
+  not sign-in. (The SMS bug in the `1nl1cfkp` block: it omits `MODE` and
+  passes `mode: "popup"` explicitly.)
+- An earlier revision of this log read the sign-in import as the popup scene
+  and changed `ACCOUNT_SCENE` to `didk33e0`; that was wrong. The account
+  form's `doc` was reverted: `public/accounts.js` pins
+  `ACCOUNT_SCENE = { 'z.ai': '36qgs6xb', cn: '' }` and draws it with
+  `mode: 'embed'` (no trigger button), and `public/glm-client.js` gained a
+  `modeOverride` on `mintCaptchaIn` so the minter's popup shape stays default.
+  Every live sign-in is still refused with 400 captcha until a real
+  browser-solved embed param is sent with the site's headers; the hub does not
+  send those headers.
 
 ## 2. "200 with unreadable body" was an SSE error envelope
 
@@ -76,9 +97,27 @@ password, session token or Aliyun key appears here.
   bearer, not an `api.z.ai` developer key.
 - Guest sessions only reach `glm-5.3-flash`, and only with a captcha param.
 
-## 5. Not proven live
+## 5. 2026-12-23: `/api/v2/chat/completions` answers a WAF 405 HTML page
+
+- `POST https://chat.z.ai/api/v2/chat/completions` now answers **HTTP 405**
+  with an Aliyun WAF HTML page: `<meta name="data-spm" content="a3c0e">`,
+  `<title>405</title>`, `<textarea id="aliyun_waf_fa9faf9f45">{"_waf_3d7faf79":…}`
+  — for POST and GET, with or without auth. `/api/chat/completions` and
+  `/api/agent/v1/chat/completions` answer 404 JSON. The hub relays that page
+  verbatim with status 405, logs it as a WAF/edge block, and does not mark any
+  credential dead; `public/chat.js` now names an HTML body as a WAF/edge block
+  instead of printing "HTTP 405. <!doctype…". A 405 HTML on the declared login
+  URL is likewise no longer blamed on the login URL setting (only a JSON/plain
+  404/405 is); the login refusal note carries the upstream's own `detail`.
+- This WAF block supersedes the earlier 200 SSE observations for reachability:
+  the SSE envelope handling from §2 is still what the hub does when such an
+  answer arrives, but no chat success has been observed from this machine.
+
+## 6. Not proven live
 
 - No chat success was observed: the contributed bearer held in hub memory was
-  an expired chat.z.ai session (`ACCESS_TOKEN_EXPIRED`), and no RAM Aliyun
-  AccessKey pair was available, so the signed `VerifyIntelligentCaptcha` call
-  and 9Router remain untested against the live services.
+  an expired chat.z.ai session (`ACCESS_TOKEN_EXPIRED`), the current wire is
+  blocked by the WAF 405 above, and no RAM Aliyun AccessKey pair was available,
+  so the signed `VerifyIntelligentCaptcha` call and 9Router remain untested
+  against the live services. No account contribution has succeeded: every live
+  sign-in answered 400 "The captcha verification failed."

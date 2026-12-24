@@ -84,10 +84,11 @@ log is a DOM list capped at 40 nodes, newest first.
 **glm-client.js**. `mintCaptchaSerialized()` = `loadConfig()` → if real config:
 `runWidget(scene, ensureEls())` (init the widget hidden, click the hidden button,
 resolve the serialized param) ; else `demoMint()` resolving after a realistic
-delay. `mintCaptchaIn(host, sceneOverride?)` is the same widget drawn inside `host`
+delay. `mintCaptchaIn(host, sceneOverride?, modeOverride?)` is the same widget drawn inside `host`
 with its own visible button, for a person to solve; `sceneOverride` swaps only the
-scene (prefix/region/appkey stay the Aliyun account's) so the account form can
-show z.ai's sign-in scene `36qgs6xb`; it refuses demo mode, because a `sim:`
+scene (prefix/region/appkey stay the Aliyun account's) and `modeOverride` picks the
+Aliyun layout (`popup` default, or `embed` with no button) so the account form can
+show z.ai's sign-in embed scene `36qgs6xb`; it refuses demo mode, because a `sim:`
 param would only earn a 422 and pretending otherwise is the fake this project
 forbids, and it answers once per document (a second call rejects and asks for a
 reload rather than hanging). Errors are `GLMError(message, code)` so `minter.js` can send
@@ -119,8 +120,9 @@ the token/session donation (`#addform` → `/tokens`, then polls `/tokens` and
 `POST /upstream/keys`, rows from `/status/self.myKeys`; the input is
 `type="password"`, cleared on success), and the "lend an email+password account"
 block (`#ua-form` → `POST /upstream/accounts`, rows from `GET /upstream/accounts`).
-The account form draws `GLM.mintCaptchaIn(#ua-captcha, scene)` (z.ai sign-in
-scene `36qgs6xb` for `z.ai`, `GLM_MINT_SCENE` overriding either), sends the
+The account form draws `GLM.mintCaptchaIn(#ua-captcha, scene, mode)` (z.ai sign-in
+embed scene `36qgs6xb` with `mode 'embed'` for `z.ai`, `GLM_MINT_SCENE` overriding the
+scene pin), sends the
 solved param as `captchaParam` with the credentials, and a busy flag blocks a
 double tap. Nothing about any of them is stored anywhere. `dashboard.js` wires
 no form; a duplicate submit listener there used to make every key click POST

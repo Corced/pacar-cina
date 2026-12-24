@@ -351,27 +351,35 @@
   }
 
   /* The scene the upstream's own sign-in draws. A param solved for another
-   * scene is refused by the site that asked for it. Probed on the live
-   * chat.z.ai sign-in page (prod-fe-1.2.110): #captcha-element initialises
-   * the popup scene q.SCENE_ID, which is `didk33e0` on chat.z.ai (else
-   * `xswyjefn`). `36qgs6xb` is the embed scene and sign-in answered 400
-   * "The captcha verification failed." with a param solved for it. See
+   * scene is refused by the site that asked for it. Probed in the live
+   * chat.z.ai bundle (prod-fe-1.2.111): AuthPage imports `C as q` from
+   * captcha-D0LVr3lQ.js and calls initAliyunCaptcha({SceneId: q.SCENE_ID,
+   * mode: q.MODE, element: '#captcha-element'}) — q is the embed scene
+   * `36qgs6xb`, mode `embed`, no button. `didk33e0` (else `xswyjefn`) is the
+   * chat completion popup (`ChatPage` imports it as `b`), not sign-in. See
    * docs/research/2026-12-22-live-zai-probe-log.md. */
   /** @type {Record<string, string>} */
-  var ACCOUNT_SCENE = { 'z.ai': 'didk33e0', cn: '' };
+  var ACCOUNT_SCENE = { 'z.ai': '36qgs6xb', cn: '' };
 
   /** @param {string} source @returns {string} */
   function captchaSceneFor(source) {
     var pinned = (glmWin.GLM_MINT_SCENE && glmWin.GLM_MINT_SCENE.scene) || '';
     // A param solved for the wrong scene is refused, so the sign-in scene
     // wins over a mint-scene pin: account login is the one flow that needs
-    // the upstream's own popup scene.
+    // the upstream's own sign-in widget.
     return String(ACCOUNT_SCENE[source] || pinned || '');
+  }
+
+  /** @param {string} source @returns {string} */
+  function captchaModeFor(source) {
+    // The z.ai sign-in page draws the challenge inline (mode 'embed'), with
+    // no trigger button; popup is the minter's shape and stays the default.
+    return ACCOUNT_SCENE[source] === '36qgs6xb' ? 'embed' : '';
   }
 
   /** @typedef {AccountsWindow & {
    *   GLM_MINT_SCENE?: { scene?: string },
-   *   GLM?: { mintCaptchaIn: (host: HTMLElement, sceneOverride?: string) => Promise<string> }
+   *   GLM?: { mintCaptchaIn: (host: HTMLElement, sceneOverride?: string, modeOverride?: string) => Promise<string> }
    * }} AccountGlmWindow */
   var glmWin = /** @type {AccountGlmWindow} */ (win);
 
@@ -390,7 +398,7 @@
     uaBusy = true;
     uaSay('solve the captcha below — the credentials are sent only after it verifies', '');
     var solving = (glmWin.GLM && typeof glmWin.GLM.mintCaptchaIn === 'function' && uaCaptchaHost)
-      ? glmWin.GLM.mintCaptchaIn(uaCaptchaHost, captchaSceneFor(source))
+      ? glmWin.GLM.mintCaptchaIn(uaCaptchaHost, captchaSceneFor(source), captchaModeFor(source))
       : Promise.reject(new Error('the captcha widget did not load'));
     solving
       .then(function (param) {

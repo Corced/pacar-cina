@@ -930,8 +930,9 @@ try {
         'debug.js', 'prompts.js', 'retry.js', 'settings.js']
         .every((s) => new RegExp('src="' + s.replace('.', '\\.') + '"').test(dh)));
     const accountsJs = readFileSync(join(ROOT, 'public', 'accounts.js'), 'utf8');
-    check('the account form solves the sign-in popup scene, not the minter embed scene',
-      /ACCOUNT_SCENE = \{ 'z\.ai': 'didk33e0'/.test(accountsJs),
+    check('the account form solves the sign-in embed scene, not the chat popup scene',
+      /ACCOUNT_SCENE = \{ 'z\.ai': '36qgs6xb'/.test(accountsJs)
+        && /captchaModeFor[\s\S]{0,200}'embed'/.test(accountsJs),
       'ACCOUNT_SCENE pinned in public/accounts.js');
     check('the dashboard has the nav slot the hub fills',
       /class="nav" id="d-nav"/.test(dh) && !/<!--nav-->/.test(dh));

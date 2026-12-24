@@ -24,15 +24,18 @@
 (function () {
   'use strict';
 
-  /** The scene block the widget needs: hub /config's captcha, or window.GLM_MINT_SCENE. */
-  /** @typedef {{ scene: string, prefix: string, region?: string, lang?: string, sdkUrl?: string, from?: string }} Scene */
+  /** The scene block the widget needs: hub /config's captcha, or window.GLM_MINT_SCENE.
+   *  `mode` names the Aliyun widget layout: 'popup' (a button opens the challenge,
+   *  the minter's shape) or 'embed' (the challenge sits inline in the element,
+   *  what z.ai's own sign-in page draws). */
+  /** @typedef {{ scene: string, prefix: string, region?: string, lang?: string, sdkUrl?: string, mode?: string, from?: string }} Scene */
 
   /** The options object this file hands the Aliyun SDK: the same shape the z.ai
    *  site's popupCaptcha passes (no captchaVerifyCallback — that switch selects
    *  the SDK's verifyType 2.0 path, whose callback object is the failover
    *  blob F002-rejected upstream; verifyType 3.0 answers through `success`). */
   /** @typedef {{
-   *   SceneId: string, prefix: string, mode: string, element: string, button: string,
+   *   SceneId: string, prefix: string, mode: string, element: string, button?: string,
    *   region: string, language: string,
    *   success: (param: any) => void,
    *   fail: (reason: any) => void,
@@ -48,7 +51,7 @@
    *   uuid: () => string,
    *   mintCaptcha: (scene: Scene) => Promise<any>,
    *   mintCaptchaSerialized: (sceneOverride?: string) => Promise<string>,
-   *   mintCaptchaIn: (host: HTMLElement, sceneOverride?: string) => Promise<string>,
+   *   mintCaptchaIn: (host: HTMLElement, sceneOverride?: string, modeOverride?: string) => Promise<string>,
    *   GLMError: (message: string, code?: number) => Error & { code?: number }
    * }} GlmClient */
 
@@ -145,7 +148,7 @@
   /* ---- hidden-element plumbing (mirrors the observed DOM behaviour) ---- */
 
   /** The SDK parks its widget instance on this object, which is all `instance` is. */
-  /** @param {Document} doc @returns {{ el: HTMLElement, btn: HTMLElement, instance?: any }} */
+  /** @param {Document} doc @returns {{ el: HTMLElement, btn: HTMLElement | null, instance?: any }} */
   function ensureEls(doc) {
     var el = doc.getElementById('glm-captcha-el');
     if (!el) {
@@ -167,7 +170,7 @@
 
   /* ---- REAL mode: run the widget hidden and resolve the param ---- */
 
-  /** @param {Scene} scene @param {{ el: HTMLElement, btn: HTMLElement, instance?: any }} els
+  /** @param {Scene} scene @param {{ el: HTMLElement, btn: HTMLElement | null, instance?: any }} els
    *  @param {ClientWindow} fwin the document the widget lives in (a fresh
    *  hidden iframe for the minter, the page itself for the visible sign-in one)
    *  @param {Document} fdoc
@@ -189,8 +192,9 @@
       function failWith(why) {
         settle(GLMError('captcha failed: ' + (why && (why.code || why.msg) || String(why || 'unknown'))));
       }
+      var embed = scene.mode === 'embed';
       function click() {
-        if (!done) els.btn.click();
+        if (!done && els.btn) els.btn.click();
       }
       var fails = 0;
 
@@ -202,27 +206,31 @@
       s.src = scene.sdkUrl || SDK_URL;
       s.onload = function () {
         try {
-          // Exactly the option shape the z.ai site's popupCaptcha uses: the
-          // verifyType 3.0 exchange answers through `success` with the accepted
-          // btoa({certifyId, sceneId, isSign, securityToken}) blob. Do NOT pass
-          // captchaVerifyCallback: its presence selects the 2.0 path and makes
-          // the SDK hand back the failover object {sceneId, certifyId,
-          // deviceToken, data} instead, which chat.z.ai rejects (F002).
-          /** @type {(opts: AliyunOptions) => void} */ (fwin.initAliyunCaptcha)({
+          // Exactly the option shape the z.ai site passes: popup keeps the
+          // button-triggered popupCaptcha shape; embed is the sign-in page's
+          // inline widget (no button, the element itself draws the challenge).
+          // Neither passes captchaVerifyCallback: its presence selects the 2.0
+          // path and makes the SDK hand back the failover object
+          // {sceneId, certifyId, deviceToken, data} instead, which chat.z.ai
+          // rejects (F002). verifyType 3.0 answers through `success` with the
+          // btoa({certifyId, sceneId, isSign, securityToken}) blob.
+          /** @type {AliyunOptions} */
+          var opts = {
             SceneId: scene.scene,
             prefix: scene.prefix,
-            mode: 'popup',
+            mode: embed ? 'embed' : 'popup',
             element: '#' + els.el.id,
-            button: '#' + els.btn.id,
             region: scene.region || 'sgp',
             language: scene.lang || 'en',
             success: function (param) { settle(null, param); },
             // The site restarts the challenge on `fail` rather than rejecting;
             // two restarts then give up so a deterministic failure cannot spin.
+            // Embed has no trigger button to restart it, so the widget's own UI
+            // retries and the third `fail` rejects.
             fail: function (reason) {
               if (done) return;
               if (fails++ >= 2) failWith(reason);
-              else setTimeout(click, 300);
+              else if (!embed) setTimeout(click, 300);
             },
             onError: function (reason) { failWith(reason); },
             onClose: function () { settle(GLMError('captcha closed before it verified')); },
@@ -231,14 +239,16 @@
               // Popup mode binds the challenge to button.onclick; the site
               // clicks as soon as the instance resolves, and clicking earlier
               // (before the async verifyType 3.0 init settles) gets an error.
-              click();
+              if (!embed) click();
             },
             slideStyle: { width: 320, height: 40 },
-          });
+          };
+          if (!embed && els.btn) opts.button = '#' + els.btn.id;
+          /** @type {(opts: AliyunOptions) => void} */ (fwin.initAliyunCaptcha)(opts);
           // If getInstance never fires, nudge the trigger a few times at
           // growing gaps. Never a loop: each click can restart the challenge.
           var waits = [3000, 8000, 10000, 10000];
-          (function poke(i) {
+          if (!embed) (function poke(i) {
             if (done || i >= waits.length) return;
             setTimeout(function () { click(); poke(i + 1); }, waits[i]);
           })(0);
@@ -341,8 +351,8 @@
    * until the mint timeout. One solve per page load covers both flows here. */
   var inlineSeq = 0;
   var inlineUsed = false;
-  /** @param {HTMLElement} host @param {string} [sceneOverride] @returns {Promise<string>} */
-  function mintCaptchaIn(host, sceneOverride) {
+  /** @param {HTMLElement} host @param {string} [sceneOverride] @param {string} [modeOverride] @returns {Promise<string>} */
+  function mintCaptchaIn(host, sceneOverride, modeOverride) {
     if (inlineUsed) {
       return Promise.reject(GLMError('this page already solved its captcha; reload it to solve another'));
     }
@@ -356,7 +366,19 @@
           region: scene.region,
           lang: scene.lang,
           sdkUrl: scene.sdkUrl,
+          mode: scene.mode,
           from: 'requested scene',
+        };
+      }
+      if (scene && modeOverride) {
+        scene = {
+          scene: scene.scene,
+          prefix: scene.prefix,
+          region: scene.region,
+          lang: scene.lang,
+          sdkUrl: scene.sdkUrl,
+          mode: String(modeOverride),
+          from: scene.from,
         };
       }
       if (!scene || !scene.scene || !scene.prefix) {
@@ -369,13 +391,18 @@
       el.id = 'glm-captcha-inline-' + n;
       el.className = 'glm-captcha-inline';
       host.appendChild(el);
-      var btn = document.createElement('button');
-      btn.id = 'glm-captcha-inline-btn-' + n;
-      btn.className = 'glm-captcha-inline';
-      btn.type = 'button';
-      btn.textContent = 'solve the captcha';
-      host.appendChild(btn);
-      var busy = [el, btn];
+      var btn = null;
+      // A popup scene needs a trigger button; an embed scene draws the
+      // challenge inside `el` itself, with no button to click.
+      if (scene.mode !== 'embed') {
+        btn = document.createElement('button');
+        btn.id = 'glm-captcha-inline-btn-' + n;
+        btn.className = 'glm-captcha-inline';
+        btn.type = 'button';
+        btn.textContent = 'solve the captcha';
+        host.appendChild(btn);
+      }
+      var busy = btn ? [el, btn] : [el];
       return runWidget(scene, { el: el, btn: btn }, win, document).then(function (param) {
         inlineUsed = true;
         // The SDK hands back the param as a JSON string already; wrapping that

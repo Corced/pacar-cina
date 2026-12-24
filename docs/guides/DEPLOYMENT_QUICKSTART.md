@@ -84,7 +84,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 ## Gap 2: Aliyun Captcha
 
 1. Sign up at <https://www.alibabacloud.com/product/captcha>. Check <https://free.aliyun.com> for current trial packs. Pricing is pay-as-you-go; there is no standing free quota.
-2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID and client prefix. The z.ai values observed in its SDK are scene `didk33e0` and prefix `no8xfe`; that is a popup scene, and the Accounts-tab account form pins the same `didk33e0` for `z.ai` on `chat.z.ai` (`xswyjefn` on other hosts). The embed scene `36qgs6xb` is not the sign-in one.
+2. In the Captcha 2.0 console, create a Scene in the region you will use. For the intl edition that is Singapore (`sgp`). Record the Scene ID and client prefix. The z.ai values observed in its SDK are scene `didk33e0` and prefix `no8xfe` for the chat popup, and scene `36qgs6xb` for the sign-in embed widget; the Accounts-tab account form pins `36qgs6xb` with `mode 'embed'` for `z.ai`.
 3. Put those values in `.env`. Add a RAM user's AccessKey pair (policy `AliyunYundunAFSFullAccess`) from the Aliyun console so the hub calls the signed `VerifyIntelligentCaptcha` API instead of the unsigned fallback Aliyun refuses:
 
    ```bash
@@ -100,7 +100,7 @@ There is no `GLM_CHAT_SUFFIX` variable. A suffix is part of the model id.
 
 With both RAM keys set, the hub signs a `VerifyIntelligentCaptcha` call (2023-03-05, ACS3-HMAC-SHA256, `server/aliyun-sign.mjs`) against the endpoint that matches `GLM_CAPTCHA_REGION` (`sgp` → `captcha.ap-southeast-1.aliyuncs.com`, `cn` → `captcha.cn-shanghai.aliyuncs.com`; `GLM_CAPTCHA_VERIFY_HOST` overrides it for a stub). Only `VerifyResult: true` with `VerifyCode: T001` counts as valid; `T002`/`T005` and an API error or timeout leave the value `unverified`, never valid. With the keys unset the hub falls back to an unsigned POST of `{sceneId, appkey, data}` to `GLM_CAPTCHA_VERIFY_URL`, which the live Aliyun host refuses; that path stays for local stubs. Setting only one of the pair turns signing off and leaves every source idle with the reason. The keys are never published on `/status` or `/config`, nor logged. See `../research/FREE_TIER_RESEARCH.md` §1.
 
-The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap. The Account form pins the sign-in popup scene `didk33e0` for `z.ai` (`public/accounts.js`); it is not claimed to mint in the minter page.
+The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap. The Account form pins the sign-in embed scene `36qgs6xb` for `z.ai` (`public/accounts.js`); it is not claimed to mint in the minter page.
 
 ## Gap 4: minter tab stability
 
