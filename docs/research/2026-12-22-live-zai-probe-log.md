@@ -19,10 +19,19 @@ password, session token or Aliyun key appears here.
   the site's own headers: `X-WebUI-CSRF: 1` with `?session_mode=token_v2` or
   `cookie_v2` (the `C3()` path returns `data.{token,user}`), or a legacy
   `X-Device-ID` (`/^uid_[A-Za-z0-9]{7,}$/` from Local Storage `_arms_uid`).
-  The hub sends only `content-type: application/json` and no `session_mode`; a
-  live probe with `?session_mode=token_v2` and no CSRF header answered 403
-  `CSRF_HEADER_REQUIRED`, with it 400 captcha. `GET` on the sign-in path is 405
-  JSON; `GET /api/v1/auths/signout` is 200.
+  Live probes: `?session_mode=token_v2` with no CSRF header answered 403
+  `CSRF_HEADER_REQUIRED`, with `X-WebUI-CSRF: 1` and no `Origin` answered 403
+  `{"detail":{"code":"CSRF_ORIGIN_REJECTED"}}`, with CSRF **and**
+  `Origin: https://chat.z.ai` answered 400 `The captcha verification failed.`
+  The refresh path behaves the same: no origin → 403 `CSRF_ORIGIN_REJECTED`,
+  with origin → 401 `SESSION_MISSING` for `{}`. A legacy-mode sign-in (no CSRF,
+  no `session_mode`, origin only) also answered 400 captcha. `GET` on the
+  sign-in path is 405 JSON; `GET /api/v1/auths/signout` is 200.
+  **Wired afterwards:** the hub sends the declared URL's origin on the login
+  and the refresh, and for a non-legacy mode (`GLM_ZAI_SESSION_MODE`, default
+  `token_v2`; `cn` defaults to `legacy`) adds `?session_mode=<mode>` and
+  `X-WebUI-CSRF: 1` to the login. A live `token_v2` login with a bogus
+  `captcha_verify_param` now reaches the captcha check (400), not a CSRF 403.
 - The `prod-fe-1.2.111` `captcha-D0LVr3lQ.js` exports three blocks:
   - `t` (exported as `C`): `SCENE_ID: "36qgs6xb"`, `MODE: "embed"`, prefix
     `no8xfe`, region `sgp`.
@@ -43,8 +52,9 @@ password, session token or Aliyun key appears here.
   `mode: 'embed'` (no trigger button), and `public/glm-client.js` gained a
   `modeOverride` on `mintCaptchaIn` so the minter's popup shape stays default.
   Every live sign-in is still refused with 400 captcha until a real
-  browser-solved embed param is sent with the site's headers; the hub does not
-  send those headers.
+  browser-solved embed param is sent; the hub's CSRF/session_mode/Origin
+  headers were added on 2026-12-23 (see above), but no real solved param has
+  been tried yet.
 
 ## 2. "200 with unreadable body" was an SSE error envelope
 

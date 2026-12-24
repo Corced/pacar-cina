@@ -1330,6 +1330,9 @@ try {
     const first = await chat7();
     check('the first call fetches a token through the declared login and forwards',
       first.status === 200 && logins.length === 1 && refreshes.length === 0
+        && logins[0].url === '/auth/login?session_mode=token_v2'
+        && logins[0].headers['x-webui-csrf'] === '1'
+        && logins[0].headers.origin === 'http://127.0.0.1:' + LOGIN_PORT
         && logins[0].body.email === 'acct@example.com'
         && logins[0].body.password === 'pw-never-listed'
         && seen.length === 1 && seen[0].headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20),
@@ -1354,6 +1357,7 @@ try {
     check('the refresh sent the refused token as a bearer, the csrf header and an empty object body',
       refHit.headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20)
         && refHit.headers['x-webui-csrf'] === '1'
+        && refHit.headers.origin === 'http://127.0.0.1:' + LOGIN_PORT
         && refHit.body && Object.keys(refHit.body).length === 0,
       'auth=' + String(refHit.headers.authorization).slice(0, 24) + '… csrf='
         + refHit.headers['x-webui-csrf'] + ' body=' + JSON.stringify(refHit.body));
@@ -1542,11 +1546,12 @@ try {
 
     const probeHit = logins[logins.length - 1] || {};
     check("a contributor cannot bring a login contract — the operator's declared URL is what was called",
-      probeHit.url === '/auth/login'
+      probeHit.url === '/auth/login?session_mode=token_v2'
+        && probeHit.headers['x-webui-csrf'] === '1'
         && (probeHit.body || {}).email === 'throwaway-a@example.com'
         && (probeHit.body || {}).password === 'pw-contrib-a'
         && probeHit.body.loginUrl === undefined,
-      'the login stub saw ' + probeHit.url + ' for '
+      'the login stub saw ' + probeHit.url + ' csrf=' + probeHit.headers['x-webui-csrf'] + ' for '
         + JSON.stringify((probeHit.body || {}).email));
 
     // The form's solved widget travels with the contribution: the login spends

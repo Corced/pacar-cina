@@ -352,6 +352,20 @@ const UPSTREAM_KEY_SOURCES = ['z.ai', 'cn'];
  * product (OOS-04): a wrong guess is the operator's to correct, never the
  * hub's to invent. Unset, the account sits `unconfigured` and says so —
  * nothing pretends. */
+/* chat.z.ai's client tags an auth call with the session mode it wants: a
+ * `session_mode=` query plus `X-WebUI-CSRF: 1` for token_v2/cookie_v2, none
+ * for legacy (which optionally carries `X-Device-ID`). The hub sends what the
+ * operator declared; `legacy` is the no-extra-headers shape. `z.ai` defaults to
+ * `token_v2` because the live bundle's AuthPage chooses it when the site's
+ * /api/config lists it (observed 2026-12-23); set `legacy` to turn it off. */
+const SESSION_MODES = ['legacy', 'token_v2', 'cookie_v2'];
+function declaredSessionMode(raw, fallback) {
+  const s = String(raw || '').trim().toLowerCase();
+  if (!s) return fallback;
+  if (SESSION_MODES.includes(s)) return s;
+  log('ignoring unknown session mode "' + s + '"; using ' + fallback + ' (one of ' + SESSION_MODES.join(', ') + ')');
+  return fallback;
+}
 const UPSTREAM_ACCOUNTS = [
   {
     id: 'z.ai',
@@ -360,6 +374,7 @@ const UPSTREAM_ACCOUNTS = [
     loginUrl: String(process.env.GLM_ZAI_LOGIN_URL || '').trim(),
     refreshUrl: String(process.env.GLM_ZAI_REFRESH_URL || '').trim(),
     tokenField: String(process.env.GLM_ZAI_TOKEN_FIELD || 'token').trim(),
+    sessionMode: declaredSessionMode(process.env.GLM_ZAI_SESSION_MODE, 'token_v2'),
   },
   {
     id: 'cn',
@@ -368,6 +383,7 @@ const UPSTREAM_ACCOUNTS = [
     loginUrl: String(process.env.GLM_CN_LOGIN_URL || '').trim(),
     refreshUrl: String(process.env.GLM_CN_REFRESH_URL || '').trim(),
     tokenField: String(process.env.GLM_CN_TOKEN_FIELD || 'token').trim(),
+    sessionMode: declaredSessionMode(process.env.GLM_CN_SESSION_MODE, 'legacy'),
   },
 ];
 const ACCOUNT_RELOGIN_COOLDOWN_MS = Math.max(
@@ -1208,6 +1224,7 @@ for (const a of UPSTREAM_ACCOUNTS) {
     loginUrl: a.loginUrl,
     refreshUrl: a.refreshUrl,
     tokenField: a.tokenField || 'token',
+    sessionMode: a.sessionMode || 'legacy',
     configured,
     token: '',                       // the live session token, held in memory only
     tokenAt: null,
@@ -2964,6 +2981,24 @@ function operatorRefreshUrl(source) {
   return a ? a.refreshUrl : '';
 }
 
+function operatorSessionMode(source) {
+  const a = UPSTREAM_ACCOUNTS.find((x) => x.id === source);
+  return (a && a.sessionMode) || 'legacy';
+}
+
+/* The Origin a browser sends on the site's own POST: the declared URL's origin,
+ * nothing else. A live probe on 2026-12-23 showed chat.z.ai answers 403
+ * CSRF_ORIGIN_REJECTED to a CSRF-tagged login or refresh without it, and
+ * reaches the captcha check with it. Empty for a non-http(s) URL. */
+function originOf(u) {
+  try {
+    const x = new URL(u);
+    return x.protocol === 'http:' || x.protocol === 'https:' ? x.origin : '';
+  } catch {
+    return '';
+  }
+}
+
 function upstreamCredentials(source) {
   const now = Date.now();
   const pool = [...state.upstreamKeys.values()]
@@ -3027,13 +3062,14 @@ async function accountRefresh(acct, cause) {
   try {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), UPSTREAM.timeoutMs);
+    const refreshOrigin = originOf(acct.refreshUrl);
     const r = await fetch(acct.refreshUrl, {
       method: 'POST',
-      headers: {
+      headers: Object.assign({
         'content-type': 'application/json',
         'x-webui-csrf': '1',
         authorization: 'Bearer ' + acct.token,
-      },
+      }, refreshOrigin ? { origin: refreshOrigin } : {}),
       body: '{}',
       signal: ctrl.signal,
     });
@@ -3112,9 +3148,23 @@ async function accountRelogin(acct, cause, captchaParam) {
     const timer = setTimeout(() => ctrl.abort(), UPSTREAM.timeoutMs);
     const body = { email: acct.email, password: acct.password };
     if (spent && spent.param) body.captcha_verify_param = spent.param;
-    const r = await fetch(acct.loginUrl, {
+    // chat.z.ai's client asks for token_v2/cookie_v2 with `session_mode=` on
+    // the URL and `X-WebUI-CSRF: 1`; legacy is the bare POST. The URL is the
+    // operator's declared one; only the query tag named by their mode is added.
+    // Origin is the declared origin (a browser sends it; the site rejects a
+    // CSRF-tagged call without it with 403 CSRF_ORIGIN_REJECTED).
+    const sessionMode = acct.sessionMode || operatorSessionMode(src);
+    const mode = sessionMode && sessionMode !== 'legacy' ? sessionMode : '';
+    const loginUrl = mode
+      ? acct.loginUrl + (acct.loginUrl.includes('?') ? '&' : '?') + 'session_mode=' + encodeURIComponent(mode)
+      : acct.loginUrl;
+    const headers = { 'content-type': 'application/json' };
+    if (mode) headers['x-webui-csrf'] = '1';
+    const loginOrigin = originOf(acct.loginUrl);
+    if (loginOrigin) headers.origin = loginOrigin;
+    const r = await fetch(loginUrl, {
       method: 'POST',
-      headers: { 'content-type': 'application/json' },
+      headers,
       body: JSON.stringify(body),
       signal: ctrl.signal,
     });
