@@ -528,16 +528,48 @@ function promptOf(messages) {
   return (Array.isArray(messages) ? messages : []).map(textOf).filter(Boolean).join('\n\n').trim();
 }
 
+/* What the site's own request carries that a bare fetch does not: the page's
+ * origin, the language and the browser's agent. Shapes only, the same way
+ * FE_VERSION is a shape — never a credential. */
+const ZAI_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+  + '(KHTML, like Gecko) Chrome/146.0.0.0 Safari/537.36';
+function browserShapedHeaders(origin) {
+  const h = { 'accept-language': 'en-US', accept: '*/*', 'user-agent': ZAI_UA };
+  if (origin) h.origin = origin;
+  return h;
+}
+
+/* The site's own client sends the timestamp it signed in the URL query as
+ * `…&signature_timestamp=<js>` (ChatPage-*.js; a browser-captured param
+ * replayed from node without the query was refused `verify_failed`,
+ * 2026-12-26). So the signature, its timestamp and the query carrying it are
+ * built in one place and travel together. The site's other device fields
+ * (screen_*, timezone, referrer…) are NOT sent: the hub has no browser to read
+ * them from, and inventing them would be a fabricated fingerprint. */
 function signZai(prompt, token) {
   const timestamp = String(Date.now());
   const userID = userIdFromToken(token);
+  const requestId = randomUuid();
   const bucket = Math.floor(Date.now() / SIGN_BUCKET_MS);
   const wKey = createHmac('sha256', SIGN_SALT).update(String(bucket)).digest('hex');
-  const dataToSign = 'requestId,' + randomUuid() + ',timestamp,' + timestamp
+  const dataToSign = 'requestId,' + requestId + ',timestamp,' + timestamp
     + ',user_id,' + userID
     + '|' + Buffer.from(prompt, 'utf8').toString('base64')
     + '|' + timestamp;
-  return createHmac('sha256', wKey).update(dataToSign).digest('hex');
+  return {
+    signature: createHmac('sha256', wKey).update(dataToSign).digest('hex'),
+    timestamp,
+    query: 'timestamp=' + timestamp + '&requestId=' + requestId
+      + '&user_id=' + encodeURIComponent(userID)
+      + '&user_agent=' + encodeURIComponent(ZAI_UA) + '&language=en-US'
+      + '&signature_timestamp=' + timestamp,
+  };
+}
+
+/* The chat URL the site actually calls: the declared path plus the query the
+ * signature was computed against. */
+function signedPath(path, signed) {
+  return path + (path.includes('?') ? '&' : '?') + signed.query;
 }
 
 
@@ -2924,17 +2956,18 @@ async function probeWithKey(source, key, tag, egress) {
    * perfectly good token, and the gate would blame the credential. One prompt,
    * signed with the probed key the same way the forward signs `promptOf`. */
   const prompt = 'ping';
+  const signed = signZai(prompt, key);
   try {
-    const r = await egressForward(UPSTREAM.url.replace(/\/+$/, ''), via.path, {
+    const r = await egressForward(UPSTREAM.url.replace(/\/+$/, ''), signedPath(via.path, signed), {
       method: 'POST',
-      headers: {
+      headers: Object.assign({
         'content-type': 'application/json',
         authorization: 'Bearer ' + key,
         'x-fe-version': FE_VERSION,
         'x-region': via.region,
         'x-glm-caller': tag,
-        'x-signature': signZai(prompt, key),
-      },
+        'x-signature': signed.signature,
+      }, browserShapedHeaders(originOf(UPSTREAM.url))),
       body: JSON.stringify({
         model: 'glm-5.3',
         messages: [{ role: 'user', content: prompt }],
@@ -3192,10 +3225,16 @@ async function accountRelogin(acct, cause, captchaParam) {
     const loginUrl = mode
       ? acct.loginUrl + (acct.loginUrl.includes('?') ? '&' : '?') + 'session_mode=' + encodeURIComponent(mode)
       : acct.loginUrl;
-    const headers = { 'content-type': 'application/json' };
-    if (mode) headers['x-webui-csrf'] = '1';
+    // The live sign-in capture (2026-12-26) carries origin, `x-region:
+    // overseas`, `x-webui-csrf: 1` and the browser's language/agent; the hub
+    // sent only content-type, csrf and origin, which is what the site's own
+    // client does not do. A refusal still stays a refusal — this is the wire
+    // shape, not a bypass.
     const loginOrigin = originOf(acct.loginUrl);
-    if (loginOrigin) headers.origin = loginOrigin;
+    const headers = Object.assign({ 'content-type': 'application/json' },
+      browserShapedHeaders(loginOrigin),
+      { 'x-region': (SOURCES[src] && SOURCES[src].region) || CONFIG.upstream.region });
+    if (mode) headers['x-webui-csrf'] = '1';
     const r = await fetch(loginUrl, {
       method: 'POST',
       headers,
@@ -4697,11 +4736,19 @@ const server = createServer(async (req, res) => {
         // the upstream's own logs; the name never does. Unknown headers are
         // ignored by an HTTP peer, and the signature does not cover it.
         headers['x-glm-caller'] = tag;
+        // What the site's own client sends beside the signature: its origin,
+        // language and browser agent. chat.z.ai's own fetch carries all three;
+        // a node fetch carries none by default (UA `node`).
+        Object.assign(headers, browserShapedHeaders(originOf(dest.origin)));
         // The signature covers the prompt, so it must be computed from the same
         // prompt the body carries — and from the key the request actually
         // carries, since the account id inside it is part of what is signed.
-        headers['x-signature'] = signZai(prompt, cred.key);
-        up = await egressForward(dest.origin, dest.path, {
+        // Its timestamp rides the URL query as `signature_timestamp`, the way
+        // the site's client pairs them: dropping the query made the same param
+        // fail with verify_failed on a live replay.
+        const signed = signZai(prompt, cred.key);
+        headers['x-signature'] = signed.signature;
+        up = await egressForward(dest.origin, signedPath(dest.path, signed), {
           method: 'POST',
           headers,
           body: JSON.stringify(payload),

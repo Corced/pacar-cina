@@ -9,7 +9,7 @@ and open gaps, `README_REFERENCE.md` for every route and setting, and `DEPLOYMEN
 hosting the frontend and backend. Credential sources are in
 `DEPLOYMENT_QUICKSTART.md`.
 
-It is deliberately dependency-free: no `npm install`, no bundler, no build step between
+It is deliberately dependency-light: no `npm install`, no bundler, no build step between
 the file you read and the file the browser runs. Plain HTML, CSS and ES5-ish
 `var`/`function` JavaScript, typed with JSDoc comments instead of TypeScript.
 
@@ -73,8 +73,8 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's and sidecar's self-tests, all
-exit 0. Five are behavioural and carry **558 assertions** (76 hub, 198 config,
-9 multi-partner, 197 chat, 78 people); the rest check structure and
+exit 0. Five are behavioural and carry **561 assertions** (76 hub, 198 config,
+9 multi-partner, 200 chat, 78 people); the rest check structure and
 documentation. The chain also runs the standalone `zai-bridge` service tests
 (151 tests, local stubs only).
 

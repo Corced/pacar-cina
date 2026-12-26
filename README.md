@@ -1,6 +1,6 @@
 # glm2api · captcha minter
 
-A small, dependency-free Node service that runs a browser-backed Aliyun captcha minter and an OpenAI-shaped chat relay. The hub serves the pages, API, role gates, WebSocket mint socket and chat endpoints from one process on one port. There is no separate frontend deployment.
+A small, dependency-light Node service that runs a browser-backed Aliyun captcha minter and an OpenAI-shaped chat relay. The hub serves the pages, API, role gates, WebSocket mint socket and chat endpoints from one process on one port. There is no separate frontend deployment.
 
 Written and maintained by **Corced**.
 
@@ -53,14 +53,14 @@ app/
 │   └── archive/         historical evidence ledger
 ├── check-*.mjs          proof suites
 ├── doctor.mjs           gap report and live upstream probe
-└── package.json         zero-dependency scripts
+└── package.json         no-dependency scripts today
 ```
 
 No runtime dependencies. No build step between source and browser. No separate frontend process.
 
 ## Maintaining this repo
 
-- **Keep it dependency-free:** Do not introduce runtime `npm` packages or a frontend bundler. Client scripts in `public/` use plain JS with `// @ts-check` JSDoc types.
+- **Limit dependencies:** Node's built-ins first; do not introduce a runtime `npm` package or a frontend bundler without a written reason in `design.md` and `CHANGELOG.md`. Client scripts in `public/` use plain JS with `// @ts-check` JSDoc types.
 - **Run the full suite before committing:** `npm run check` verifies HTML structure, internal/doc links, JSDoc types, hub/chat/people behaviour, and doc-to-code alignment (`check-docs.mjs` also enforces that this `README.md` stays under 6000 bytes).
 - **Keep config and docs in sync:** Any new or renamed `GLM_*` environment variable must be reflected in `.env.example` and documented, or `check-docs.mjs` will fail.
 - **Closing open gaps:** When closing a gap in [HANDOFF.md](docs/archive/HANDOFF.md), record the date, exact command, and observed output, and lower the numbered-gap floor in `check-docs.mjs` and `doctor.mjs` in the same edit.

@@ -173,3 +173,39 @@ password, session token or Aliyun key appears here.
   so the signed `VerifyIntelligentCaptcha` call and 9Router remain untested
   against the live services. No account contribution has succeeded: every live
   sign-in answered 400 "The captcha verification failed."
+
+## 8. 2026-12-27: the wire shape the site's client actually sends
+
+The hub's chat forward and login were missing headers and a query the site's
+own client sends. Checked against the public bundles (`ChatPage-*.js`,
+`zai-index-1.2.112.js`) and the 2026-12-26 captures:
+
+- **Chat URL carries the signature's timestamp.** The site calls
+  `POST /api/v2/chat/completions?<urlParams>&signature_timestamp=<ts>` where
+  `<ts>` is the same timestamp the `x-signature` covers (`{signature, timestamp}`
+  from `Yoe(sortedPayload, prompt, ts)`) and `urlParams` is a URLSearchParams of
+  `timestamp, requestId, user_id, …`. Dropping the query while keeping the same
+  param was replay-4's `verify_failed`, so the hub now appends
+  `timestamp`, `requestId`, `user_id`, `user_agent`, `language` and
+  `signature_timestamp` (`signZai()` returns the query with the signature,
+  `signedPath()` appends it). The site's browser-only fields (`screen_*`,
+  timezone, `referrer`…) are NOT fabricated — the hub has no browser to read
+  them from.
+- **Chat headers.** The site sends `origin`, `accept-language`, `accept` and a
+  real Chrome `user-agent`; the hub sent only content-type, authorization,
+  `x-fe-version`, `x-region`, `x-glm-caller`, `x-signature` (a node fetch's UA
+  is `node`). Those three now ride along (`browserShapedHeaders()`); the bearer
+  still goes alone — the hub holds no `cookie` jar and the refresh cookie stays
+  off chat calls (check-chat §6b-ii).
+- **Login headers.** The live sign-in capture (`manual-login.log`) carries
+  `origin`, `x-region: overseas`, `x-webui-csrf: 1`, `accept-language` and the
+  browser agent. `accountRelogin()` now sends `x-region`, `accept-language`,
+  `accept` and the browser agent beside the existing CSRF/origin pair.
+- **What did not change.** A guest token (`GET /api/v1/auths/`, 278 chars,
+  role `guest`) called with the new wire shape still answered 200 SSE
+  `FRONTEND_CAPTCHA_REQUIRED [missing_param]` — the per-message param is the
+  gate, and one live param is single-use. No chat success was observed from
+  this machine; the wire fix removes hub-side drift, not the captcha gate.
+- **Policy note.** `AGENTS.md` / `REQ-03` moved from "zero runtime dependencies"
+  to "limit runtime dependencies": Node's built-ins first, a new package needs a
+  written reason. No package was added in this pass.

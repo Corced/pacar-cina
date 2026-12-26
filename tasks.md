@@ -232,6 +232,17 @@ Acceptance criteria:
 3. The card is pinned by a check. - Met: `check-config.mjs` asserts the card, the role filter and the shortcut (198 assertions, ledger 558).
 Notes: **Done.** `docs/guides/HOW-TO-CONTRIBUTE.md` and `STEP-BY-STEP.md` remain the full versions and are named in the card's closing hint.
 
+TASK-16
+Status: DONE
+Priority: P1
+Depends on: none
+Description: Close the gap between the hub's chat forward / login and the wire shape chat.z.ai's own client sends: pair `x-signature` with the `signature_timestamp` URL query (`timestamp`, `requestId`, `user_id`, `user_agent`, `language`), and send `origin`, `accept-language`, `accept`, a browser `user-agent` and (on the login) `x-region` beside the existing headers. Do not fabricate the site's browser-only device fields, and keep the refresh cookie off chat calls and logins.
+Acceptance criteria:
+1. The signature and the query come from one timestamp. - Met: `signZai()` returns `{signature, timestamp, query}`; `signedPath()` appends it in the chat forward and `probeWithKey()`.
+2. The headers the site sends and a node fetch does not are present on both calls, and the login carries `x-region`. - Met: `browserShapedHeaders(origin)` + `x-region` in `accountRelogin()`; `check-chat.mjs` asserts all of them.
+3. The check suite pins the shape. - Met: `check-chat.mjs` 200 assertions, ledger 561; probe log §8 records the live guest answer (`FRONTEND_CAPTCHA_REQUIRED [missing_param]`, unchanged — no chat success observed).
+Notes: **Done.** Docs: `design.md` §2.7/§2.7a, `requirements.md` REQ-58, `docs/reference/server/codemap.md`, `CHANGELOG.md`. Same pass: dependency policy reworded to "limit dependencies" (`AGENTS.md`, `REQ-03`, `maintain.md`, `design.md`, `README.md`, `START-HERE.md`, `codemap.md`).
+
 ---
 
 ## Blocked

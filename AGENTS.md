@@ -6,7 +6,7 @@ The full codemap is at `docs/reference/codemap.md`. For status, read
 
 ## What this project is
 
-One dependency-free Node process that serves the dashboard, role gates, WebSocket
+One Node process that serves the dashboard, role gates, WebSocket
 mint socket, and an OpenAI-compatible chat surface from one port. The hub keeps
 the real state; the browser pages are the surface. The minted pool is single-use
 captcha params, not upstream credentials. Sessions are HMAC-signed cookies with
@@ -22,9 +22,11 @@ Work from the existing check suite. Run `npm run check` before and after any
 change. The suites are the proof; a plausible-looking edit without a passing
 suite is not done.
 
-Do not add a runtime `npm` dependency. The project's premise is zero runtime
-dependencies. If a problem looks like it needs one, that is a design question,
-not a license to add a package.
+Do not add a runtime `npm` dependency unless a named problem cannot be solved with
+Node's built-ins, and say why in the same change (CHANGELOG + `design.md`). Most
+needs are covered without one — the hub, its socket, its SOCKS5 client and
+`browser-login.mjs` are all built-ins only. "Limit dependencies" is the rule;
+zero is the default state, not a dogma.
 
 Do not fake an upstream answer. The hub refuses honestly when it cannot do
 something: 501 with a reason, `unverified` instead of `valid`, a labelled demo
@@ -58,11 +60,11 @@ not access control.
 - `deploy.md` — deployment steps for both targets.
 - `maintain.md` — monitoring, dependency, change, and lifecycle rules.
 - `CHANGELOG.md` — history and current entry.
-- `package.json` — zero-dependency scripts.
+- `package.json` — dependency-limited scripts (none today)
 
 ## Critical constraints
 
-DO NOT add a runtime `npm` dependency because the project is zero-runtime-dependency by design.
+DO NOT add a runtime `npm` dependency without a written reason — limit dependencies, prefer Node's built-ins.
 DO NOT fake an upstream answer; refuse honestly when the hub cannot do something.
 DO NOT move a permission check into the navigation; every route enforces its own role.
 DO NOT remove or rename a route, gate, pool rule, or dashboard item without updating `requirements.md`, `design.md`, `tasks.md`, and `CHANGELOG.md`.

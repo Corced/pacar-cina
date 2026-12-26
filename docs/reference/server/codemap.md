@@ -198,8 +198,12 @@ POST /v1/chat/completions → readBody → resolveModel(model)
                      features{image_generation, web_search, auto_web_search,
                      preview_mode, flags, enable_thinking} from the suffix;
                      headers: authorization, x-fe-version, x-region,
-                     x-glm-caller=tag (tag, never the name),
-                     x-signature = signZai(prompt, key) (HMAC-SHA256 over a
+                     x-glm-caller=tag (tag, never the name), origin,
+                     accept-language, accept, browser user-agent,
+                     x-signature; the URL carries the query signZai()
+                     returns (timestamp, requestId, user_id, user_agent,
+                     language, signature_timestamp) so the signed timestamp
+                     rides the wire with the signature (HMAC-SHA256 over a
                      bucketed key, requestId/timestamp/user_id + base64 prompt);
                      AbortController at UPSTREAM.timeoutMs;
                      401/403/429 → unshift the entry back (unspent), respond

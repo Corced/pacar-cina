@@ -13,7 +13,8 @@ Aliyun instead of trusting them.
 It is a **consent surface**: anyone connecting lends a browser tab and a network
 address. The pages say so, and nothing claims more than it does.
 
-Zero runtime dependencies is a hard constraint. No `npm install` may become
+Runtime dependencies are limited on purpose (none today): Node's built-ins come
+first, and a new package needs a written reason. No `npm install` may become
 necessary; `server/ws.mjs` exists because a WebSocket library would have broken
 it. Everything lives under `app/`.
 
@@ -45,7 +46,7 @@ jobs, donations and the chat ledger never do). `docs/archive/HANDOFF.md` is the 
 | `docs/guides/DEPLOYMENT_QUICKSTART.md` | free-tier credential runbooks and the external gap checks |
 | `docs/archive/HANDOFF.md` | orientation note: what works, what does not, and the traps that have already bitten someone |
 | `docs/guides/INSTRUCTION.md` | one-page operator guide: first run, the pages, the checks, and what to watch for |
-| `package.json` | zero-dependency manifest + scripts: `start`, `build`, `hub`, `check` |
+| `package.json` | no-dependency manifest today + scripts: `start`, `build`, `hub`, `check` |
 | `docs/start/START-HERE.md` | the orientation page: the shape of the system, the four ideas behind the code, what is proven, and which gaps need a person rather than a commit |
 | `build.mjs` | copies `public/` → `dist/`; **fails** if any server code would land in `dist/` or a required page is missing |
 | `server/hub.mjs` | the whole backend (see `server/codemap.md`) |
@@ -104,5 +105,5 @@ Three flows carry the system, each written out as an arrow trace in
    address the panel prints.
 7. The honest-degrade rule: where something cannot be done, refuse with the
    reason (501, `unverified`, a labelled demo). Several checks assert it.
-8. Zero dependencies, files only under `app/`; `build.mjs` refuses a `dist/` leak.
+8. No runtime dependencies today, files only under `app/`; `build.mjs` refuses a `dist/` leak.
 9. The Aliyun appkey is public by design — shipping it to browsers is the widget.

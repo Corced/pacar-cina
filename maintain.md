@@ -104,8 +104,8 @@ not assert numeric alerting that is not wired up.
 
 ### 2.1 Active build
 
-- The active build has zero runtime dependencies by constraint.
-- Do not introduce a runtime `npm` package to solve a maintenance problem; that violates the project's premise.
+- The active build limits runtime dependencies: Node's built-ins first, no package today.
+- A new runtime `npm` package needs a written reason — the named problem built-ins cannot solve, in the same change (`CHANGELOG.md` + `design.md`, and `REQ-03`).
 - Client scripts in `public/` are plain JS with `// @ts-check` JSDoc types; they are not compiled.
 - The browser widget SDK URL can be overridden via `GLM_CAPTCHA_SDK_URL` if the documented CDN is unreachable.
 - The IP lookup service can be overridden via `GLM_IP_LOOKUP_URL`.

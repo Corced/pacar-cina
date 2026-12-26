@@ -303,8 +303,26 @@ try {
   const ok1 = await chat('z.ai/glm-5.3-think');
   check('chat forwards and the stub answers 200', ok1.status === 200, 'HTTP ' + ok1.status);
   check('the destination is GLM_UPSTREAM, not the captured origin',
-    seen.length === 1 && seen[0].path === '/api/v2/chat/completions', JSON.stringify(seen.map((s) => s.path)));
+    seen.length === 1 && String(seen[0].path).startsWith('/api/v2/chat/completions?'),
+    JSON.stringify(seen.map((s) => s.path)));
   const sent = seen[0] || { headers: {}, body: {} };
+  {
+    // The site's own client pairs the signature with a query carrying the same
+    // timestamp (`…&signature_timestamp=<ts>`), and sends origin, language and
+    // a browser agent; a node fetch would carry none of it.
+    const q = new URLSearchParams(String(sent.path || '').split('?')[1] || '');
+    const ts = q.get('signature_timestamp');
+    check('the chat URL carries the signed timestamp query the site pairs with x-signature',
+      /^\d{13}$/.test(String(ts || '')) && q.get('timestamp') === ts && Boolean(q.get('requestId'))
+        && q.get('user_id') !== null,
+      'query keys=' + JSON.stringify([...q.keys()]));
+    check('the chat call carries origin, accept-language and a browser user-agent, not node',
+      sent.headers.origin === 'http://127.0.0.1:' + STUB_PORT
+        && sent.headers['accept-language'] === 'en-US'
+        && /^Mozilla\/5\.0 .*Chrome\//.test(String(sent.headers['user-agent'] || '')),
+      'origin=' + String(sent.headers.origin) + ' lang=' + String(sent.headers['accept-language'])
+        + ' ua=' + String(sent.headers['user-agent']).slice(0, 24));
+  }
   check('the upstream key is sent as a bearer credential',
     sent.headers.authorization === 'Bearer test-upstream-key', String(sent.headers.authorization));
   check('x-signature is a real HMAC, not a placeholder',
@@ -365,7 +383,7 @@ try {
   seen.length = 0;
   await chat('cn/glm-5.3-search');
   check('cn/ ids still go to the cn path',
-    seen.length === 1 && seen[0].path === '/api/v1/chat/completions', JSON.stringify(seen.map((s) => s.path)));
+    seen.length === 1 && String(seen[0].path).startsWith('/api/v1/chat/completions?'), JSON.stringify(seen.map((s) => s.path)));
   check('-search reaches the wire as web_search',
     seen[0] && seen[0].body.features && seen[0].body.features.web_search === true,
     JSON.stringify(seen[0] && seen[0].body.features));
@@ -965,12 +983,16 @@ try {
     // what the real call carries: an upstream that verifies the signature would
     // otherwise refuse a good token and the gate would blame the credential.
     // (The HMAC itself cannot be recomputed here: signZai mixes in a random
-    // requestId and a timestamp the wire does not carry, so the check is the
-    // shape, the key it was made with and the exact prompt it covers.)
+    // requestId, so the check is the shape, the key it was made with, the
+    // exact prompt it covers and the timestamp query that pairs with it.)
     const probeReq = seen[0] || { headers: {}, body: {} };
     check('the gate probe carries a real x-signature like the forward does',
       seen.length === 1 && /^[0-9a-f]{64}$/.test(String(probeReq.headers['x-signature'] || '')),
       'attempts=' + seen.length + ' x-signature=' + String(probeReq.headers['x-signature']).slice(0, 16) + '…');
+    check('the gate probe pairs its signature with the signature_timestamp query, like the forward',
+      /^\/api\/v2\/chat\/completions\?/.test(String(probeReq.path || ''))
+        && /[?&]signature_timestamp=\d{13}(&|$)/.test(String(probeReq.path || '')),
+      String(probeReq.path).slice(0, 80));
     check('the probe signs its own prompt with the probed key, tagged like the forward',
       probeReq.headers.authorization === 'Bearer ' + token
         && probeReq.body.signature_prompt === 'ping'
@@ -1339,6 +1361,9 @@ try {
         && logins[0].url === '/auth/login?session_mode=token_v2'
         && logins[0].headers['x-webui-csrf'] === '1'
         && logins[0].headers.origin === 'http://127.0.0.1:' + LOGIN_PORT
+        && logins[0].headers['x-region'] === 'overseas'
+        && logins[0].headers['accept-language'] === 'en-US'
+        && /^Mozilla\/5\.0 /.test(String(logins[0].headers['user-agent'] || ''))
         && logins[0].body.email === 'acct@example.com'
         && logins[0].body.password === 'pw-never-listed'
         && seen.length === 1 && seen[0].headers.authorization === 'Bearer acct-token-1-' + '0'.repeat(20),
