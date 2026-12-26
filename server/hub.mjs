@@ -55,7 +55,7 @@ const PORT = Number(process.env.PORT || 5082);
  * listening. HOST always wins when set. */
 const HOST = process.env.HOST
   || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
-const FE_VERSION = process.env.FE_VERSION || 'prod-fe-1.1.79';
+const FE_VERSION = process.env.FE_VERSION || 'prod-fe-1.2.114';
 
 /* ── deployment config ─────────────────────────────────────────────────────
  * Everything below is a value that used to be baked into the source. Each one
@@ -366,11 +366,25 @@ function declaredSessionMode(raw, fallback) {
   log('ignoring unknown session mode "' + s + '"; using ' + fallback + ' (one of ' + SESSION_MODES.join(', ') + ')');
   return fallback;
 }
+/* The refresh cookie chat.z.ai's web session keeps in the browser: HttpOnly,
+ * Secure, a 43-char value, about 30 days. With it the hub renews its own bearer
+ * at the declared refresh URL with no password and no popup solve — proven
+ * live 2026-12-26: content-type, x-webui-csrf, origin and this cookie are the
+ * whole request; the bearer is not needed and the cookie is not rotated. Held
+ * in memory only, like the password: never in the state file, state doc, /status
+ * or a log. */
+const REFRESH_COOKIE_NAME = '__Secure-owui_refresh';
+function cookieValue(raw) {
+  const v = String(raw || '').trim().replace(new RegExp('^' + REFRESH_COOKIE_NAME + '='), '').trim();
+  return v.length >= 20 && v.length <= 4096 && !/[\s\x00-\x1f\x7f;]/.test(v) ? v : '';
+}
+
 const UPSTREAM_ACCOUNTS = [
   {
     id: 'z.ai',
     email: String(process.env.GLM_ZAI_ACCOUNT_EMAIL || '').trim(),
     password: String(process.env.GLM_ZAI_ACCOUNT_PASSWORD || '').trim(),
+    refreshCookie: cookieValue(process.env.GLM_ZAI_REFRESH_COOKIE),
     loginUrl: String(process.env.GLM_ZAI_LOGIN_URL || '').trim(),
     refreshUrl: String(process.env.GLM_ZAI_REFRESH_URL || '').trim(),
     tokenField: String(process.env.GLM_ZAI_TOKEN_FIELD || 'token').trim(),
@@ -380,6 +394,7 @@ const UPSTREAM_ACCOUNTS = [
     id: 'cn',
     email: String(process.env.GLM_CN_ACCOUNT_EMAIL || '').trim(),
     password: String(process.env.GLM_CN_ACCOUNT_PASSWORD || '').trim(),
+    refreshCookie: cookieValue(process.env.GLM_CN_REFRESH_COOKIE),
     loginUrl: String(process.env.GLM_CN_LOGIN_URL || '').trim(),
     refreshUrl: String(process.env.GLM_CN_REFRESH_URL || '').trim(),
     tokenField: String(process.env.GLM_CN_TOKEN_FIELD || 'token').trim(),
@@ -1216,16 +1231,18 @@ loadState();
 /* The account pool needs an upstream to be an account for; declared accounts
  * for an unconfigured upstream are dead weight and are named as such. */
 for (const a of UPSTREAM_ACCOUNTS) {
-  const configured = Boolean(a.email && a.password);
+  const configured = Boolean((a.email && a.password) || a.refreshCookie);
   state.upstreamAccounts.set(a.id, {
     source: a.id,
     email: a.email,
     password: a.password,
+    refreshCookie: a.refreshCookie,
     loginUrl: a.loginUrl,
     refreshUrl: a.refreshUrl,
     tokenField: a.tokenField || 'token',
     sessionMode: a.sessionMode || 'legacy',
     configured,
+    hasRefreshCookie: Boolean(a.refreshCookie),
     token: '',                       // the live session token, held in memory only
     tokenAt: null,
     health: configured ? 'unverified' : 'unconfigured',
@@ -1234,9 +1251,9 @@ for (const a of UPSTREAM_ACCOUNTS) {
     lastStatus: null,
     reloginUntil: 0,
     note: configured
-      ? 'configured; the session token is fetched by the declared login on first need'
-      : 'no email/password given (GLM_' + (a.id === 'z.ai' ? 'ZAI' : 'CN') + '_ACCOUNT_EMAIL'
-        + ' / …_PASSWORD), so this account holds nothing',
+      ? 'configured; the session token is fetched by the declared login or the refresh cookie on first need'
+      : 'no email/password or refresh cookie given (GLM_' + (a.id === 'z.ai' ? 'ZAI' : 'CN')
+        + '_ACCOUNT_EMAIL / …_PASSWORD, GLM_…_REFRESH_COOKIE), so this account holds nothing',
   });
 }
 
@@ -1829,6 +1846,7 @@ function statusPayload(req) {
         configured: a.configured,
         health: a.health,
         hasToken: Boolean(a.token),
+        hasRefreshCookie: Boolean(a.refreshCookie),
         tokenAt: a.tokenAt,
         relogins: a.relogins,
         refreshes: a.refreshes || 0,
@@ -1840,9 +1858,10 @@ function statusPayload(req) {
       })),
       note: 'email+password accounts (DECISION-09): the credentials come from the environment '
         + 'and are never written down; the login exchange is the operator-declared URL per source. '
-        + 'A chat refusal on the account kind first tries the declared refresh URL with the held '
-        + 'token as a bearer, then the declared login once (cooldown-gated); until a token is '
-        + 'held, calls fall through to the other credential kinds',
+        + 'A chat refusal on the account kind first tries the declared refresh URL with the '
+        + 'refresh cookie (__Secure-owui_refresh) when one is held, otherwise the held token as a '
+        + 'bearer, then the declared login once (cooldown-gated); until a token is held, calls fall '
+        + 'through to the other credential kinds. The refresh cookie is memory only and never listed',
     },
     // Accounts visitors contributed: the same kind, the same metadata-only rule.
     // Only the STATE is here — no email, no password, no token. One row per
@@ -1854,6 +1873,7 @@ function statusPayload(req) {
         addedBy: a.addedBy,
         health: a.health,
         hasToken: Boolean(a.token),
+        hasRefreshCookie: Boolean(a.refreshCookie),
         relogins: a.relogins,
         refreshes: a.refreshes || 0,
         coolingUntil: a.reloginUntil > Date.now() ? a.reloginUntil : null,
@@ -3051,9 +3071,11 @@ function tokenFromAnswer(answer, field) {
 }
 
 /* Renew a held session without spending the password again: POST `{}` to the
- * operator-declared refresh URL with the held token as a bearer and a
- * `X-WebUI-CSRF: 1` header (what the chat.z.ai client sends). A 2xx whose body
- * carries the token field flat or under `data` replaces the held token and
+ * operator-declared refresh URL. chat.z.ai's contract (proven live 2026-12-26):
+ * with the `__Secure-owui_refresh` cookie the request is content-type,
+ * `X-WebUI-CSRF: 1`, `Origin` and `Cookie` — no bearer needed and the cookie is
+ * not rotated; with only a held bearer the bearer rides along too. A 2xx whose
+ * body carries the token field flat or under `data` replaces the held token and
  * resets the cooldown. Anything else is a refusal — logged by status only, and
  * the caller falls back to the declared login. Direct, never through egress,
  * for the same reason the login is. */
@@ -3063,13 +3085,19 @@ async function accountRefresh(acct, cause) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), UPSTREAM.timeoutMs);
     const refreshOrigin = originOf(acct.refreshUrl);
+    const headers = Object.assign({
+      'content-type': 'application/json',
+      'x-webui-csrf': '1',
+    }, refreshOrigin ? { origin: refreshOrigin } : {});
+    if (acct.refreshCookie) headers.cookie = REFRESH_COOKIE_NAME + '=' + acct.refreshCookie;
+    else if (acct.token) headers.authorization = 'Bearer ' + acct.token;
+    else {
+      clearTimeout(timer);
+      return null;
+    }
     const r = await fetch(acct.refreshUrl, {
       method: 'POST',
-      headers: Object.assign({
-        'content-type': 'application/json',
-        'x-webui-csrf': '1',
-        authorization: 'Bearer ' + acct.token,
-      }, refreshOrigin ? { origin: refreshOrigin } : {}),
+      headers,
       body: '{}',
       signal: ctrl.signal,
     });
@@ -3117,18 +3145,24 @@ async function accountRelogin(acct, cause, captchaParam) {
   const now = Date.now();
   probeBadUrl = false;
   if (acct.reloginUntil > now) return false;   // a failed login is not retried yet
-  if (acct.token && acct.refreshUrl) {
+  // A refresh cookie alone can mint a bearer: the cookie-only refresh is the
+  // whole revive path, so it runs before the password ever does.
+  if (acct.refreshUrl && (acct.refreshCookie || acct.token)) {
     const refreshed = await accountRefresh(acct, cause);
     if (refreshed) return refreshed;
   }
-  if (!acct.loginUrl) {
+  if (!acct.loginUrl || !acct.email || !acct.password) {
     // The env account names the env knob that would fix it; a contributed row
     // already carries the operator's declared URL per source, so it only says
     // no exchange is declared for its source.
-    acct.note = acct.contributed
-      ? 'no login URL is declared for ' + src + ', so a dead session cannot be re-logged'
-      : 'no login URL is declared (GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN')
-        + '_LOGIN_URL), so a dead session cannot be re-logged';
+    acct.note = !acct.loginUrl
+      ? (acct.contributed
+        ? 'no login URL is declared for ' + src + ', so a dead session cannot be re-logged'
+        : 'no login URL is declared (GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN')
+          + '_LOGIN_URL), so a dead session cannot be re-logged')
+      : 'no email/password is configured (GLM_' + (src === 'z.ai' ? 'ZAI' : 'CN')
+        + '_ACCOUNT_EMAIL / …_PASSWORD), so there is no login to fall back to'
+        + (acct.refreshCookie ? ' — the refresh cookie was refused' : '');
     log('account ' + src + ' cannot re-login: ' + acct.note);
     return false;
   }
@@ -4052,6 +4086,32 @@ const server = createServer(async (req, res) => {
       scope: isAdminish(session.role) ? 'every contributed account' : 'your contributions only',
       note: 'metadata only — the password and the live token are never listed',
     });
+  }
+
+  // Operator-only: hand the hub a live `__Secure-owui_refresh` cookie for a
+  // declared source. The browser-login sidecar (browser-login.mjs) is the
+  // intended caller; the cookie lives in memory only and is never echoed.
+  if (p === '/upstream/accounts/refresh-cookie' && req.method === 'POST') {
+    if (!session) return json(res, 401, { error: 'a session is required to set a refresh cookie; sign in first' });
+    if (!isAdminish(session.role)) return json(res, 403, { error: 'only an admin may set a refresh cookie' });
+    const body = await readBody(req);
+    if (!body || typeof body !== 'object') return json(res, 400, { error: 'bad json' });
+    const source = String(body.source || 'z.ai');
+    const acct = state.upstreamAccounts.get(source);
+    if (!acct) return json(res, 404, { error: 'no declared account for ' + source });
+    const value = cookieValue(body.cookie);
+    if (!value) {
+      return json(res, 400, {
+        error: 'cookie must be the ' + REFRESH_COOKIE_NAME + ' value (20+ chars, no spaces or ";")',
+      });
+    }
+    acct.refreshCookie = value;
+    acct.hasRefreshCookie = true;
+    acct.reloginUntil = 0;
+    if (!acct.token) acct.health = 'unverified';
+    acct.note = 'refresh cookie set by ' + contributorOf(session) + '; in memory only, never echoed or written';
+    log('account ' + source + ' refresh cookie set (' + value.length + ' chars, memory only)');
+    return json(res, 200, { ok: true, source, hasRefreshCookie: true });
   }
 
   if (p === '/upstream/accounts/revoke' && req.method === 'POST') {

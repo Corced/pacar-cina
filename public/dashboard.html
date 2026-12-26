@@ -277,6 +277,7 @@
     <div class="card">
       <h2>Lend an email+password account — the self-renewing kind</h2>
       <p class="note" style="margin-top:0;margin-bottom:10px">The account kind of the pool: a throwaway address works. The hub proves the credentials by <b>really logging in</b> through the login exchange your operator declared for the source — a login that answers no token stores nothing. Afterwards it re-logs in by itself when the upstream refuses the session. What you cannot bring is the login contract: that stays the operator's declaration, so a pasted URL would be ignored. The password is kept in memory only, never written, shown or logged.</p>
+      <p class="note" style="margin-top:0;margin-bottom:10px"><b>chat.z.ai needs a captcha that cannot be solved from a hub page.</b> Its sign-in asks for a widget solve behind the scenes, and its per-message chat param is single-use — so a password login from this form only works if the operator's exchange can pass that challenge; the hub does not fake it. The durable way is the <span class="mono">__Secure-owui_refresh</span> cookie a real browser holds after signing in at <span class="mono">chat.z.ai/auth</span>: the operator's <span class="mono">browser-login.mjs</span> opens Chrome for a human to sign in, hands the hub that cookie, and the hub renews its own bearer at the refresh URL with no password and no popup. See <span class="mono">ENVIRONMENT.md</span> (<span class="mono">GLM_ZAI_REFRESH_COOKIE</span>).</p>
       <p class="note" style="margin-top:0;margin-bottom:10px">If this hub's declared exchange cannot be used — unset (<span class="mono">GLM_ZAI_LOGIN_URL</span> / <span class="mono">GLM_CN_LOGIN_URL</span>), or a URL that answers <b>404</b>/<b>405</b> because it is not a login endpoint — contributing answers <b>501</b> or <b>400</b> and says so: the hub does not guess a login URL. Both are deployment settings, not a problem with the email or password you typed, and nothing is stored.</p>
       <form class="uk-form" id="ua-form" autocomplete="off">
         <div class="row">
@@ -921,10 +922,11 @@
     <div class="card">
       <h2>Email+password accounts (the re-login kind)</h2>
       <p class="note" style="margin-top:0;margin-bottom:10px">One declared account per source: the hub holds its live session token in memory and re-logs in through the operator-declared login URL when the upstream refuses it. The email and password come from the environment and are never written down or shown; the login endpoint is yours to declare — none is guessed.</p>
+      <p class="note" style="margin-top:0;margin-bottom:10px">The <span class="mono">Cookie held</span> column is <b>yes</b> when a <span class="mono">__Secure-owui_refresh</span> cookie is in memory for that source (<span class="mono">GLM_ZAI_REFRESH_COOKIE</span> or set through the admin route). With it a refusal renews the bearer at the declared refresh URL with no password and no captcha solve; the cookie value itself is never listed or echoed.</p>
       <div class="tbl-scroll" style="overflow-x:auto">
         <table class="tbl">
-          <thead><tr><th>Source</th><th>State</th><th>Token held</th><th>Re-logins</th><th>Cooldown</th><th>Note</th></tr></thead>
-          <tbody id="ua-body"><tr><td colspan="6" style="color:var(--mut)">no sources declare an account</td></tr></tbody>
+          <thead><tr><th>Source</th><th>State</th><th>Token held</th><th>Cookie held</th><th>Re-logins</th><th>Cooldown</th><th>Note</th></tr></thead>
+          <tbody id="ua-body"><tr><td colspan="7" style="color:var(--mut)">no sources declare an account</td></tr></tbody>
         </table>
       </div>
     </div>

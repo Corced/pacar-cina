@@ -94,7 +94,7 @@ That is the design, not a misconfiguration.
 | `GLM_CHAT_KEEP_CHARS` | `6000` | Characters of one conversation the hub replays when a caller continues it with only a new message. | You choose. Free. |
 | `GLM_IP_LOOKUP_URL` | `https://api.ipify.org?format=json` | Where the pages look up a visitor's public egress address. Point it at your own service, or set it empty to stop looking up. | ipify's free endpoint, or your own. Free. |
 | `GLM_SIGN_SALT` | the salt chat.z.ai's own client ships | HMAC salt for the upstream `x-signature`. Override only for a different origin. | Captured, not obtained. Free. |
-| `FE_VERSION` | `prod-fe-1.1.79` | The `X-FE-Version` value sent upstream and reported on `/status`. | Captured. Free. |
+| `FE_VERSION` | `prod-fe-1.2.114` | The `X-FE-Version` value sent upstream and reported on `/status` (the live bundle's version on 2026-12-26). | Captured. Free. |
 | `GLM_REGION` | `overseas` | Advertised as `upstream.region` on `/config` and `/status`; the `x-region` sent upstream comes from the per-source value below. | You choose. Free. |
 | `GLM_ZAI_ORIGIN` / `GLM_ZAI_PATH` / `GLM_ZAI_REGION` | `https://chat.z.ai` / `/api/v2/chat/completions` / `overseas` | Where `z.ai/…` ids go and the `x-region` sent with them. | Captured; change only if the site moves. Free. |
 | `GLM_CN_ORIGIN` / `GLM_CN_PATH` / `GLM_CN_REGION` | `https://chatglm.cn` / `/api/v1/chat/completions` / `cn` | Same three for `cn/…` ids. | Captured. Free. |
@@ -106,12 +106,27 @@ never on `/status`. The login exchange is *your* declaration — no vendor login
 path is hardcoded, and a source with none refuses a contributed account with
 `501` rather than guessing.
 
+**The durable way in is the refresh cookie, not the password.** chat.z.ai's
+sign-in requires an Aliyun captcha whose per-message param is single-use (live
+replay 2026-12-26: one solve, one message, then `FRONTEND_CAPTCHA_REQUIRED` —
+even with a fresh id or no cookie change), so a password login from a hub form
+cannot pass it honestly. A signed-in browser holds `__Secure-owui_refresh`
+(HttpOnly, Secure, 43 chars, ~30 days) and with it `POST {}` to
+`/api/v1/auths/refresh` with content-type, `X-WebUI-CSRF: 1`, `Origin` and that
+cookie answers a fresh bearer — no bearer, no password, no captcha, and the
+cookie is not rotated. `node browser-login.mjs --hub <hub> --key <admin key>`
+opens Chrome for you to sign in by hand, reads the cookie over Chrome's DevTools
+protocol (Node's built-in `WebSocket`, zero dependencies) and hands it to the
+hub's memory through the admin-only `POST /upstream/accounts/refresh-cookie`;
+`--print` prints the `.env` line instead. Memory only: a restart forgets both.
+
 | Variable | Default | What it does | Where it comes from / cost |
 |---|---|---|---|
 | `GLM_ZAI_ACCOUNT_EMAIL` / `GLM_CN_ACCOUNT_EMAIL` | — (no account) | The account's e-mail. | An account you already own at <https://chat.z.ai/> or <https://chatglm.cn/>. Free to set. |
 | `GLM_ZAI_ACCOUNT_PASSWORD` / `GLM_CN_ACCOUNT_PASSWORD` | — (no account) | Its password, spent only on the login exchange and kept in memory. | Same account. Free. |
+| `GLM_ZAI_REFRESH_COOKIE` / `GLM_CN_REFRESH_COOKIE` | — (no cookie) | The signed-in browser's `__Secure-owui_refresh` value (the cookie name may be included and is stripped). With it the refresh URL is called with the cookie and no bearer; no password or captcha is needed. Held in memory only; `/status` shows only `hasRefreshCookie`. Get it with `node browser-login.mjs`. | The cookie a real sign-in at chat.z.ai sets; ~30 days. Treat it as a credential. Free. |
 | `GLM_ZAI_LOGIN_URL` / `GLM_CN_LOGIN_URL` | — (no login) | The URL the hub POSTs `{email, password}` to (plus `captcha_verify_param` when a param is available) and reads the token from. The Origin header on the call is this URL's origin. | The site's own sign-in endpoint; for chat.z.ai `https://chat.z.ai/api/v1/auths/signin`. Free. |
-| `GLM_ZAI_REFRESH_URL` / `GLM_CN_REFRESH_URL` | — (no refresh) | With a token held, a refusal first POSTs `{}` here with the token as a bearer, `X-WebUI-CSRF: 1` and the URL's origin, so no password is re-sent; a refused refresh falls back to the login. | The site's refresh endpoint; chat.z.ai is `https://chat.z.ai/api/v1/auths/refresh`. Free. |
+| `GLM_ZAI_REFRESH_URL` / `GLM_CN_REFRESH_URL` | — (no refresh) | A refusal first POSTs `{}` here with the refresh cookie (preferred) or the held token as a bearer, plus `X-WebUI-CSRF: 1` and the URL's origin, so no password is re-sent; a refused refresh falls back to the login. | The site's refresh endpoint; chat.z.ai is `https://chat.z.ai/api/v1/auths/refresh`. Free. |
 | `GLM_ZAI_TOKEN_FIELD` / `GLM_CN_TOKEN_FIELD` | `token` | The response field the token is read from, flat or under `data`. | You declare it. Free. |
 | `GLM_ZAI_SESSION_MODE` / `GLM_CN_SESSION_MODE` | `token_v2` (z.ai) / `legacy` (cn) | Which chat.z.ai session shape the login asks for: `token_v2`/`cookie_v2` append `?session_mode=<mode>` and send `X-WebUI-CSRF: 1`; `legacy` sends neither. The declared URL's origin always rides along. An unknown value is logged and ignored. | The live `/api/config` lists `legacy`, `cookie_v2`, `token_v2`; set `legacy` for a site that rejects the CSRF path. Free. |
 | `GLM_ACCOUNT_RELOGIN_COOLDOWN_MS` | `300000` | How long a **failed** login waits before it is retried; inside the cooldown the account credential is skipped so one call cannot hammer the login. | You choose. Free. |

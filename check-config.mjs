@@ -46,7 +46,7 @@ const CAPTURED = {
   region: 'sgp',
   lang: 'en',
   sdkUrl: 'https://o.alicdn.com/captcha-frontend/aliyunCaptcha/AliyunCaptcha.js',
-  feVersion: 'prod-fe-1.1.79',
+  feVersion: 'prod-fe-1.2.114',
   zaiOrigin: 'https://chat.z.ai',
   zaiPath: '/api/v2/chat/completions',
   cnOrigin: 'https://chatglm.cn',

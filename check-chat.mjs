@@ -1156,6 +1156,7 @@ try {
   let loginReply = null;            // a custom refusal body { status, type, text } for the login stub
   let refreshStatus = 200;
   let refreshValid = true;          // false: the refresh endpoint refuses even a token it issued
+  let refreshCookieOk = '';         // the __Secure-owui_refresh value the refresh stub accepts
   let loginCounter = 0;
   let refreshCounter = 0;
   const accountTokens = new Set();
@@ -1169,12 +1170,17 @@ try {
       try { body = JSON.parse(raw); } catch { /* keep raw */ }
       if (req.url === '/auth/refresh') {
         // The declared refresh exchange: POST {} with the held token as a
-        // bearer and X-WebUI-CSRF: 1; a 2xx answers the NEW token under data.
+        // bearer and X-WebUI-CSRF: 1, or with the __Secure-owui_refresh cookie
+        // alone (what chat.z.ai's live refresh takes, proven 2026-12-26); a
+        // 2xx answers the NEW token under data.
         const entry = { url: req.url, headers: req.headers, body, status: 0, tok: null };
         refreshes.push(entry);
         const held = String(req.headers.authorization || '').replace(/^Bearer\s+/, '');
+        const cookieHdr = String(req.headers.cookie || '');
+        const cookieHit = refreshCookieOk && cookieHdr.includes('__Secure-owui_refresh=' + refreshCookieOk);
+        const csrfOk = req.headers['x-webui-csrf'] === '1' && Boolean(req.headers.origin);
         entry.status = refreshStatus;
-        if (refreshStatus === 200 && refreshValid && accountTokens.has(held)) {
+        if (refreshStatus === 200 && refreshValid && csrfOk && (accountTokens.has(held) || cookieHit)) {
           refreshCounter++;
           const tok = 'acct-refresh-' + refreshCounter + '-' + '0'.repeat(20);
           entry.tok = tok;
@@ -1450,6 +1456,143 @@ try {
         && seen.some((s) => String(s.headers.authorization) === 'Bearer acct-token-3-' + '0'.repeat(20)),
       'HTTP ' + healed.status + ' logins=' + logins.length
         + ' auths=' + JSON.stringify(seen.map((s) => String(s.headers.authorization).slice(0, 22))));
+
+    /* ── 6b-ii. the refresh cookie: revive with no password and no captcha ──
+     * chat.z.ai's web session keeps a 43-char `__Secure-owui_refresh` cookie
+     * (HttpOnly, ~30 days); a live probe on 2026-12-26 showed `POST {}` to the
+     * declared refresh URL with it — content-type, X-WebUI-CSRF, Origin and the
+     * cookie — answers a fresh bearer, needs no bearer of its own, and does not
+     * rotate the cookie. So a hub configured with the cookie but no password
+     * still revives: the refresh runs on first need and on refusal, and the
+     * password login is never attempted (it would need a popup solve per
+     * message). What must hold: the cookie rides on the refresh, nothing needs
+     * a login, `/status` says a cookie is held without echoing it, and the
+     * cookie never reaches a chat call's headers. */
+    refreshCookieOk = 'refresh-cookie-' + 'c'.repeat(29);
+    refreshValid = true;
+    refreshStatus = 200;
+    refreshCounter = 0;
+    const refreshesBeforeCookie = refreshes.length;
+    const loginsBeforeCookie = logins.length;
+    const seenCookie = [];
+    const PORT8 = PORT7 + 2;
+    const hub8 = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+      env: {
+        ...process.env,
+        PORT: String(PORT8),
+        HOST: '127.0.0.1',
+        GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
+        GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
+        GLM_UPSTREAM_KEY: '',
+        GLM_ZAI_ACCOUNT_EMAIL: '',
+        GLM_ZAI_ACCOUNT_PASSWORD: '',
+        GLM_ZAI_REFRESH_COOKIE: refreshCookieOk,
+        GLM_ZAI_LOGIN_URL: 'http://127.0.0.1:' + LOGIN_PORT + '/auth/login',
+        GLM_ZAI_REFRESH_URL: 'http://127.0.0.1:' + LOGIN_PORT + '/auth/refresh',
+        GLM_ZAI_TOKEN_FIELD: 'token',
+        GLM_ACCOUNT_RELOGIN_COOLDOWN_MS: '2000',
+        GLM_UPSTREAM_TIMEOUT: '4000',
+        GLM_CHAT_COOLDOWN_MS: '0',
+        GLM_CHAT_AUTH: 'open',
+        PUMP_MS: '50',
+        TOKEN_TARGET: '2',
+        TOKEN_LOWWATER: '2',
+      },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    let hub8Out = '';
+    hub8.stdout.on('data', (d) => { hub8Out += d.toString(); });
+    hub8.stderr.on('data', (d) => { hub8Out += d.toString(); });
+    try {
+      let up8 = false;
+      for (let i = 0; i < 50; i++) {
+        try { await fetch('http://127.0.0.1:' + PORT8 + '/status/self'); up8 = true; break; } catch { await sleep(100); }
+      }
+      check('a hub given only a refresh cookie starts', up8, hub8Out.slice(-300));
+      if (up8) {
+        stubTokenGate = new Set();
+        const s8 = await fetch('http://127.0.0.1:' + PORT8 + '/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ role: 'admin', key: 'test-admin-key' }),
+        });
+        const admin8 = (s8.headers.get('set-cookie') || '').split(';')[0];
+        const r8 = await fetch('http://127.0.0.1:' + PORT8 + '/status', { headers: { cookie: admin8 } });
+        const text8 = await r8.text();
+        const body8 = JSON.parse(text8);
+        const row8 = (body8.upstreamAccounts.rows || []).find((a) => a.source === 'z.ai') || {};
+        check('a refresh-cookie account is configured, says a cookie is held, and lists no secret',
+          row8.configured === true && row8.hasRefreshCookie === true && row8.hasToken === false
+            && !text8.includes(refreshCookieOk),
+          JSON.stringify(row8));
+        const call8 = await fetch('http://127.0.0.1:' + PORT8 + '/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'hello cookie' }] }),
+        });
+        await call8.text();
+        const cookieRefresh = refreshes[refreshesBeforeCookie] || { headers: {}, body: null };
+        check('first need with only a cookie calls the declared refresh, not the login',
+          call8.status === 200 && refreshes.length === refreshesBeforeCookie + 1
+            && logins.length === loginsBeforeCookie
+            && cookieRefresh.headers.cookie === '__Secure-owui_refresh=' + refreshCookieOk
+            && cookieRefresh.headers['x-webui-csrf'] === '1'
+            && cookieRefresh.headers.origin === 'http://127.0.0.1:' + LOGIN_PORT,
+          'HTTP ' + call8.status + ' refreshes=' + (refreshes.length - refreshesBeforeCookie)
+            + ' logins=' + (logins.length - loginsBeforeCookie)
+            + ' cookie=' + String(cookieRefresh.headers.cookie).slice(0, 24));
+        // The cookie went to the refresh endpoint only. Where a chat call went
+        // is observable on the main stub as `seen`, so the value of the cookie
+        // must not appear there, on /status, or in the hub's own log.
+        const st8 = await (await fetch('http://127.0.0.1:' + PORT8 + '/status', { headers: { cookie: admin8 } })).text();
+        const leaked = st8.includes(refreshCookieOk) || hub8Out.includes(refreshCookieOk)
+          || seen.some((x) => JSON.stringify(x.headers || {}).includes(refreshCookieOk));
+        check('the refresh cookie never rides a chat call upstream nor appears in status or logs',
+          !leaked, 'leaked=' + Boolean(leaked));
+        // A refusal revives the same way: cookie refresh inline, no login, the
+        // call succeeds with the new bearer.
+        stubTokenGate.clear();
+        const again8 = await fetch('http://127.0.0.1:' + PORT8 + '/v1/chat/completions', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'hello again' }] }),
+        });
+        await again8.text();
+        check('a refusal on a cookie-only account revives through the cookie refresh and the call succeeds',
+          again8.status === 200 && refreshes.length === refreshesBeforeCookie + 2
+            && logins.length === loginsBeforeCookie
+            && (refreshes[refreshesBeforeCookie + 1] || { headers: {} }).headers.cookie
+              === '__Secure-owui_refresh=' + refreshCookieOk,
+          'HTTP ' + again8.status + ' refreshes=' + (refreshes.length - refreshesBeforeCookie)
+            + ' logins=' + (logins.length - loginsBeforeCookie));
+        // The operator route that accepts a cookie: admin only, shape-checked,
+        // and the value is never echoed back.
+        const part8 = await fetch('http://127.0.0.1:' + PORT8 + '/session', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ role: 'partner', key: 'test-partner-key' }),
+        }).then((r) => (r.headers.get('set-cookie') || '').split(';')[0]).catch(() => '');
+        const postCookie = (cookie, value) => fetch('http://127.0.0.1:' + PORT8 + '/upstream/accounts/refresh-cookie', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', cookie },
+          body: JSON.stringify({ source: 'z.ai', cookie: value }),
+        }).then(async (r) => ({ status: r.status, text: await r.text() }));
+        const fresh8 = 'fresh-cookie-' + 'f'.repeat(31);
+        const anonPost = await postCookie('', fresh8);
+        const partPost = part8 ? await postCookie(part8, fresh8) : { status: 0 };
+        const badPost = await postCookie(admin8, 'short');
+        const goodPost = await postCookie(admin8, fresh8);
+        check('only an admin may set a refresh cookie, a malformed value is refused, and the value is never echoed',
+          anonPost.status === 401 && partPost.status === 403 && badPost.status === 400
+            && goodPost.status === 200 && !goodPost.text.includes(fresh8),
+          'anon=' + anonPost.status + ' partner=' + partPost.status + ' bad=' + badPost.status
+            + ' good=' + goodPost.status);
+      }
+    } finally {
+      hub8.kill('SIGTERM');
+      await sleep(150);
+    }
+    refreshCookieOk = '';
 
     // An account with no declared login URL never invents one.
     const plain = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {

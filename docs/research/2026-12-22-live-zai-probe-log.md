@@ -123,7 +123,49 @@ password, session token or Aliyun key appears here.
   the SSE envelope handling from §2 is still what the hub does when such an
   answer arrives, but no chat success has been observed from this machine.
 
-## 6. Not proven live
+## 6. 2026-12-26: the refresh cookie, and why one popup solve is one message
+
+- **The per-message captcha param is single-use.** With a signed-in browser
+  session, one real chat call was captured and replayed five ways against
+  `POST https://chat.z.ai/api/v2/chat/completions`:
+  1. the captured call verbatim → **200**, a real SSE stream (≈6.3 KB);
+  2. the same param replayed → `FRONTEND_CAPTCHA_REQUIRED [verify_failed]`;
+  3. a fresh message id with the same param → same refusal;
+  4. no query string → same refusal;
+  5. no cookie → same refusal.
+  One fresh popup solve (`didk33e0`) is therefore needed per chat message — no
+  node-side solver, and the hub cannot honestly promise otherwise. Lane 3.
+- **The sign-in captcha can be solved only by a person.** The live sign-in
+  form draws the embed scene `36qgs6xb` (`mode: 'embed'`, no button); a
+  password login from a hub form cannot pass it without a human solve. This is
+  why the hub's account kind is honest that a password login alone is not a
+  working chat.z.ai story.
+- **The refresh cookie is the durable session.** A signed-in browser holds
+  `__Secure-owui_refresh` (HttpOnly, Secure, 43 chars, expires ~30 days out).
+  `POST https://chat.z.ai/api/v1/auths/refresh` was probed with the minimal
+  header set:
+  - `content-type: application/json` + `x-webui-csrf: 1` +
+    `origin: https://chat.z.ai` + `cookie: __Secure-owui_refresh=<43>` → **200**,
+    `data.token` 522 chars;
+  - the same with a stale bearer added → 200 (the bearer is not needed);
+  - the bearer alone → 200 (the bearer path still works);
+  - without `origin` or `X-WebUI-CSRF` → **403 `CSRF_ORIGIN_REJECTED`**;
+  - without the cookie → `SESSION_MISSING`; a garbage 43-char cookie → **401
+    `REFRESH_TOKEN_INVALID`**.
+  The cookie was not rotated by the refresh. So the hub's refresh-cookie path
+  (`GLM_*_REFRESH_COOKIE`, memory only) needs no password and no captcha, and
+  the hub renews its own bearer from it.
+- **The cookie can be read with zero dependencies.** Chrome's DevTools
+  protocol over `--remote-debugging-port=0` + the profile's
+  `DevToolsActivePort` file answers `Storage.getCookies` for the signed-in
+  profile with the HttpOnly cookie intact; Node 22+'s built-in `WebSocket`
+  talks to it (`ws://localhost:<port>/devtools/browser/<id>`; 127.0.0.1 is
+  rejected). `browser-login.mjs` is that sidecar: a human signs in, it hands
+  the cookie to the hub's admin route.
+- **The live client version was `prod-fe-1.2.114`**; the hub's default
+  `FE_VERSION` moved from `prod-fe-1.1.79` to match.
+
+## 7. Not proven live
 
 - No chat success was observed: the contributed bearer held in hub memory was
   an expired chat.z.ai session (`ACCESS_TOKEN_EXPIRED`), the current wire is

@@ -352,7 +352,7 @@
 
   /* The scene the upstream's own sign-in draws. A param solved for another
    * scene is refused by the site that asked for it. Probed in the live
-   * chat.z.ai bundle (prod-fe-1.2.111): AuthPage imports `C as q` from
+   * chat.z.ai bundle (prod-fe-1.2.114): AuthPage imports `C as q` from
    * captcha-D0LVr3lQ.js and calls initAliyunCaptcha({SceneId: q.SCENE_ID,
    * mode: q.MODE, element: '#captcha-element'}) — q is the embed scene
    * `36qgs6xb`, mode `embed`, no button. `didk33e0` (else `xswyjefn`) is the

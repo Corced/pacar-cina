@@ -409,7 +409,9 @@ try {
   const MAIL = 'hy-mail@example.com';
   const PW = 'hy-secret-pw-913';
   const TOK = 'hy-token-' + '0'.repeat(20);
-  const leaked = (s) => s.includes(PW) || s.includes(MAIL) || s.includes(TOK);
+  const HY_COOKIE = 'hy-refresh-' + 'h'.repeat(32);
+  const HY_ROUTE = 'hy-route-' + 'q'.repeat(32);
+  const leaked = (s) => s.includes(PW) || s.includes(MAIL) || s.includes(TOK) || s.includes(HY_COOKIE) || s.includes(HY_ROUTE);
   let hyLogin = 0;
   const hyStub = createServer((q, r) => {
     q.resume();
@@ -430,6 +432,7 @@ try {
       GLM_PEOPLE: '',
       GLM_STATE_FILE: HY_STATE,
       GLM_STATE_DB: HY_DB,
+      GLM_ZAI_REFRESH_COOKIE: HY_COOKIE,
       GLM_ZAI_LOGIN_URL: 'http://127.0.0.1:' + HY_LOGIN + '/auth/login',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
@@ -456,6 +459,13 @@ try {
     });
     check('a contributed account is accepted through a real login',
       gave.status === 200 && hyLogin === 1, 'HTTP ' + gave.status + ' logins=' + hyLogin);
+    const csv = await fetch(HY + '/upstream/accounts/refresh-cookie', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: hyCookie },
+      body: JSON.stringify({ source: 'z.ai', cookie: HY_ROUTE }),
+    });
+    check('the admin route accepts a refresh cookie without echoing it',
+      csv.status === 200 && !(await csv.text()).includes(HY_ROUTE), 'HTTP ' + csv.status);
     await sleep(500);   // the debounced save writes both stores
     const fileTxt = existsSync(HY_STATE) ? readFileSync(HY_STATE, 'utf8') : '';
     const dbTxt = existsSync(HY_DB) ? readFileSync(HY_DB, 'utf8') : '';
@@ -524,6 +534,12 @@ try {
     check('after a restart the contributed account is gone, not restored from disk',
       hy2Up && after.status === 200 && (afterBody.accounts || []).length === 0,
       'HTTP ' + after.status + ' rows=' + JSON.stringify((afterBody.accounts || []).length));
+    const st2 = await fetch(HY + '/status', { headers: { cookie: c2 } });
+    const st2Body = await st2.json();
+    const row2 = ((st2Body.upstreamAccounts || {}).rows || []).find((a) => a.source === 'z.ai') || {};
+    check('a refresh cookie set through the route was memory only: the restarted hub holds none',
+      st2.status === 200 && row2.hasRefreshCookie === false,
+      JSON.stringify(row2));
   } finally {
     hyHub2.kill('SIGTERM');
     await sleep(150);

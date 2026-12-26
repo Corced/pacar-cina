@@ -72,11 +72,11 @@ a state file silently lose each other's people.
 
 ## What is proven
 
-`npm run check` - nine suites plus the doctor's self-test, all exit 0. Five are
-behavioural and carry **548 assertions** (76 hub, 196 config, 9 multi-partner,
-191 chat, 76 people); the rest check structure and documentation. The chain
-also runs the standalone `zai-bridge` service tests (151 tests, local
-stubs only).
+`npm run check` - nine suites plus the doctor's and sidecar's self-tests, all
+exit 0. Five are behavioural and carry **556 assertions** (76 hub, 196 config,
+9 multi-partner, 197 chat, 78 people); the rest check structure and
+documentation. The chain also runs the standalone `zai-bridge` service tests
+(151 tests, local stubs only).
 
 The ones worth knowing about:
 
@@ -87,7 +87,10 @@ The ones worth knowing about:
 - a chat call can go through a SOCKS5 route, is labelled on the reply, and falls
   back labelled when the route is dead;
 - a contributed upstream token is gated (shape → JWT claims → one signed probe)
-  and never written to disk, logged, or returned by any route.
+  and never written to disk, logged, or returned by any route;
+- the account kind revives from a `__Secure-owui_refresh` cookie alone (no
+  password, no captcha solve): `node browser-login.mjs` opens your own Chrome
+  for a human sign-in and hands the cookie to the hub's memory.
 
 "Proven" means an assertion fails if the behaviour stops being true. It does not
 mean the real upstream has ever answered. That distinction is the whole point of

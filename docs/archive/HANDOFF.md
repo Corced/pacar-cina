@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (548 assertions: 76 hub,
-196 config, 9 multi-partner, 191 chat, 76 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (556 assertions: 76 hub,
+196 config, 9 multi-partner, 197 chat, 78 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -463,6 +463,15 @@ signed-in visitor can contribute a bearer token to the shared pool
 signed probe), and `GLM_UPSTREAM_KEY` remains the environment's own. Which one
 answered is on every reply as `x-glm-key: pool | pool-unverified | env | none`.
 
+The account kind has a fourth source since 2026-12-26: a signed-in browser's
+`__Secure-owui_refresh` cookie renews the hub's bearer with no password and no
+captcha (`GLM_<SRC>_REFRESH_COOKIE`, or `node browser-login.mjs`). A live
+capture that day also got a real **200 SSE stream** from
+`POST /api/v2/chat/completions` with a signed-in bearer + cookie + one fresh
+popup param (`didk33e0`), but only one message: the param is single-use, so the
+hub still cannot honestly send a chat message without Lane 3 (a per-message
+popup solve). The probe log §6 has the replay table.
+
 _Close it by:_ contributing a real token (or setting `GLM_UPSTREAM` and
 `GLM_UPSTREAM_KEY`) and asserting a completion comes back. Until then treat the
 happy path as untested against the real service.
@@ -747,7 +756,7 @@ body, which is the finding.
 npm run check
 ```
 
-Nine suites, the doctor's self-test and the standalone `zai-bridge`
+Nine suites, the doctor's self-test, the `browser-login.mjs` self-test and the standalone `zai-bridge`
 suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 
 | Suite                 | Assertions           | Covers                                                                                                 |
@@ -758,10 +767,11 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-hub.mjs`       | 76                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`, the catalog checked against `model-id.txt`             |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
 | `check-config.mjs`    | 196                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 worked example, request shape, verdicts, unverified cases), server-side session expiry, a pool that survives a restart, the pump stopping at low-water and the account form's sign-in embed scene |
-| `check-chat.mjs`      | 191                  | forwarding, request signing, pool spend and refund (`x-glm-pool` spent / refunded / empty), feature defaults, empty-pool labelling, a 200 SSE error envelope counted failed with no turn kept and its reason in `x-glm-upstream-error`, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, and contributed accounts (the operator's contract inherited, the login-as-probe, a probe or call answered 200 with an upstream error staying unverified, a form-solved captcha param travelling with the login instead of a pool entry, the login refusal carrying the upstream detail, an HTML 405 not blamed on the login URL, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
-| `check-people.mjs`    | 76                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets are asserted absent from both state stores, every route view and the log, and the account does not resurrect after a restart |
-| `check-docs.mjs`      | 27                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
+| `check-chat.mjs`      | 197                  | forwarding, request signing, pool spend and refund (`x-glm-pool` spent / refunded / empty), feature defaults, empty-pool labelling, a 200 SSE error envelope counted failed with no turn kept and its reason in `x-glm-upstream-error`, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, the cookie-only revive path (a `__Secure-owui_refresh` cookie renews a bearer on first need and on refusal with no login, credential or captcha; the admin-only cookie route refuses anonymous `401`/non-admin `403`/malformed `400` and never echoes it; the cookie never rides a chat call, status or log), and contributed accounts (the operator's contract inherited, the login-as-probe, a probe or call answered 200 with an upstream error staying unverified, a form-solved captcha param travelling with the login instead of a pool entry, the login refusal carrying the upstream detail, an HTML 405 not blamed on the login URL, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
+| `check-people.mjs`    | 78                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets and a refresh cookie set through the admin route are asserted absent from both state stores, every route view and the log, the cookie value is not echoed, and neither the account nor the cookie resurrects after a restart |
+| `check-docs.mjs`      | 29                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |
+| `browser-login.mjs --self-test` | 4          | the cookie picker takes only z.ai's `__Secure-owui_refresh` and the hub serves the route the cookie is posted to |
 
 `check-chat.mjs` starts its own local stub for the upstream, so the whole chat
 path runs without a credential or the internet — the one part of forwarding that
@@ -801,7 +811,9 @@ public/settings.js    Settings tab: the operator panel.
 public/roles.js       the sign-in page's key field and captcha gate.
 public/minter.css     the original's design tokens; also the nav bar's styles.
 check-*.mjs           the suite.
-docs/research/2026-12-22-live-zai-probe-log.md  what live chat.z.ai answered on 2026-12-23.
+browser-login.mjs     optional sidecar: opens your own Chrome for a human sign-in and
+                      hands the hub the __Secure-owui_refresh cookie (zero deps).
+docs/research/2026-12-22-live-zai-probe-log.md  what live chat.z.ai answered on 2026-12-23 and 2026-12-26.
 START-HERE.md         the orientation page (read before this note).
 Dockerfile            one always-on image; .dockerignore keeps secrets out of it.
 ```

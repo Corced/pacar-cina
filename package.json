@@ -14,7 +14,7 @@
     "hub": "node server/hub.mjs",
     "hub:env": "node --env-file=.env server/hub.mjs",
     "doctor": "node doctor.mjs",
-    "check": "node check-html.mjs && node check-links.mjs && node check-doc-links.mjs && node check-types.mjs && node check-hub.mjs && node check-hub-multi.mjs && node check-config.mjs && node check-chat.mjs && node check-people.mjs && node check-docs.mjs && node doctor.mjs --self-test && node --test zai-bridge/anthropic.test.js zai-bridge/captcha.test.js zai-bridge/config.test.js zai-bridge/db.test.js zai-bridge/model.test.js zai-bridge/models.test.js zai-bridge/responses.test.js zai-bridge/server.test.js zai-bridge/tools.test.js zai-bridge/vision.test.js zai-bridge/worker.test.js",
+    "check": "node check-html.mjs && node check-links.mjs && node check-doc-links.mjs && node check-types.mjs && node check-hub.mjs && node check-hub-multi.mjs && node check-config.mjs && node check-chat.mjs && node check-people.mjs && node check-docs.mjs && node browser-login.mjs --self-test && node doctor.mjs --self-test && node --test zai-bridge/anthropic.test.js zai-bridge/captcha.test.js zai-bridge/config.test.js zai-bridge/db.test.js zai-bridge/model.test.js zai-bridge/models.test.js zai-bridge/responses.test.js zai-bridge/server.test.js zai-bridge/tools.test.js zai-bridge/vision.test.js zai-bridge/worker.test.js",
     "check:hub": "node check-hub.mjs",
     "check:multi": "node check-hub-multi.mjs",
     "check:config": "node check-config.mjs",

@@ -197,6 +197,19 @@ Acceptance criteria:
 3. The probe and the dashboard report the live catalog. - Met: `probeWithKey` probes with `glm-5.3`; `/status.models` is `CATALOG.map(m => m.id)` instead of a stale hardcoded array.
 Notes: **Done.** `check-hub.mjs` carries 76 assertions, `check-config.mjs` 196; docs and `doctor.mjs` examples updated to the live bases (`REQ-24a`, `design.md` §2.1).
 
+TASK-13
+Status: DONE
+Priority: P1
+Depends on: TASK-11 (the account kind)
+Description: Make the account kind honest and working for chat.z.ai's real session: a signed-in browser's `__Secure-owui_refresh` cookie renews the hub's bearer with no password and no captcha solve (`REQ-56`), and a zero-dep sidecar hands that cookie over after a human sign-in.
+Acceptance criteria:
+1. The refresh cookie revives a bearer on its own. - Met: `accountRefresh()` sends `content-type`, `X-WebUI-CSRF: 1`, the URL's origin and `cookie: __Secure-owui_refresh=<value>` (no bearer needed, per the live 2026-12-26 probe); `accountRelogin()` refreshes first when a cookie is held, on first need and on refusal; a refused refresh falls back to the login only when email/password are configured. `check-chat.mjs` §6b-ii proves first-need and refusal revive with zero logins.
+2. The cookie is memory-only and never shown. - Met: `GLM_<SRC>_REFRESH_COOKIE` seeds it; the cookie lives on the account row in memory, `buildStateDoc()` never reads it, `/status` shows `hasRefreshCookie` only, the admin route never echoes it, and a chat call never carries it. `check-people.mjs` asserts it absent from both state stores, every route view and the log, and gone after a restart.
+3. The admin route is gated and shape-checked. - Met: `POST /upstream/accounts/refresh-cookie` is `401` anonymous, `403` non-admin, `400` malformed (`check-chat.mjs` §6b-ii).
+4. A zero-dep sidecar gets the cookie from a real browser sign-in. - Met: `browser-login.mjs` opens the operator's Chrome with `--remote-debugging-port=0`, reads `__Secure-owui_refresh` over Chrome's DevTools protocol through Node's built-in `WebSocket`, and posts it to the admin route (or `--print` for the env line); `browser-login.mjs --self-test` proves the picker and the route, and stays in `npm run check`.
+5. The docs stop claiming a password login can pass chat.z.ai's sign-in captcha. - Met: `ENVIRONMENT.md`, `README_REFERENCE.md`, `.env.example`, `dashboard.html` copy and the probe log say so, with the single-use popup param proof (Lane 3 out of scope).
+Notes: **Done.** `check-chat.mjs` 197 assertions, `check-people.mjs` 78, `browser-login.mjs --self-test` 4; `FE_VERSION` default bumped to the live `prod-fe-1.2.114`.
+
 ---
 
 ## Blocked

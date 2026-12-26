@@ -51,7 +51,7 @@
   /** @typedef {{ id: string, state: string, health: string, outcomes?: number, window?: number,
    *   deadForMs?: number, removedAt?: number | null, why?: string | null }} EgressCandidate */
   /** @typedef {{ total?: number, bySource?: { [k: string]: number }, healthy?: number, dead?: number, unverified?: number, refused?: number, uses?: number, envKey?: string, storage?: string, note?: string, rows?: UpKey[] }} UpKeyStats */
-  /** @typedef {{ source: string, configured?: boolean, health?: string, hasToken?: boolean, relogins?: number, coolingUntil?: number | null, loginUrl?: string | null, note?: string }} AccountsRow */
+  /** @typedef {{ source: string, configured?: boolean, health?: string, hasToken?: boolean, hasRefreshCookie?: boolean, relogins?: number, coolingUntil?: number | null, loginUrl?: string | null, note?: string }} AccountsRow */
   /** @typedef {{ id: string, person?: string, ip?: string, role?: string, proto?: string, mints?: number }} Partner */
 
   /** @typedef {Window & typeof globalThis & {
@@ -1101,7 +1101,7 @@
 
   /* ── the email+password accounts (DECISION-09): state only, never a secret ── */
   /** @param {{ rows?: Array<{ source: string, configured?: boolean, health?: string,
-   *    hasToken?: boolean, relogins?: number, coolingUntil?: number | null, note?: string }> }} a */
+   *    hasToken?: boolean, hasRefreshCookie?: boolean, relogins?: number, coolingUntil?: number | null, note?: string }> }} a */
   function fillUpAccounts(a) {
     var body = /** @type {HTMLElement} */ ($('ua-body'));
     if (!body) return;
@@ -1110,7 +1110,7 @@
     if (!rows.length) {
       var tr = document.createElement('tr');
       var td = document.createElement('td');
-      td.colSpan = 6;
+      td.colSpan = 7;
       td.style.color = 'var(--mut)';
       td.textContent = 'no sources declare an account';
       tr.appendChild(td);
@@ -1123,6 +1123,7 @@
         r.source || '—',
         r.configured ? (r.health || '—') : 'no account',
         r.hasToken ? 'yes' : 'no',
+        r.hasRefreshCookie ? 'yes' : 'no',
         String(r.relogins || 0),
         r.coolingUntil && r.coolingUntil > Date.now()
           ? Math.ceil((r.coolingUntil - Date.now()) / 1000) + 's'
