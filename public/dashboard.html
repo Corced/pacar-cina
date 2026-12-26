@@ -108,6 +108,53 @@
       <span class="who" id="who">no role chosen</span>
     </div>
 
+    <div class="card" id="start-here">
+      <h2>Start here — what to do next</h2>
+      <p class="note" style="margin-top:0">You are signed in as <b id="sh-role">…</b>. This hub does two things: the <b>minter</b> solves Aliyun captcha values into a shared pool, and <b>chat</b> relays messages to z.ai / chatglm.cn. It can only talk to those sites with a credential somebody lent it — so the first step is lending one, or asking an admin to check the pool.</p>
+
+      <h3 style="font-size:13px;margin:14px 0 6px">What your role can contribute</h3>
+      <ul class="privacy" style="margin:0;padding-left:18px">
+        <li class="has" data-for="signed-in"><b>Any signed-in role:</b> lend a <b>bearer token</b> or an <b>email+password account</b> — both on the <b>Accounts</b> tab.</li>
+        <li class="has" data-for="partner admin superadmin"><b>Partner and admin:</b> also <b>donate captcha values</b> (Accounts tab, first card). Nothing donated there is spent on chat.</li>
+        <li class="has" data-for="admin superadmin"><b>Admin and superadmin:</b> also set the <b>refresh cookie</b> — <b>Settings</b> tab, "Email+password accounts" card, step 3 below.</li>
+        <li class="no" data-for="user"><b>Not for a user session:</b> donating captcha values answers 403, and setting the refresh cookie is an admin job.</li>
+      </ul>
+
+      <h3 style="font-size:13px;margin:14px 0 6px">1. Lend a bearer token (any role) — the usual first contribution</h3>
+      <ol class="privacy" style="margin:0;padding-left:20px">
+        <li class="has">Sign in at <a href="https://chat.z.ai" target="_blank" rel="noopener">chat.z.ai</a> in a normal browser tab.</li>
+        <li class="has">Press <b>F12</b> → <b>Application</b> → <b>Local Storage</b> → <span class="mono">https://chat.z.ai</span> → find <span class="mono">token</span> and copy its value.</li>
+        <li class="has">Open the <b>Accounts</b> tab → card <b>"Lend an upstream bearer token"</b> → pick <span class="mono">z.ai</span> → paste → <b>Contribute</b>. <b>ok</b> means the site accepted it; anything refused is not stored.</li>
+      </ol>
+
+      <h3 style="font-size:13px;margin:14px 0 6px">2. Or lend an email+password account (any role)</h3>
+      <p class="note" style="margin:0">Accounts tab → <b>"Lend an email+password account"</b> → pick the site, type the email and password, press <b>Contribute</b> and solve the widget that appears. A throwaway address is fine — the password is kept in memory only. <b>Honest limit:</b> chat.z.ai's sign-in asks for a captcha a hub page cannot pass, so on z.ai this usually answers <b>400</b> and stores nothing. The reliable way on z.ai is the refresh cookie (admin, step 3).</p>
+
+      <h3 style="font-size:13px;margin:14px 0 6px" data-for="admin superadmin">3. Set the refresh cookie (admin or superadmin only)</h3>
+      <ol class="privacy" style="margin:0;padding-left:20px" data-for="admin superadmin">
+        <li class="has"><b>Settings</b> tab → <b>"Email+password accounts"</b> → click <b>"Open chat.z.ai/auth, then paste from DevTools"</b> and sign in there by hand.</li>
+        <li class="has">In that tab press <b>F12</b> → <b>Application</b> → <b>Cookies</b> → <span class="mono">https://chat.z.ai</span> → copy the <b>Value</b> of <span class="mono">__Secure-owui_refresh</span>.</li>
+        <li class="has">Back on the Settings card: pick the site, paste, press <b>Set cookie</b>. <b>Cookie held</b> flips to <b>yes</b>; the value is never shown again. The one-click alternative is <span class="mono">node browser-login.mjs --hub &lt;hub&gt; --key &lt;admin key&gt; --source z.ai</span>.</li>
+      </ol>
+
+      <h3 style="font-size:13px;margin:14px 0 6px">4. What happens after you contribute</h3>
+      <p class="note" style="margin:0">A lent token or account joins a <b>shared pool per site</b> — any visitor's chat call (including one made through 9Router) can spend it. It lives in the hub's <b>memory only</b>: nothing is written to disk, nothing you paste is ever shown again, and a restart forgets it. You can revoke your own token or account from the Accounts tab at any time. The refresh cookie renews the hub's <b>declared</b> account for that site; accounts visitors lend are not touched by it.</p>
+
+      <h3 style="font-size:13px;margin:14px 0 6px">Two honest limits</h3>
+      <ul class="privacy" style="margin:0;padding-left:18px">
+        <li class="no"><b>The hub never solves or fakes a captcha.</b> A person solves the sign-in widget; the hub only records what the site answers.</li>
+        <li class="no"><b>chat.z.ai's per-message chat captcha is single-use.</b> One popup solve buys one message, so a plain chat message through the hub can still be refused with <span class="mono">FRONTEND_CAPTCHA_REQUIRED</span> until the operator turns on the per-message popup lane.</li>
+      </ul>
+
+      <div class="row" style="margin-top:12px">
+        <button class="btn go" type="button" data-goto="tab-accounts">Open the Accounts tab</button>
+        <button class="btn" type="button" data-goto="tab-models">Open Models</button>
+        <a class="btn" href="index.html">Open the minter tab</a>
+        <a class="btn" href="chat.html">Open chat</a>
+      </div>
+      <p class="hint" style="margin-top:10px">The full written guide (kept in the repo) is <span class="mono">docs/guides/HOW-TO-CONTRIBUTE.md</span> and <span class="mono">docs/guides/STEP-BY-STEP.md</span>; this card is the short version.</p>
+    </div>
+
     <div class="card">
       <h2>What this is</h2>
       <p class="note" style="margin:0">One dependency-free Node process that serves the dashboard, the role gates, the WebSocket mint socket, and an OpenAI-shaped chat surface from one port. The hub keeps the real state; these tabs are the surface. The minted pool is single-use captcha params, not upstream credentials. Sessions are HMAC-signed cookies with server-side age enforcement.</p>
@@ -144,7 +191,7 @@
       <div class="tbl">
         <thead><tr><th>Tab</th><th>Group</th><th>Use it for</th></tr></thead>
         <tbody>
-          <tr><td>Overview</td><td>Daily use</td><td>This page — the shape of the project</td></tr>
+          <tr><td>Overview</td><td>Daily use</td><td>Start here — the short "what to do next" card for your role, and the shape of the project</td></tr>
           <tr><td>Accounts</td><td>Daily use</td><td>Lend tokens and sessions; see your own contribution</td></tr>
           <tr><td>Models</td><td>Daily use</td><td>Pick a model id and talk through the hub</td></tr>
           <tr><td>Stats</td><td>Daily use</td><td>Your address, the pool, and what the hub can prove about you</td></tr>
@@ -155,15 +202,6 @@
         </tbody>
       </div>
       <p class="hint" style="margin-top:12px">The full route list is in the <a href="https://github.com/Corced/pacar-cina/blob/main/docs/reference/README_REFERENCE.md">reference manual</a>.</p>
-    </div>
-
-    <div class="card">
-      <h2>First steps</h2>
-      <div class="row">
-        <a class="btn go" href="login.html">Sign in</a>
-        <a class="btn" href="index.html">Open the minter tab</a>
-      </div>
-      <p class="note" style="margin-top:12px">The minter tab is where solving happens. Every other tab reports or configures.</p>
     </div>
 
     <div class="card">
@@ -186,6 +224,7 @@
     <div class="warnbox" id="arm"><b style="color:var(--bad)">Tap anywhere to arm background mode</b> — until then this tab may be throttled or frozen when you switch away.</div>
 
     <div class="card">
+      <p class="hint" style="margin-top:0;margin-bottom:10px"><b>New here?</b> The <button class="btn" type="button" data-goto="tab-overview" style="padding:3px 9px;font-size:12px">Overview tab's "Start here" card</button> has the short walkthrough: what your role may contribute, step by step, and what happens to it afterwards.</p>
       <h2>Three cards, three different things</h2>
       <p class="note" style="margin-top:0">The word <b>token</b> means two unrelated things here. This table is the fastest way to pick the right card.</p>
       <div class="tbl-scroll" style="overflow-x:auto">

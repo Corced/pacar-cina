@@ -942,6 +942,13 @@ try {
         && /d\.role === 'admin' \|\| d\.role === 'superadmin'/.test(settingsJs)
         && /href="https:\/\/chat\.z\.ai\/auth"/.test(dh),
       rcIds.filter((id) => !new RegExp('id="' + id + '"').test(dh)).join(', ') || 'all rc ids present');
+    const dashboardJs = readFileSync(join(ROOT, 'public', 'dashboard.js'), 'utf8');
+    check('the Overview tab carries the in-hub start-here card, role-filtered, with a shortcut to Accounts',
+      /id="start-here"/.test(dh) && /id="sh-role"/.test(dh)
+        && /data-goto="tab-accounts"/.test(dh) && /data-for="admin superadmin"/.test(dh)
+        && /querySelectorAll\('\[data-for\]'\)/.test(dashboardJs)
+        && /function goto\(/.test(dashboardJs),
+      'start-here card + role filter in public/dashboard.js');
     check('the dashboard has the nav slot the hub fills',
       /class="nav" id="d-nav"/.test(dh) && !/<!--nav-->/.test(dh));
 
@@ -956,6 +963,7 @@ try {
       's-up', 's-listen', 's-ep', 's-ws', 's-store', 's-user', 's-fe',
       't-avail', 't-target', 't-low', 't-used', 't-expired', 't-ttl', 't-donated',
       'pp-count', 'pp-storage', 'pp-body', 'pp-newkey', 'pp-add', 'pp-name', 'pp-role', 'alog',
+      'start-here', 'sh-role',                                  // in-hub "what to do next" card
     ];
     const dropped = carried.filter((id) => !new RegExp('id="' + id + '"').test(dh));
     check('the dashboard still carries every id the three retired pages had',

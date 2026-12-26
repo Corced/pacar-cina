@@ -65,7 +65,7 @@ repos**.
 
 | Tab | What it is for |
 |---|---|
-| **Overview** | What the project is; a map of the tabs |
+| **Overview** | Start here: a "what to do next" walkthrough for your role, then a map of the tabs |
 | **Accounts** | **Contribute credentials** — the tab this guide is mostly about |
 | **Models** | Talk to a model through the hub (`/v1/chat/completions`) |
 | **Stats** | Your address as the hub sees it; the pool right now |

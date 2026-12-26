@@ -148,9 +148,32 @@
     });
   }
 
+  // The "Start here" card shows the steps this role may take — the routes
+  // enforce the same split; this is only the signpost. A hidden step is
+  // convenience, not a gate.
+  /** @param {string} role */
+  function applyStartHere(role) {
+    var el = $('sh-role');
+    if (el) el.textContent = role || 'not signed in';
+    var nodes = document.querySelectorAll('[data-for]');
+    for (var i = 0; i < nodes.length; i++) {
+      var n = /** @type {HTMLElement} */ (nodes[i]);
+      var roles = (n.getAttribute('data-for') || '').split(/\s+/);
+      var ok = roles.indexOf(role) !== -1
+        || (roles.indexOf('signed-in') !== -1 && Boolean(role));
+      n.hidden = !ok;
+    }
+  }
+
+  /** @param {string} tabId */
+  function goto(tabId) {
+    pick(tabId);
+    rememberTab(tabId);
+  }
+
   // Poll /session every 5s for panels that want a live hub indicator.
   function startSessionWatch() {
-    setInterval(function () {
+    function check() {
       fetch(HUB + '/session', { headers: { accept: 'application/json' }, credentials: 'same-origin' })
         .then(function (r) {
           var ct = r.headers.get('content-type') || '';
@@ -159,9 +182,10 @@
         })
         .then(function (d) {
           if (!d || typeof d !== 'object') return;
+          var role = d.role || '';
+          applyStartHere(role);
           var pill = $('dash-role-pill');
           if (pill) {
-            var role = d.role || '';
             pill.textContent = role ? ('signed in as ' + role) : 'signed in';
             pill.className = 'pill' + (role ? ' info' : '');
           }
@@ -170,13 +194,23 @@
           var pill = $('dash-role-pill');
           if (pill) { pill.textContent = 'no hub'; pill.className = 'pill warn'; }
         });
-    }, TAB_INTERVAL_MS);
+    }
+    check();
+    setInterval(check, TAB_INTERVAL_MS);
   }
 
   /* ---- start ---- */
 
   wireTabs();
   wirePersistentTabs();
+  // In-page shortcut buttons on the "Start here" card.
+  var gotos = document.querySelectorAll('[data-goto]');
+  for (var g = 0; g < gotos.length; g++) {
+    var gb = /** @type {HTMLElement} */ (gotos[g]);
+    (function (el) {
+      el.addEventListener('click', function () { goto(el.getAttribute('data-goto') || 'tab-overview'); });
+    })(gb);
+  }
   restoreTab();
   staticNote();
   startSessionWatch();

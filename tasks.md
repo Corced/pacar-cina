@@ -221,6 +221,17 @@ Acceptance criteria:
 3. Every role is told what it may contribute, in two versions. - Met: `docs/guides/HOW-TO-CONTRIBUTE.md` (plain-English part, technical part, role table), linked from `README.md`, `START-HERE.md`, `README_REFERENCE.md`.
 Notes: **Done.** `check-config.mjs` 197 assertions (one new check for the refresh-cookie form), ledger updated to 557; `INSTALL-AND-USE.md` and the `README_REFERENCE.md` roles table corrected while there.
 
+TASK-15
+Status: DONE
+Priority: P1
+Depends on: TASK-14 (the refresh-cookie form)
+Description: Put the walkthrough in the hub itself: the Overview tab's first card ("Start here — what to do next") tells any visitor, immediately on sign-in, what their role may contribute and how — bearer token (F12 → Local Storage → Accounts tab), email+password account, captcha donation (partner/admin), refresh cookie (admin, Settings tab) — plus what happens afterwards (shared pool, memory-only, restart forgets) and the two honest limits (no solver, single-use per-message param). Role-filtered in the page via `data-for`, while every route keeps enforcing its own gate. The markdown guides stay; this card is the short version a visitor reads without leaving the hub.
+Acceptance criteria:
+1. The card exists on the Overview tab and opens Accounts in one click. - Met: `public/dashboard.html` `#start-here` with `data-goto="tab-accounts"` shortcuts; `dashboard.js` `goto()` uses the same pick/remember path as the tab bar.
+2. The steps match the reader's role. - Met: `applyStartHere(role)` from the `/session` poll hides steps the role may not take (`data-for="signed-in|partner admin superadmin|admin superadmin|user"`); the page says a hidden step is a signpost, not the gate.
+3. The card is pinned by a check. - Met: `check-config.mjs` asserts the card, the role filter and the shortcut (198 assertions, ledger 558).
+Notes: **Done.** `docs/guides/HOW-TO-CONTRIBUTE.md` and `STEP-BY-STEP.md` remain the full versions and are named in the card's closing hint.
+
 ---
 
 ## Blocked
