@@ -922,13 +922,27 @@
     <div class="card">
       <h2>Email+password accounts (the re-login kind)</h2>
       <p class="note" style="margin-top:0;margin-bottom:10px">One declared account per source: the hub holds its live session token in memory and re-logs in through the operator-declared login URL when the upstream refuses it. The email and password come from the environment and are never written down or shown; the login endpoint is yours to declare — none is guessed.</p>
-      <p class="note" style="margin-top:0;margin-bottom:10px">The <span class="mono">Cookie held</span> column is <b>yes</b> when a <span class="mono">__Secure-owui_refresh</span> cookie is in memory for that source (<span class="mono">GLM_ZAI_REFRESH_COOKIE</span> or set through the admin route). With it a refusal renews the bearer at the declared refresh URL with no password and no captcha solve; the cookie value itself is never listed or echoed.</p>
+      <p class="note" style="margin-top:0;margin-bottom:10px">The <span class="mono">Cookie held</span> column is <b>yes</b> when a <span class="mono">__Secure-owui_refresh</span> cookie is in memory for that source (<span class="mono">GLM_ZAI_REFRESH_COOKIE</span>, the admin form below, or <span class="mono">browser-login.mjs</span>). With it a refusal renews the bearer at the declared refresh URL with no password and no captcha solve; the cookie value itself is never listed or echoed.</p>
       <div class="tbl-scroll" style="overflow-x:auto">
         <table class="tbl">
           <thead><tr><th>Source</th><th>State</th><th>Token held</th><th>Cookie held</th><th>Re-logins</th><th>Cooldown</th><th>Note</th></tr></thead>
           <tbody id="ua-body"><tr><td colspan="7" style="color:var(--mut)">no sources declare an account</td></tr></tbody>
         </table>
       </div>
+      <form id="rc-form" autocomplete="off" style="margin-top:12px">
+        <div class="row">
+          <select class="in uk-src" id="rc-source" aria-label="which upstream the refresh cookie is for" disabled>
+            <option value="z.ai">z.ai</option>
+            <option value="cn">cn</option>
+          </select>
+          <input class="in" id="rc-cookie" type="password" autocomplete="off" spellcheck="false" disabled
+            placeholder="paste __Secure-owui_refresh — never displayed again" style="flex:2 1 260px">
+          <button class="btn go" id="rc-send" type="submit" disabled>Set cookie</button>
+          <a class="btn" href="https://chat.z.ai/auth" target="_blank" rel="noopener">Open chat.z.ai/auth, then paste from DevTools</a>
+        </div>
+      </form>
+      <div class="uk-say" id="rc-say" role="status" aria-live="polite"></div>
+      <p class="note" style="margin-top:8px"><b>Admin form — admin or superadmin only.</b> Every signed-in role may contribute tokens and accounts, and captcha donations stay partner/admin; setting the refresh cookie is the admin's job. One click opens <span class="mono">chat.z.ai/auth</span>: sign in, press F12 → <b>Application</b> → <b>Cookies</b> → <span class="mono">https://chat.z.ai</span> → <span class="mono">__Secure-owui_refresh</span> → copy <b>Value</b>, then paste it here (or run <span class="mono">node browser-login.mjs --hub &lt;hub&gt; --key &lt;admin key&gt; --source z.ai</span>, which does the sign-in and the paste for you). The cookie is held in memory only, never echoed, never written to disk, and gone on restart. It renews the hub's <b>declared account</b> for that source; visitor-contributed accounts are not touched by it. Step-by-step for every role: <span class="mono">HOW-TO-CONTRIBUTE.md</span>.</p>
     </div>
 
     <div class="card">

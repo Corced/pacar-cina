@@ -73,7 +73,7 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's and sidecar's self-tests, all
-exit 0. Five are behavioural and carry **556 assertions** (76 hub, 196 config,
+exit 0. Five are behavioural and carry **557 assertions** (76 hub, 197 config,
 9 multi-partner, 197 chat, 78 people); the rest check structure and
 documentation. The chain also runs the standalone `zai-bridge` service tests
 (151 tests, local stubs only).
@@ -164,3 +164,4 @@ the reasons.
 | `check-*.mjs` | the proof. Each failure names the behaviour it protects |
 | `doctor.mjs` | the gap list, read from `docs/archive/HANDOFF.md` so it cannot list a gap twice |
 | `docs/guides/INSTRUCTION.md` | how to work on this repo without breaking its rules |
+| `docs/guides/HOW-TO-CONTRIBUTE.md` | what each role may contribute (token, account, captcha donation, refresh cookie) and how |

@@ -72,7 +72,7 @@ repos**.
 | **Debug** | Raw numbers: pool, sockets, jobs, egress, upstream |
 | **Prompts** | Saved prompt templates |
 | **Retry rules** | The rules donations and upstream contributions follow |
-| **Settings** | Admin only: the operator panel — status, pool, features, people, everyone's contributed tokens |
+| **Settings** | Admin only: the operator panel — status, pool, features, people, everyone's contributed tokens, and the admin refresh-cookie form |
 
 ---
 
@@ -88,7 +88,10 @@ things on this tab. The tab opens with this table; read it once:
 | **Lend an email+password account** | The **email and password** of a chat.z.ai or chatglm.cn account — a throwaway address works. | Logs in once through the operator-declared exchange to prove it, then re-logs in by itself when the upstream refuses the session. |
 
 Everyone signed in may use the two **upstream** cards. The captcha donation card
-needs a **partner** or admin session.
+needs a **partner** or admin session. The refresh cookie is set from the
+**Settings** tab by an admin or superadmin — see
+[HOW-TO-CONTRIBUTE.md](HOW-TO-CONTRIBUTE.md) for the per-role version of this
+whole page, in plain English and technically.
 
 ---
 
@@ -248,6 +251,7 @@ contributed credential — they are memory-only by design.
 | `400` on account contribute, saying "HTML page (a WAF/edge block" | The upstream edge refused the login request with an HTML block page; the login URL was not blamed and nothing was stored. |
 | `400` on account contribute | The declared login did not answer those credentials with a token — the message quotes the upstream's own reason; nothing was stored. |
 | `409` on contribute | The same credential is already contributed; revoke the row first to replace it. |
+| `403` on the refresh-cookie form | Only an admin or superadmin may set the refresh cookie; every other role gets the form disabled and the route answers 403. |
 | `EADDRINUSE` when starting | Another hub is on the port. Stop it first. |
 
 Run the whole suite to be sure nothing is broken:

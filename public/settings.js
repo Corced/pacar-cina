@@ -64,6 +64,7 @@
   var started = Date.now();
   var hasHub = false;
   var authState = 'unknown';
+  var roleGated = false;
 
   /** @param {string} id @returns {HTMLElement | null} */
   function $(id) { return document.getElementById(id); }
@@ -179,6 +180,14 @@
         }
         if (nameIn) nameIn.disabled = !superadmin;
         if (sel) sel.disabled = !superadmin;
+        var admin = Boolean(d && d.ok && (d.role === 'admin' || d.role === 'superadmin'));
+        var rcSel = select('rc-source');
+        var rcIn = input('rc-cookie');
+        var rcBtn = button('rc-send');
+        if (rcSel) rcSel.disabled = !admin;
+        if (rcIn) rcIn.disabled = !admin;
+        if (rcBtn) { rcBtn.disabled = !admin; rcBtn.title = admin ? '' : 'only an admin or superadmin may set the refresh cookie'; }
+        if (!admin) rcSay(['the refresh-cookie form is for an admin or superadmin session'], '');
       })
       .catch(function () { /* no hub: leave the shape */ });
   }
@@ -630,6 +639,7 @@
       .then(function (d) {
         if (!d) return;
         authState = 'ok';
+        if (!roleGated) { roleGated = true; applyRoleGates(); }
         var box = $('akeybox');
         if (box) box.hidden = true;
         fillStatus(d || {});
@@ -1144,6 +1154,47 @@
     });
   }
 
+  /** @param {string[]} lines @param {string} kind */
+  function rcSay(lines, kind) {
+    var box = $('rc-say');
+    if (!box) return;
+    box.textContent = '';
+    var color = kind === 'bad' ? 'var(--bad)' : kind === 'ok' ? 'var(--ok)' : 'var(--mut)';
+    for (var i = 0; i < lines.length; i++) {
+      var row = document.createElement('div');
+      row.textContent = lines[i];
+      row.style.color = color;
+      box.appendChild(row);
+    }
+  }
+
+  /* ── refresh cookie (admin only): paste path for the declared account ── */
+  function setRefreshCookie() {
+    var sel = select('rc-source');
+    var box = input('rc-cookie');
+    var value = box ? box.value.trim() : '';
+    if (box) box.value = '';
+    if (!value) { rcSay(['nothing to send — paste the __Secure-owui_refresh value first'], 'bad'); return; }
+    fetch(HUB + '/upstream/accounts/refresh-cookie', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ source: sel ? sel.value : 'z.ai', cookie: value }),
+    })
+      .then(function (r) { return r.json().then(function (d) { return { s: r.status, d: d }; }); })
+      .then(function (o) {
+        if (o.s !== 200) {
+          rcSay(['cookie refused: ' + keysReason(o.s, o.d || {})], 'bad');
+          log('refresh cookie not set (HTTP ' + o.s + ')');
+          return;
+        }
+        rcSay(['cookie held for ' + ((o.d && o.d.source) || 'z.ai') + ' — memory only, never echoed; the next refusal renews the bearer'], 'ok');
+        log('refresh cookie set for ' + ((o.d && o.d.source) || 'z.ai') + ' — memory only');
+        refresh();
+      })
+      .catch(function () { rcSay(['No hub answered — nothing was sent.'], 'bad'); });
+  }
+
   /** @param {number} status @param {any} d @returns {string} */
   function keysReason(status, d) {
     var e = d && d.error;
@@ -1217,6 +1268,9 @@
     if (addPerson) addPerson.addEventListener('click', createPerson);
     var nameIn = input('pp-name');
     if (nameIn) nameIn.addEventListener('keydown', function (e) { if (e.key === 'Enter') createPerson(); });
+
+    var rcForm = $('rc-form');
+    if (rcForm) rcForm.addEventListener('submit', function (e) { e.preventDefault(); setRefreshCookie(); });
 
     log('Settings tab ready — admin panel, polling ' + HUB + '/status every ' + STATUS_POLL_MS / 1000 + ' s.');
     refresh();

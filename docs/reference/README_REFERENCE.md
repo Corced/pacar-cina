@@ -102,10 +102,12 @@ and use the dark GitHub-style theme with the recorded design tokens
 
 | Role           | Key?                     | What it may contribute                              | What it may see                                            |
 | -------------- | ------------------------ | --------------------------------------------------- | ---------------------------------------------------------- |
-| **user**       | no key — open on purpose | mints captchas; may offer its IP as an egress point | its own counters only                                      |
-| **partner**    | needs its key            | everything above, plus the token/session form       | `/status/self` (its own role, the pool shape)              |
-| **admin**      | needs its key            | everything above                                    | `/status` — every partner, egress IP, pool count, features |
+| **user**       | no key — open on purpose | mints captchas; may lend a bearer token or an email+password account (`POST /upstream/keys`, `/upstream/accounts`); may offer its IP as an egress point | its own counters only                                      |
+| **partner**    | needs its key            | everything above, plus the captcha donation form (`POST /tokens`) | `/status/self` (its own role, the pool shape)              |
+| **admin**      | needs its key            | everything above, plus the refresh-cookie form (`POST /upstream/accounts/refresh-cookie`) | `/status` — every partner, egress IP, pool count, features |
 | **superadmin** | its own seeded key       | everything admin does                               | everything admin does, plus the people directory           |
+
+Every contribution is shared: a lent token or account joins the pool for its source and is spent on any caller's chat call. `HOW-TO-CONTRIBUTE.md` has the step-by-step for each role.
 
 `user` being keyless is deliberate: lending your own IP grants no access to
 anyone else's browser or pool, so there is nothing to protect with a key.
@@ -496,7 +498,7 @@ node check-links.mjs         # every local href/src resolves inside dist/
 node check-types.mjs         # the scripts that opt in with // @ts-check type-check clean (skips when no tsc is installed)
 node check-hub.mjs           # 76 assertions: auth gates (a key names its role), session, socket, /status, /status/self, models (checked against model-id.txt), upstream, donations, the donation cap
 node check-hub-multi.mjs     # 9 expectations: 3 partners, even spread, pool stops at target
-node check-config.mjs        # 196 assertions: dynamic config, the page gate, the dashboard and its tabs, the pool life cycle, the pump low-water rule, the sign-in embed scene, session expiry, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 vectors, request shape, verdicts, unverified cases)
+node check-config.mjs        # 197 assertions: dynamic config, the page gate, the dashboard and its tabs, the pool life cycle, the pump low-water rule, the sign-in embed scene, the admin refresh-cookie form, session expiry, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 vectors, request shape, verdicts, unverified cases)
 node check-chat.mjs          # 197 assertions: forwarding, request signing, pool spend and refund (x-glm-pool spent/refunded/empty), a 200 SSE error envelope counted failed (x-glm-upstream-error), feature defaults, the per-address and per-caller 429, the account kind (refresh, the cookie-only revive path that needs no password, fallback login with the call's captcha entry, cooldown, contributed accounts with a form-solved captcha param, the upstream refusal reason surfaced, an HTML 405 not blamed on the login URL), per-model telemetry with tool-call and zero-token counters, SOCKS5 routing, egress pools, removal on error rate, reinstate
 node check-people.mjs        # 78 assertions: create, revoke, rotate, the state file, hashing at rest, the seeded superadmin across a restart, secret hygiene (the refresh cookie included)
 node check-docs.mjs          # the hand-off note still matches the code: every setting and path it names exists

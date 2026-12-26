@@ -934,6 +934,14 @@ try {
       /ACCOUNT_SCENE = \{ 'z\.ai': '36qgs6xb'/.test(accountsJs)
         && /captchaModeFor[\s\S]{0,200}'embed'/.test(accountsJs),
       'ACCOUNT_SCENE pinned in public/accounts.js');
+    const settingsJs = readFileSync(join(ROOT, 'public', 'settings.js'), 'utf8');
+    const rcIds = ['rc-form', 'rc-source', 'rc-cookie', 'rc-send', 'rc-say'];
+    check('the Settings tab carries the admin refresh-cookie form and wires it to the admin route',
+      rcIds.every((id) => new RegExp('id="' + id + '"').test(dh))
+        && /\/upstream\/accounts\/refresh-cookie/.test(settingsJs)
+        && /d\.role === 'admin' \|\| d\.role === 'superadmin'/.test(settingsJs)
+        && /href="https:\/\/chat\.z\.ai\/auth"/.test(dh),
+      rcIds.filter((id) => !new RegExp('id="' + id + '"').test(dh)).join(', ') || 'all rc ids present');
     check('the dashboard has the nav slot the hub fills',
       /class="nav" id="d-nav"/.test(dh) && !/<!--nav-->/.test(dh));
 

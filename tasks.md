@@ -210,6 +210,17 @@ Acceptance criteria:
 5. The docs stop claiming a password login can pass chat.z.ai's sign-in captcha. - Met: `ENVIRONMENT.md`, `README_REFERENCE.md`, `.env.example`, `dashboard.html` copy and the probe log say so, with the single-use popup param proof (Lane 3 out of scope).
 Notes: **Done.** `check-chat.mjs` 197 assertions, `check-people.mjs` 78, `browser-login.mjs --self-test` 4; `FE_VERSION` default bumped to the live `prod-fe-1.2.114`.
 
+TASK-14
+Status: DONE
+Priority: P1
+Depends on: TASK-13 (the refresh cookie and admin route)
+Description: Put the refresh cookie in the dashboard for the role it belongs to (`REQ-57`): an admin-only form on the Settings tab's account card (source, masked paste field, a click that opens chat.z.ai/auth, submit to the admin route), gated by role, plus one guide (`docs/guides/HOW-TO-CONTRIBUTE.md`) that tells each role — in plain English and technically — how to contribute a bearer token, an email+password account, a captcha donation, or the refresh cookie.
+Acceptance criteria:
+1. The Settings tab has the form and it is wired to the admin route. - Met: `public/dashboard.html` `#rc-form` (`#rc-source`, `#rc-cookie`, `#rc-send`, `#rc-say`, link to `https://chat.z.ai/auth`), `public/settings.js` `setRefreshCookie()`; `check-config.mjs` pins the ids and the link.
+2. Only admin/superadmin can use it. - Met: `applyRoleGates()` enables the controls only for `admin`/`superadmin`; `POST /upstream/accounts/refresh-cookie` still answers `401`/`403` itself (`check-chat.mjs` §6b-ii).
+3. Every role is told what it may contribute, in two versions. - Met: `docs/guides/HOW-TO-CONTRIBUTE.md` (plain-English part, technical part, role table), linked from `README.md`, `START-HERE.md`, `README_REFERENCE.md`.
+Notes: **Done.** `check-config.mjs` 197 assertions (one new check for the refresh-cookie form), ledger updated to 557; `INSTALL-AND-USE.md` and the `README_REFERENCE.md` roles table corrected while there.
+
 ---
 
 ## Blocked
