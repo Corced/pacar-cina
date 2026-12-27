@@ -149,7 +149,7 @@ In a CLI or SDK the same two values are the base URL
 
 9Router does **not** forward the hub's own reply headers. `x-glm-key` (which
 credential answered: `pool`, `pool-unverified`, `account`, `env`, `none`),
-`x-glm-pool` (`spent`, `refunded` when a 401/403/429 returned the entry, or `empty`), `x-glm-upstream-error` (URL-encoded `detail [code]` when a relayed 200 carried an upstream error envelope), `x-glm-egress` (route label), `x-glm-chat`
+`x-glm-pool` (`spent`, `refunded` when a 401/403/429 returned the entry, `supplied` when a caller-solved chat captcha rode the call and the pool was untouched, or `empty`), `x-glm-upstream-error` (URL-encoded `detail [code]` when a relayed 200 carried an upstream error envelope), `x-glm-egress` (route label), `x-glm-chat`
 and `x-glm-model-known` are visible only when calling the hub directly. What
 9Router passes back from an upstream is limited to `retry-after`,
 `x-should-retry` and `anthropic-ratelimit-*`; the rest are dropped, and

@@ -164,6 +164,10 @@ POST /v1/chat/completions → readBody → resolveModel(model)
                      (a base outside the catalog still resolves when it starts
                      with glm; the source must be z.ai or cn; an exact
                      GLM_MODEL_EXTRA id wins over the base+suffix split)
+   body.captchaParam / captchaVerifyParam non-empty → captchaParamFrom(raw):
+                     null → 400 invalid_request_error "captchaParam is not a
+                     solved-widget value" before a slot is taken or anything is
+                     consumed; else suppliedParam, used verbatim (REQ-59)
    no UPSTREAM.url → 501 {type:'not_implemented', resolved_model, model_known}
    else            → slot = takeChatSlot(chatSlotKeys(req, session)) - the keys
                      are `addr:<ip>` for everyone, plus `person:`/`role:` for a
@@ -192,7 +196,11 @@ POST /v1/chat/completions → readBody → resolveModel(model)
                      x-glm-chat-continued:true|false;
                      dest = GLM_UPSTREAM || SOURCES[source] (path always from
                      the source, so cn/ keeps /api/v1);
-                     spent = consumeToken() — oldest first;
+                     spent = suppliedParam ? {param, supplied:true} :
+                     consumeToken() — oldest first; a supplied param spends no
+                     pool entry, bumps no poolSpent, and is never passed to
+                     accountRelogin()/markAccountRefused() (login needs the
+                     sign-in embed scene, not the chat popup scene);
                      body: model=plain base, chat_id, messages, signature_prompt
                      (flattened), stream, captcha_verify_param=spent.param,
                      features{image_generation, web_search, auto_web_search,
@@ -206,13 +214,15 @@ POST /v1/chat/completions → readBody → resolveModel(model)
                      rides the wire with the signature (HMAC-SHA256 over a
                      bucketed key, requestId/timestamp/user_id + base64 prompt);
                      AbortController at UPSTREAM.timeoutMs;
-                     401/403/429 → unshift the entry back (unspent), respond
+                     401/403/429 → unshift the entry back (unspent; a supplied
+                     param is not refunded, labelled supplied), respond
                      with the upstream status; success → replyOf(text) is
                      appended as the assistant turn and trimChat() keeps the
                      conversation within GLM_CHAT_KEEP_CHARS, respond and return
                      (must not fall through to serveStatic); network error →
-                     502 with the entry restored and the unanswered turn
-                     dropped. Always answers x-glm-pool: spent|empty.
+                     502 with the entry restored (a supplied param is lost:
+                     single-use) and the unanswered turn dropped. Always
+                     answers x-glm-pool: spent|refunded|supplied|empty.
 ```
 
 `resolveModel` parses `<source>/<base>[-suffix]` by stripping known suffixes from

@@ -57,11 +57,23 @@
   </div>
 
   <div class="card">
+    <h2>Captcha for the next message</h2>
+    <p class="note" style="margin-top:0">chat.z.ai gates every chat message with its own single-use popup captcha (scene <span class="mono">didk33e0</span>). One solve covers the next message only. The solved value is held in this tab's memory — never stored — and travels as <span class="mono">captchaParam</span>; the hub attaches it verbatim and leaves the minted pool untouched (<span class="mono">x-glm-pool: supplied</span>). Nothing is solved or faked here: a person solves the widget.</p>
+    <div class="row">
+      <button class="btn go" id="cap-solve" type="button">Solve captcha for the next message</button>
+      <span class="note" id="cap-state" style="margin:0">No captcha solved. Without one the hub sends the message with whatever the minted pool holds, and chat.z.ai may refuse it with <span class="mono">FRONTEND_CAPTCHA_REQUIRED</span>.</span>
+    </div>
+    <div id="cap-host" style="margin-top:10px"></div>
+    <p class="note" style="margin-bottom:0">The widget renders below the button. After a solve or a send, reload the page to solve another: one solve per page load, one message per solve. A param solved on this page's origin has not been proven accepted by chat.z.ai yet — the page reports exactly what the hub and the upstream answered.</p>
+  </div>
+
+  <div class="card">
     <h2>What this page does, and what it does not</h2>
     <ul class="priv">
       <li class="has">Sends each turn to <span class="mono">POST /v1/chat/completions</span> on this origin and shows the reply, the conversation id and the hub's own headers.</li>
       <li class="has">Sends the full history it is showing, so the hub never has to guess what was said. It detects the replay by the opening message, so nothing is duplicated.</li>
-      <li class="no">Stores nothing: no message text in local storage, no cookie of its own. Reload and the transcript is gone; the hub's copy of the conversation survives.</li>
+      <li class="has">Lets a person solve chat.z.ai's per-message captcha in the widget above and passes the solved value verbatim as <span class="mono">captchaParam</span>; the hub attaches it as <span class="mono">captcha_verify_param</span> and spends no pool entry.</li>
+      <li class="no">Stores nothing: no message text or captcha param in local storage, no cookie of its own. Reload and the transcript and any solved captcha are gone; the hub's copy of the conversation survives.</li>
       <li class="no">Streams nothing and sends no tools or images — <span class="mono">stream:false</span>, plain text in, plain text out.</li>
       <li class="no">Proves nothing about a model's features. A suffix such as <span class="mono">-think</span> is a feature the catalog declares; whether the far end honours it is not exercised here.</li>
     </ul>
@@ -69,6 +81,7 @@
   </div>
 </div>
 
+<script src="glm-client.js"></script>
 <script src="chat.js"></script>
 <script>CHAT.mount();</script>
 </body>

@@ -175,9 +175,13 @@ login endpoint (operator setting, not your credentials); **409** means that
 credential is already contributed.
 
 **Honest limit on chat.z.ai:** the sign-in form's captcha (embed scene
-`36qgs6xb`) is solved by a person, and its per-message chat param is
-single-use. A hub form cannot honestly run that login; the refresh cookie
-(below) is the durable path. Do not add a node-side solver.
+`36qgs6xb`) is solved by a person, and its per-message chat param (`didk33e0`)
+is single-use. A hub form cannot honestly run that login; the refresh cookie
+(below) is the durable path. For chat itself, the chat page and the dashboard's
+Models tab offer **"Solve captcha for the next message"**: a person solves the
+site's own popup, the solved value rides that one message as `captchaParam`
+(`x-glm-pool: supplied`, pool untouched; memory only, one solve per page load),
+and a fresh solve is needed for the next message. Do not add a node-side solver.
 
 ### 3. Captcha donation (`POST /tokens`)
 

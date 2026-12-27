@@ -245,6 +245,19 @@ Notes: **Done.** Docs: `design.md` §2.7/§2.7a, `requirements.md` REQ-58, `docs
 
 ---
 
+TASK-17
+Status: DONE
+Priority: P1
+Depends on: TASK-16 (the browser-shaped forward)
+Description: Human-in-the-loop chat captcha (`REQ-59`). chat.z.ai gates every chat message with a single-use popup param (scene `didk33e0`), so the hub accepts a solved param from the caller (`captchaParam` / `captchaVerifyParam`) on `POST /v1/chat/completions`, attaches it verbatim as `captcha_verify_param`, spends no pool entry, and labels the reply `x-glm-pool: supplied`. The chat page and the dashboard Models tab offer "Solve captcha for the next message" (`GLM.mintCaptchaIn(host, 'didk33e0', 'popup')`), hold the solved value in memory for one message only, and report exactly what the hub and the upstream answered.
+Acceptance criteria:
+1. A supplied param rides verbatim and the pool is untouched. - Met: `server/hub.mjs` chat route (`suppliedParam`, `spent = { param, supplied: true }`, `consumeToken()` skipped, `poolSpent` not bumped, `x-glm-pool: supplied`, log "caller-supplied captcha param (pool untouched)"); `check-chat.mjs` §9 asserts the wrapped, bare and alias shapes, the verbatim `captcha_verify_param`, unchanged `pool.consumed` / `chat.poolSpent`, and `chat.requests + 1`.
+2. A non-captcha-shaped value is refused before anything is spent, and a supplied param is never refunded or handed to login. - Met: `400` with `captchaParam` in the message before the slot; `refunded` excludes `spent.supplied`; `accountRelogin()` / `markAccountRefused()` get `''` on a supplied-param call; `check-chat.mjs` §9 asserts the 400 (nothing sent, slot released), the 401 label, the 200-SSE-error label, and that the value never appears in `/status` or the hub log.
+3. The page lets a person solve the chat popup and carries the solved value on the next message only. - Met: `public/chat.js` `solveCaptcha()` + memory-only single-use `captchaParam`; `public/chat.html` and `public/dashboard.html` (Models tab) carry `#cap-solve` / `#cap-host` / `#cap-state`; `chat.html` loads `glm-client.js`; the 400/502/200-error branches say what actually happened to a supplied param.
+Notes: **Done** for the stub-proven lane; a live accepted param from the hub's origin is still unproven (probe log §9, HANDOFF gap 1). Docs: `design.md` §2.7b + DECISION-10, `requirements.md` REQ-56a/REQ-59, `CHANGELOG.md`.
+
+---
+
 ## Blocked
 
 BLOCKED-01

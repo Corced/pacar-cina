@@ -136,7 +136,12 @@ flight and during a 429 cooldown countdown. `x-glm-chat` is kept across every
 refusal except 404, where the id stays on screen and a "start fresh" button
 clears it. A turn with no readable assistant reply goes back into the composer —
 the hub rolls its own history back the same way, so the two sides stay in step.
-The transcript is memory only.
+The transcript is memory only. A "Solve captcha for the next message" control
+(`#cap-solve` / `#cap-host` / `#cap-state`) opens chat.z.ai's chat popup
+(`GLM.mintCaptchaIn(host, 'didk33e0', 'popup')`); the solved param is held in a
+closure variable only (`captchaParam`), rides the next send as `captchaParam`
+(single-use, cleared before the fetch), and is re-held only when the hub refused
+before forwarding (401/404/409/429 with no `x-glm-pool`). One solve per page load.
 
 **user.js**. `mount()` polls `GET /status/self` every 5 s and on
 `visibilitychange`; renders `you` (address as the hub observed it, whether a
@@ -201,12 +206,12 @@ signed out too.
 | `index.html` (minter) | `minter.css`, `minter.js` → needs `glm-client.js` global `GLM` | `WS /minter/ws`, `GET /config` (indirect), `GET /status/self`, ipify |
 | `login.html` (front door) | `minter.css`, `role.css`, `glm-client.js`, `roles.js` | `GET /session` (probe), `GET /config`, `POST /session`, `POST /captcha/login/verify` (gated hubs only) |
 | `dashboard.html` (every role's home) | `dashboard.css`, `dashboard.js`, `glm-client.js`, then `chat.js`, `user.js` and the 8 tab scripts | `GET /session` (probe + 5 s), `GET /status`, `GET /status/self`, `GET /config`, `POST /session`, `/upstream/keys`, `/upstream/accounts`, `/tokens`, `/features`, `/people`, `/v1/models`, `POST /v1/chat/completions` — per tab, each refused honestly for a role that may not use it |
-| `chat.html` | `minter.css`, `role.css`, `chat.js` | `GET /v1/models`, `POST /v1/chat/completions` (headers `x-glm-chat`/`-caller`/`-pool`/`-model-known`/`-chat-continued`) |
+| `chat.html` | `minter.css`, `role.css`, `glm-client.js`, `chat.js` | `GET /v1/models`, `GET /config` (via `glm-client.js`), `POST /v1/chat/completions` (headers `x-glm-chat`/`-caller`/`-pool`/`-model-known`/`-chat-continued`) |
 | Session counters | `/status` `activeSessions`, `expiredSessions`, `sessionTtlMs`; expiry is enforced in `readSession`, not by the cookie |
 
 Every page except `login.html` contains the `<!--nav-->` marker the hub fills.
-`glm-client.js` is loaded by the minter flow and by `dashboard.html` (the visible
-login/contribution widgets); a page that calls
+`glm-client.js` is loaded by the minter flow, `chat.html`, and `dashboard.html`
+(the visible login/contribution/chat widgets); a page that calls
 `GLM.mintCaptchaSerialized()` without it gets the explicit
 `'glm-client.js failed to load'` error rather than silence.
 

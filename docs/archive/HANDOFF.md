@@ -148,8 +148,8 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (561 assertions: 76 hub,
-198 config, 9 multi-partner, 200 chat, 78 people). "Proven" means an assertion
+Each line was proven by a check in `npm run check` (577 assertions: 76 hub,
+199 config, 9 multi-partner, 215 chat, 78 people). "Proven" means an assertion
 fails if it stops being true.
 
 **The spread - the core claim.** Three partners with different egress addresses
@@ -242,6 +242,17 @@ refunded` rather than `spent`, and a 200 that carried chat.z.ai's SSE error
 envelope (model not available, captcha missing) is counted failed with no turn
 kept and named in `x-glm-upstream-error` - evidence in
 `docs/research/2026-12-22-live-zai-probe-log.md`.
+
+**Human-in-the-loop chat captcha.** chat.z.ai gates every message with a
+single-use popup param (scene `didk33e0`), so the chat page and the Models tab
+carry "Solve captcha for the next message": a person solves the site's own popup
+and the solved value rides that one message as `captchaParam`. The hub attaches
+it verbatim as `captcha_verify_param`, skips the minted pool, labels the reply
+`x-glm-pool: supplied`, and never refunds it, hands it to the account login, logs
+it or publishes it. A non-captcha-shaped value is `400` before a slot is taken.
+The value is held in page memory only, one solve per page load, one message per
+solve. Stub-proven in `check-chat.mjs` §9; whether a param solved on the hub's
+own origin is accepted by chat.z.ai is still unproven (probe log §9).
 
 **One address, four requests, then a wait.** `GLM_CHAT_CONCURRENCY` (default 4)
 caps chat requests in flight per identity - a named person, else the role, else
@@ -468,9 +479,14 @@ The account kind has a fourth source since 2026-12-26: a signed-in browser's
 captcha (`GLM_<SRC>_REFRESH_COOKIE`, or `node browser-login.mjs`). A live
 capture that day also got a real **200 SSE stream** from
 `POST /api/v2/chat/completions` with a signed-in bearer + cookie + one fresh
-popup param (`didk33e0`), but only one message: the param is single-use, so the
-hub still cannot honestly send a chat message without Lane 3 (a per-message
-popup solve). The probe log §6 has the replay table.
+popup param (`didk33e0`), but only one message: the param is single-use. Since
+2026-12-27 the chat page and the Models tab carry a "Solve captcha for the next
+message" control (the site's own popup; `captchaParam` rides one message, hub
+attaches it verbatim, `x-glm-pool: supplied`, pool untouched) — stub-proven in
+`check-chat.mjs` §9. What is still unproven: a param solved on the hub's origin
+being accepted by chat.z.ai (origin ≠ chat.z.ai), and whether the forward needs
+the browser's cookie beside the bearer. The probe log §6 and §9 have the replay
+table and the stub evidence.
 
 _Close it by:_ contributing a real token (or setting `GLM_UPSTREAM` and
 `GLM_UPSTREAM_KEY`) and asserting a completion comes back. Until then treat the
@@ -503,7 +519,8 @@ The steps below are still what you record.
    ```
 4. **What a pass looks like:** `HTTP/1.1 200`, a JSON body with a completion,
    `x-glm-key` naming the credential that answered (`pool`, `pool-unverified`,
-   `env` or `none`), `x-glm-pool: spent` (or `refunded` on a 401/403/429, `empty` if the pool had nothing -
+   `env` or `none`), `x-glm-pool: spent` (or `refunded` on a 401/403/429, `supplied` when a caller-solved
+   chat captcha rode the call and the pool was untouched, `empty` if the pool had nothing -
    that is labelled, not hidden), `x-glm-upstream-error` when a relayed 200 carried an upstream error envelope, and `x-glm-egress` saying whether the call went
    `direct` or through a route. A `502` means unreachable, a `501` means no
    destination was configured, and an upstream error body means the credential or
@@ -511,7 +528,10 @@ The steps below are still what you record.
 5. Two outcomes are legitimate and both should be recorded: the upstream may
    accept a call with no `captcha_verify_param` (then gap 1 is closable alone),
    or it may insist on one (then run gap 2 first and repeat this step with a
-   minted param in the pool).
+   minted param in the pool, or solve the chat popup on `chat.html` / the
+   Models tab and let that solved param ride the call — `x-glm-pool: supplied`).
+   Whether a param solved on the hub's origin is accepted is the open question
+   probe log §9 names.
 
 ### 2. The captcha mint has never been proven against the real widget
 
@@ -766,8 +786,8 @@ suite (`node --test zai-bridge/*.test.js`, 151 tests), all must exit 0:
 | `check-links.mjs`     | 37 links + 6 anchors | every local reference **and** every `#anchor`, in-page and cross-page                                  |
 | `check-hub.mjs`       | 76                   | routes, auth, donations, the donation cap, verification, nav, gate, `/status/self`, the catalog checked against `model-id.txt`             |
 | `check-hub-multi.mjs` | 9                    | the even spread across three partners                                                                  |
-| `check-config.mjs`    | 198                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 worked example, request shape, verdicts, unverified cases), server-side session expiry, a pool that survives a restart, the pump stopping at low-water, the account form's sign-in embed scene, the admin refresh-cookie form and the in-hub start-here card |
-| `check-chat.mjs`      | 200                  | forwarding (the signed `signature_timestamp` query, origin/language/agent headers the site sends), request signing, pool spend and refund (`x-glm-pool` spent / refunded / empty), feature defaults, empty-pool labelling, a 200 SSE error envelope counted failed with no turn kept and its reason in `x-glm-upstream-error`, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, the cookie-only revive path (a `__Secure-owui_refresh` cookie renews a bearer on first need and on refusal with no login, credential or captcha; the admin-only cookie route refuses anonymous `401`/non-admin `403`/malformed `400` and never echoes it; the cookie never rides a chat call, status or log), and contributed accounts (the operator's contract inherited, the login-as-probe, a probe or call answered 200 with an upstream error staying unverified, a form-solved captcha param travelling with the login instead of a pool entry, the login refusal carrying the upstream detail, an HTML 405 not blamed on the login URL, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
+| `check-config.mjs`    | 199                  | env-driven config, deployment addressing, the page gate, the dashboard and its 8 tabs, the captcha sign-in gate, the captcha source registry, the signed VerifyIntelligentCaptcha exchange (ACS3 worked example, request shape, verdicts, unverified cases), server-side session expiry, a pool that survives a restart, the pump stopping at low-water, the account form's sign-in embed scene, the admin refresh-cookie form, the in-hub start-here card, the solve-captcha control on the chat page and the Models tab |
+| `check-chat.mjs`      | 215                  | forwarding (the signed `signature_timestamp` query, origin/language/agent headers the site sends), request signing, pool spend and refund (`x-glm-pool` spent / refunded / supplied / empty), the human-in-the-loop chat param (verbatim `captcha_verify_param`, pool untouched, `400` on a non-captcha shape, never refunded, never leaked), feature defaults, empty-pool labelling, a 200 SSE error envelope counted failed with no turn kept and its reason in `x-glm-upstream-error`, the per-caller 429 and the address ceiling, the account kind: first-need login, the inline refresh on a held token, the fallback login with the call's own captcha entry, its cooldown and self-heal, that no view carries the password, the cookie-only revive path (a `__Secure-owui_refresh` cookie renews a bearer on first need and on refusal with no login, credential or captcha; the admin-only cookie route refuses anonymous `401`/non-admin `403`/malformed `400` and never echoes it; the cookie never rides a chat call, status or log), and contributed accounts (the operator's contract inherited, the login-as-probe, a probe or call answered 200 with an upstream error staying unverified, a form-solved captcha param travelling with the login instead of a pool entry, the login refusal carrying the upstream detail, an HTML 405 not blamed on the login URL, ownership and revoke, one fall-through under the two-attempt cap) behind it, the model rule, the conversation tracer, the contributed-key gate, SOCKS5 routing and its labelled fallback, egress pools, removal on error rate and reinstate, per-model telemetry with tool-call and zero-token counters |
 | `check-people.mjs`    | 78                   | create / revoke / rotate, live sessions and sockets dropped, the state file, hashing at rest, the seeded superadmin across a restart, a v1 file upgraded, the SQLite sink, and secret hygiene: a contributed account's secrets and a refresh cookie set through the admin route are asserted absent from both state stores, every route view and the log, the cookie value is not echoed, and neither the account nor the cookie resurrects after a restart |
 | `check-docs.mjs`      | 29                   | this note, the README and the newcomer page against the tree: settings, paths, stale claims, the gap-list floor, the .env template, counts that must agree |
 | `doctor.mjs --self-test` | 9                | the report reads this note honestly: gap count, a closing step per gap, a key never printed, 200 the only "proven" |

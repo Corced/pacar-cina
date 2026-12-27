@@ -2242,6 +2242,110 @@ try {
     if (!hub5.killed) hub5.kill('SIGKILL');
     if (!hub6.killed) hub6.kill('SIGKILL');
   }
+
+  /* ── 9. human-in-the-loop: a caller-supplied chat captcha param ────────────
+   * chat.z.ai gates every chat message with a single-use popup param. A person
+   * solves it on the page; the hub accepts it as captchaParam (or the
+   * captchaVerifyParam alias), attaches it verbatim as captcha_verify_param,
+   * and leaves the minted pool untouched. A value that is not captcha-shaped
+   * is a 400 before a slot is taken or anything is consumed. On this hub the
+   * pool is empty (the partner was closed in §5) and GLM_UPSTREAM_KEY is set,
+   * so a supplied-param call needs no pool entry to go out. */
+  stubStatus = 200;
+  stubStream = false;
+  stubDelayMs = 0;
+  const before9 = await status(adminCookie);
+  const suppliedInner = 'S'.repeat(40) + 'x';
+  seen.length = 0;
+  const cap1 = await chat('z.ai/glm-5.3', adminCookie, { captchaParam: JSON.stringify({ captchaVerifyParam: suppliedInner }) });
+  const cap1Sent = seen[0] || { headers: {}, body: {} };
+  check('a wrapped captchaParam rides as captcha_verify_param verbatim',
+    cap1.status === 200 && cap1Sent.body && cap1Sent.body.captcha_verify_param === suppliedInner,
+    'HTTP ' + cap1.status + ' sent=' + typeof (cap1Sent.body && cap1Sent.body.captcha_verify_param));
+  check('a caller-supplied param is labelled supplied, never spent', cap1.pool === 'supplied', String(cap1.pool));
+  const afterCap1 = await status(adminCookie);
+  check('a caller-supplied param leaves the pool and poolSpent untouched',
+    afterCap1.pool.consumed === before9.pool.consumed
+      && afterCap1.chat.poolSpent === before9.chat.poolSpent
+      && afterCap1.chat.requests === before9.chat.requests + 1,
+    'consumed ' + before9.pool.consumed + ' -> ' + afterCap1.pool.consumed
+      + ', poolSpent ' + before9.chat.poolSpent + ' -> ' + afterCap1.chat.poolSpent
+      + ', requests ' + before9.chat.requests + ' -> ' + afterCap1.chat.requests);
+  check('a supplied param on an answered 200 carries no upstream-error header',
+    !cap1.headers.get('x-glm-upstream-error'), String(cap1.headers.get('x-glm-upstream-error')));
+
+  const bareParam = 'A'.repeat(48);
+  seen.length = 0;
+  const cap2 = await chat('z.ai/glm-5.3', aliceCookie, { captchaParam: bareParam });
+  check('a bare base64-ish param is accepted verbatim',
+    cap2.status === 200 && seen[0] && seen[0].body && seen[0].body.captcha_verify_param === bareParam
+      && cap2.pool === 'supplied',
+    'HTTP ' + cap2.status + ' pool=' + String(cap2.pool));
+
+  seen.length = 0;
+  const cap3 = await chat('z.ai/glm-5.3', adminCookie, { captchaVerifyParam: bareParam });
+  check('the captchaVerifyParam alias is accepted',
+    cap3.status === 200 && seen[0] && seen[0].body && seen[0].body.captcha_verify_param === bareParam,
+    'HTTP ' + cap3.status);
+
+  seen.length = 0;
+  const beforeCap4 = await status(adminCookie);
+  const cap4 = await chat('z.ai/glm-5.3', adminCookie, { captchaParam: 'not a captcha param' });
+  const afterCap4 = await status(adminCookie);
+  check('a non-captcha-shaped captchaParam is a 400 naming captchaParam, nothing sent upstream',
+    cap4.status === 400 && cap4.body && cap4.body.error && /captchaParam/.test(String(cap4.body.error.message))
+      && seen.length === 0,
+    'HTTP ' + cap4.status + ' seen=' + seen.length);
+  check('a refused captchaParam consumes nothing and takes no slot',
+    afterCap4.pool.consumed === beforeCap4.pool.consumed
+      && afterCap4.chat.poolSpent === beforeCap4.chat.poolSpent
+      && afterCap4.chat.requests === beforeCap4.chat.requests
+      && afterCap4.chat.throttled === beforeCap4.chat.throttled
+      && afterCap4.chatLimit.inFlight === 0,
+    JSON.stringify({ requests: afterCap4.chat.requests, throttled: afterCap4.chat.throttled, inflight: afterCap4.chatLimit.inFlight }));
+  const cap4b = await chat('z.ai/glm-5.3', adminCookie, { captchaParam: bareParam });
+  check('the slot taken for a refused captchaParam is released', cap4b.status === 200, 'HTTP ' + cap4b.status);
+
+  stubStatus = 401;
+  seen.length = 0;
+  const beforeCap5 = await status(adminCookie);
+  const cap5 = await chat('z.ai/glm-5.3', adminCookie, { captchaParam: bareParam });
+  stubStatus = 200;
+  const afterCap5 = await status(adminCookie);
+  check('a supplied param on a 401 is labelled supplied, never refunded',
+    cap5.status === 401 && cap5.pool === 'supplied', 'HTTP ' + cap5.status + ' pool=' + String(cap5.pool));
+  check('a supplied param on a 401 leaves pool, consumed and poolSpent unchanged',
+    afterCap5.pool.consumed === beforeCap5.pool.consumed
+      && afterCap5.chat.poolSpent === beforeCap5.chat.poolSpent
+      && afterCap5.pool.available === beforeCap5.pool.available,
+    'consumed ' + beforeCap5.pool.consumed + ' -> ' + afterCap5.pool.consumed
+      + ', poolSpent ' + beforeCap5.chat.poolSpent + ' -> ' + afterCap5.chat.poolSpent);
+
+  stubStream = true;
+  stubStreamMode = 'error';
+  const beforeCap6 = await status(adminCookie);
+  const cap6 = await chat('z.ai/glm-5.3', adminCookie, { captchaParam: bareParam });
+  const afterCap6 = await status(adminCookie);
+  stubStream = false;
+  stubStreamMode = 'plain';
+  check('a supplied param on a 200 SSE error is labelled supplied and carries x-glm-upstream-error',
+    cap6.status === 200 && cap6.pool === 'supplied' && Boolean(cap6.headers.get('x-glm-upstream-error')),
+    'HTTP ' + cap6.status + ' pool=' + String(cap6.pool) + ' err=' + String(cap6.headers.get('x-glm-upstream-error')));
+  check('a supplied param on a 200 SSE error counts failed, not ok, and spends no pool entry',
+    afterCap6.chat.failed === beforeCap6.chat.failed + 1
+      && afterCap6.chat.ok === beforeCap6.chat.ok
+      && afterCap6.chat.poolSpent === beforeCap6.chat.poolSpent,
+    'failed ' + beforeCap6.chat.failed + ' -> ' + afterCap6.chat.failed
+      + ', ok ' + beforeCap6.chat.ok + ' -> ' + afterCap6.chat.ok
+      + ', poolSpent ' + beforeCap6.chat.poolSpent + ' -> ' + afterCap6.chat.poolSpent);
+
+  await sleep(80);                      // let the hub's log lines flush
+  const statusText9 = JSON.stringify(await status(adminCookie));
+  check('the supplied param never appears in /status or the hub log',
+    !statusText9.includes(suppliedInner) && !statusText9.includes(bareParam)
+      && !hubOut.includes(suppliedInner) && !hubOut.includes(bareParam));
+  check('the hub log says the caller-supplied param left the pool untouched',
+    /used a caller-supplied captcha param \(pool untouched\)/.test(hubOut));
 } catch (e) {
   console.log('FAIL (exception) ' + (e && e.message));
   console.log(hubOut);

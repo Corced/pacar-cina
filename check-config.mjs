@@ -929,6 +929,15 @@ try {
       ['dashboard.js', 'overview.js', 'accounts.js', 'models.js', 'stats.js',
         'debug.js', 'prompts.js', 'retry.js', 'settings.js']
         .every((s) => new RegExp('src="' + s.replace('.', '\\.') + '"').test(dh)));
+    // The human-in-the-loop captcha control (REQ-59): GLM.mintCaptchaIn draws
+    // chat.z.ai's chat popup (didk33e0) in #cap-host; the solved param rides the
+    // next message only. Both the chat page and the Models tab carry it.
+    const chatJs = readFileSync(join(ROOT, 'public', 'chat.js'), 'utf8');
+    check('the chat page and the Models tab carry the solve-captcha control with glm-client loaded',
+      /src="glm-client\.js"/.test(ch)
+      && ['cap-solve', 'cap-host', 'cap-state'].every((id) => new RegExp('id="' + id + '"').test(ch) && new RegExp('id="' + id + '"').test(dh))
+      && /mintCaptchaIn\(host, CAPTCHA_SCENE, 'popup'\)/.test(chatJs)
+      && /CAPTCHA_SCENE = 'didk33e0'/.test(chatJs));
     const accountsJs = readFileSync(join(ROOT, 'public', 'accounts.js'), 'utf8');
     check('the account form solves the sign-in embed scene, not the chat popup scene',
       /ACCOUNT_SCENE = \{ 'z\.ai': '36qgs6xb'/.test(accountsJs)

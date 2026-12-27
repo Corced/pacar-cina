@@ -29,8 +29,12 @@ upstream answer.
   watch `relogins` climbing for a healthy self-heal, and `coolingUntil` set with
   `health: failing` for a login that is being refused. `x-glm-key: account` on a
   chat reply means an account kind answered.
-- `/v1/chat/completions` responses: status, plus `x-glm-pool`, `x-glm-egress`
-  and `x-glm-key`.
+- `/v1/chat/completions` responses: status, plus `x-glm-pool`
+  (`spent`, `refunded`, `supplied` when a caller-solved chat captcha rode the
+  call and the pool was untouched, or `empty`), `x-glm-egress` and
+  `x-glm-key`. A `captchaParam` the caller supplied is never written to the
+  log or `/status` — only the line "used a caller-supplied captcha param (pool
+  untouched)".
 - Donation statuses: `verifying`, `valid`, `invalid`, `unverified` — where
   `unverified` means "never proven", not "proven good".
 - Captcha: `captcha.checked` / `.valid` / `.invalid` (verification counts out of

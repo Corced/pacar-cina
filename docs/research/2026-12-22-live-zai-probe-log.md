@@ -209,3 +209,35 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
 - **Policy note.** `AGENTS.md` / `REQ-03` moved from "zero runtime dependencies"
   to "limit runtime dependencies": Node's built-ins first, a new package needs a
   written reason. No package was added in this pass.
+
+## 9. 2026-12-27: a human-solved chat param rides one message (stub-proven)
+
+- **The gap.** Every chat message to chat.z.ai is gated by a single-use popup
+  param (scene didk33e0); the hub cannot mint or fake one (§6). The site's own
+  chat flow sends no captcha_verify_param first and asks the popup only after
+  FRONTEND_CAPTCHA_REQUIRED.
+- **What the hub does now.** POST /v1/chat/completions accepts an optional
+  captchaParam / captchaVerifyParam (a person's popup solve), parses it
+  with captchaParamFrom() and attaches it verbatim as captcha_verify_param,
+  skips the minted pool, labels the reply x-glm-pool: supplied, and never
+  logs or publishes the value. A non-captcha-shaped value is 400 before a
+  slot is taken. A supplied param is never refunded on 401/403/429 and never
+  handed to the account re-login (that needs the sign-in embed scene
+  36qgs6xb).
+- **Proven against the local stub** (check-chat.mjs §9, 15 checks): wrapped,
+  bare and alias shapes; verbatim captcha_verify_param; pool.consumed and
+  chat.poolSpent unchanged; chat.requests + 1; the malformed 400 and slot
+  release; the 401 and 200-SSE-error labels; no leak into /status or the hub
+  log.
+- **Not proven live.** Whether a param solved on the hub's origin
+  (127.0.0.1, page origin ≠ chat.z.ai) is accepted upstream as
+  captcha_verify_param; whether the forward needs the browser's cookie beside
+  the bearer; whether x-device-id is needed on chat. A live check needs a
+  signed-in bearer (or the refresh cookie) plus one visible popup solve on
+  chat.html / the Models tab: if the answer is a real completion, record the
+  date and header values here; if it is FRONTEND_CAPTCHA_REQUIRED, record the
+  code and detail.
+- **Page limits.** One popup solve per page load (the Aliyun SDK answers once
+  per document; glm-client.js refuses a second solve on the same page and
+  asks for a reload) and one message per solve (single-use). The value lives in
+  page memory only.

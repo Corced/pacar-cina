@@ -143,7 +143,7 @@
       <h3 style="font-size:13px;margin:14px 0 6px">Two honest limits</h3>
       <ul class="privacy" style="margin:0;padding-left:18px">
         <li class="no"><b>The hub never solves or fakes a captcha.</b> A person solves the sign-in widget; the hub only records what the site answers.</li>
-        <li class="no"><b>chat.z.ai's per-message chat captcha is single-use.</b> One popup solve buys one message, so a plain chat message through the hub can still be refused with <span class="mono">FRONTEND_CAPTCHA_REQUIRED</span> until the operator turns on the per-message popup lane.</li>
+        <li class="no"><b>chat.z.ai's per-message chat captcha is single-use.</b> One popup solve buys one message. The chat page and the Models tab now offer <b>"Solve captcha for the next message"</b> (the site's own popup scene <span class="mono">didk33e0</span>): the solved value rides that one message as <span class="mono">captchaParam</span> and the hub labels the reply <span class="mono">x-glm-pool: supplied</span> without touching the minted pool. A plain message with no solve is still sent with what the minted pool holds and can be refused with <span class="mono">FRONTEND_CAPTCHA_REQUIRED</span>; and a param solved on this hub's origin has not yet been proven accepted by chat.z.ai.</li>
       </ul>
 
       <div class="row" style="margin-top:12px">
@@ -412,6 +412,16 @@
     </div>
 
     <div class="card">
+      <h2>Captcha for the next message</h2>
+      <p class="note" style="margin-top:0">chat.z.ai gates every chat message with its own single-use popup captcha (scene <span class="mono">didk33e0</span>). Solve it here and the next message carries the solved value verbatim; the hub attaches it as <span class="mono">captcha_verify_param</span> and leaves the minted pool untouched (<span class="mono">x-glm-pool: supplied</span>). Memory only, never stored, one message per solve; reload to solve another. A param solved on this origin has not been proven accepted by chat.z.ai yet.</p>
+      <div class="row">
+        <button class="btn go" id="cap-solve" type="button">Solve captcha for the next message</button>
+        <span class="note" id="cap-state" style="margin:0">No captcha solved.</span>
+      </div>
+      <div id="cap-host" style="margin-top:10px"></div>
+    </div>
+
+    <div class="card">
       <h2>What the hub tags on the reply</h2>
       <div class="kv" style="display:grid;grid-template-columns:1fr 1fr;gap:8px 14px">
         <span class="k">Conversation id</span><span class="v mono" id="s-chat">—</span>
@@ -419,7 +429,7 @@
         <span class="k">Pool label</span><span class="v mono" id="s-pool">—</span>
         <span class="k">Model known?</span><span class="v" id="s-known">—</span>
       </div>
-      <p class="note" style="margin-top:8px">The conversation id is the one the hub minted for this conversation. The caller tag is the caller the hub proves talked — never a name. The pool label says whether a pool entry was spent on this turn.</p>
+      <p class="note" style="margin-top:8px">The conversation id is the one the hub minted for this conversation. The caller tag is the caller the hub proves talked — never a name. The pool label says whether a pool entry was spent on this turn: <span class="mono">spent</span>, <span class="mono">refunded</span>, <span class="mono">supplied</span> (a solved chat captcha rode the call; the pool was untouched) or <span class="mono">empty</span>.</p>
     </div>
 
     <div class="card">

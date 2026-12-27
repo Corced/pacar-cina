@@ -4525,6 +4525,26 @@ const server = createServer(async (req, res) => {
     }
     const { entry, declared, known } = resolved;
 
+    // A solved chat captcha handed in by the caller. chat.z.ai gates every
+    // message with a single-use popup param, so a person can solve it in the
+    // page and the hub attaches it verbatim. It never enters the minted pool
+    // and is never counted as a spend; a value that is not captcha-shaped is
+    // refused before a slot is taken or anything is consumed.
+    const rawParam = body.captchaParam !== undefined ? body.captchaParam : body.captchaVerifyParam;
+    let suppliedParam = null;
+    if (rawParam !== undefined && rawParam !== null && String(rawParam).trim() !== '') {
+      suppliedParam = captchaParamFrom(rawParam);
+      if (!suppliedParam) {
+        return json(res, 400, {
+          error: {
+            message: 'captchaParam is not a solved-widget value; solve the widget again and resend',
+            type: 'invalid_request_error',
+            resolved_model: entry.id,
+          },
+        });
+      }
+    }
+
     // No upstream configured: refuse honestly instead of guessing.
     if (!UPSTREAM.url) {
       return json(res, 501, {
@@ -4631,7 +4651,8 @@ const server = createServer(async (req, res) => {
     // Spend the pool: take the oldest minted param and attach it as the
     // captcha_verify_param the upstream requires. This is the whole reason the
     // minter page exists — a pool nothing spends is a counter, not a resource.
-    const spent = consumeToken();
+    // A caller-supplied param takes precedence and leaves the pool untouched.
+    const spent = suppliedParam ? { param: suppliedParam, supplied: true } : consumeToken();
     const prompt = promptOf(messages);
 
     const chatId = chatRow ? chatRow.id : 'chat-' + randomUuid();
@@ -4702,7 +4723,7 @@ const server = createServer(async (req, res) => {
     state.chat.requests++;
     modelBucket(entry.id).requests++;
     state.chat.lastModel = entry.id;
-    if (spent) state.chat.poolSpent++;
+    if (spent && !spent.supplied) state.chat.poolSpent++;
     /* Where this call actually went. 'direct' until a route is picked; every
      * chat response carries it as x-glm-egress, so a caller can see whether the
      * exit it asked for was used instead of taking the label on trust. */
@@ -4724,7 +4745,7 @@ const server = createServer(async (req, res) => {
         // through the declared login before the call is built. A refusal here
         // is the call's refusal — nothing is faked onward.
         if (cred.account && !cred.key) {
-          const got = await accountRelogin(cred.account, 'first need', spent && spent.param ? spent.param : '');
+          const got = await accountRelogin(cred.account, 'first need', spent && spent.param && !spent.supplied ? spent.param : '');
           if (got) cred = Object.assign({}, cred, { key: cred.account.token });
           else { up = { ok: false, status: 401, headers: new Map([['content-type', 'application/json']]) }; text = JSON.stringify({ error: { message: 'the ' + cred.account.source + ' account could not log in: ' + cred.account.note } }); break; }
         }
@@ -4788,7 +4809,7 @@ const server = createServer(async (req, res) => {
         // login exchange, tried inline once (cooldown-gated). A fresh token
         // becomes the next attempt — still bounded by the two-attempt cap.
         if (blamed && cred.account
-            && await markAccountRefused(cred.account, up.status, spent && spent.param ? spent.param : '')) {
+            && await markAccountRefused(cred.account, up.status, spent && spent.param && !spent.supplied ? spent.param : '')) {
           creds.splice(i + 1, 0, { key: cred.account.token, kind: 'account', entry: null, account: cred.account });
           log('chat -> ' + entry.id + ' re-logged the ' + cred.account.source
             + ' account inline; retrying with the fresh token');
@@ -4811,7 +4832,10 @@ const server = createServer(async (req, res) => {
       }
       // Rejected because of the credential or the captcha, not because of the
       // question: put the entry back at the head so it is not silently burned.
-      const refunded = Boolean(spent) && (up.status === 401 || up.status === 403 || up.status === 429);
+      // A caller-supplied param is not a pool entry: there is nothing to
+      // return, and it is spent either way (single-use).
+      const refunded = Boolean(spent) && !spent.supplied
+        && (up.status === 401 || up.status === 403 || up.status === 429);
       if (refunded) {
         state.tokens.unshift(spent);
         state.consumed = Math.max(0, state.consumed - 1);
@@ -4822,6 +4846,8 @@ const server = createServer(async (req, res) => {
         // restart right now would lose an entry the upstream never accepted.
         scheduleSaveState();
         log('chat -> ' + entry.id + ' HTTP ' + up.status + '; pool entry returned unspent');
+      } else if (spent && spent.supplied) {
+        log('chat -> ' + entry.id + ' used a caller-supplied captcha param (pool untouched)');
       } else if (spent) {
         log('chat -> ' + entry.id + ' spent a pool entry (' + state.tokens.length + ' left)');
       } else {
@@ -4830,8 +4856,9 @@ const server = createServer(async (req, res) => {
       res.writeHead(up.status, {
         'content-type': up.headers.get('content-type') || 'application/json',
         // A refunded entry went back to the pool: calling it "spent" would
-        // claim a cost the caller did not pay.
-        'x-glm-pool': spent ? (refunded ? 'refunded' : 'spent') : 'empty',
+        // claim a cost the caller did not pay. A caller-supplied param was
+        // never pool property in the first place.
+        'x-glm-pool': spent && spent.supplied ? 'supplied' : spent ? (refunded ? 'refunded' : 'spent') : 'empty',
         'x-glm-egress': egress.label,
       });
       res.end(text);
@@ -4905,11 +4932,15 @@ const server = createServer(async (req, res) => {
       return;
     } catch (e) {
       // The entry never reached the upstream, so it is still good.
-      if (spent) {
+      if (spent && !spent.supplied) {
         state.tokens.unshift(spent);
         state.consumed = Math.max(0, state.consumed - 1);
         state.chat.poolSpent = Math.max(0, state.chat.poolSpent - 1);
         scheduleSaveState();      // the entry never left; the file must say so too
+      } else if (spent && spent.supplied) {
+        // The upstream never saw this param, but it is single-use by the
+        // site's own rule: the page has to ask for another solve.
+        log('chat -> ' + entry.id + ' lost a caller-supplied captcha param on an unreachable upstream (single-use)');
       }
       state.chat.failed++;
       modelBucket(entry.id).failed++;

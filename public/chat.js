@@ -33,17 +33,26 @@
    *   node: HTMLElement | null,
    *   body: string,
    *   model: string,
-   *   sentId: string | null
+   *   sentId: string | null,
+   *   supplied: boolean,
+   *   cap: string | null
    * }} Exchange */
 
   /** window plus the two things this page puts on it. */
-  /** @typedef {Window & { GLM_HUB_URL?: string, CHAT?: { mount: () => void } }} ChatWindow */
+  /** @typedef {Window & {
+   *   GLM_HUB_URL?: string,
+   *   CHAT?: { mount: () => void },
+   *   GLM?: { mintCaptchaIn: (host: HTMLElement, sceneOverride?: string, modeOverride?: string) => Promise<string> }
+   * }} ChatWindow */
 
   var win = /** @type {ChatWindow} */ (/** @type {unknown} */ (window));
   var HUB = (win.GLM_HUB_URL || '').replace(/\/$/, '');
 
   /** @type {string | null} */ var chatId = null;  // x-glm-chat — the id the hub minted, handed back next turn
   /** @type {Turn[]} */ var history = [];         // exactly what is on screen
+  /** @type {string | null} */ var captchaParam = null; // a solved chat popup param, memory only, single-use
+  var solving = false;                            // the captcha widget is open
+  var CAPTCHA_SCENE = 'didk33e0';                 // chat.z.ai's per-message popup scene
   var busy = false;                                // one request at a time
   var until = 0;                                   // cooldown end, ms
   /** @type {ReturnType<typeof setInterval> | null} */ var ticker = null;
@@ -97,6 +106,51 @@
       else { send.disabled = false; send.textContent = 'Send'; }
     }
     if (nc) nc.disabled = busy;   // no clearing the id while a turn is in flight
+    var cap = button('cap-solve');
+    if (cap) {
+      if (solving) { cap.disabled = true; cap.textContent = 'Solving…'; }
+      else if (captchaParam) { cap.disabled = true; cap.textContent = 'Captcha solved — held for the next message'; }
+      else { cap.disabled = busy; cap.textContent = 'Solve captcha for the next message'; }
+    }
+  }
+
+  /** @param {string} msg @param {boolean} bad */
+  function captchaSay(msg, bad) {
+    var el = $('cap-state');
+    if (!el) return;
+    el.textContent = msg;
+    el.style.color = bad ? 'var(--bad)' : 'var(--mut)';
+  }
+
+  /* Ask a real person to solve chat.z.ai's chat popup (scene didk33e0) and
+   * hold the param in memory for the next turn only. The widget is the same
+   * Aliyun one the site draws; the hub attaches the solved value verbatim as
+   * captcha_verify_param and leaves the minted pool untouched. Nothing is
+   * stored, and a failed solve leaves the composer usable without a param. */
+  function solveCaptcha() {
+    if (solving || captchaParam) return;
+    var host = $('cap-host');
+    var glm = win.GLM;
+    if (!host || !glm || typeof glm.mintCaptchaIn !== 'function') {
+      captchaSay('The captcha widget did not load (glm-client.js), so there is nothing to solve here. '
+        + 'Reload the page; without a solve the hub still tries the minted pool.', true);
+      return;
+    }
+    solving = true;
+    paint();
+    captchaSay('The widget is opening — solve the challenge it shows.', false);
+    glm.mintCaptchaIn(host, CAPTCHA_SCENE, 'popup').then(function (param) {
+      solving = false;
+      captchaParam = param;
+      paint();
+      captchaSay('Solved — the next message carries it. It is single-use and memory only: reload the page '
+        + 'to solve another.', false);
+    }, function (e) {
+      solving = false;
+      paint();
+      var why = e && e.message ? e.message : 'the captcha did not solve';
+      captchaSay('Not solved: ' + why + '. Nothing was sent; the composer still works without a param.', true);
+    });
   }
 
   /** @param {number} secs */
@@ -342,17 +396,22 @@
     }
 
     var sentId = chatId;
+    var cap = captchaParam;          // single-use: cleared before the fetch leaves
+    captchaParam = null;
     var node = turn('you', body, 'me');
     history.push({ role: 'user', content: body });
     if (box) box.value = '';
     busy = true;
     paint();
+    if (cap) captchaSay('This message carries the solved captcha. It is single-use: after this send, reload '
+      + 'the page to solve another.', false);
     say('Waiting for the hub…', 'mut');
     lastErr('none');
 
-    /** @type {{ model: string, messages: Turn[], stream: boolean, chat_id?: string }} */
+    /** @type {{ model: string, messages: Turn[], stream: boolean, chat_id?: string, captchaParam?: string }} */
     var payload = { model: model, messages: history.slice(), stream: false };
     if (chatId) payload.chat_id = chatId;
+    if (cap) payload.captchaParam = cap;
 
     fetch(HUB + '/v1/chat/completions', {
       method: 'POST',
@@ -365,7 +424,7 @@
           /** @type {any} */ var j = null;
           try { j = JSON.parse(t); } catch (e) { /* not JSON: probably not the hub */ }
           /** @type {Exchange} */
-          var out = { status: r.status, h: r.headers, j: j, raw: t, node: node, body: body, model: model, sentId: sentId };
+          var out = { status: r.status, h: r.headers, j: j, raw: t, node: node, body: body, model: model, sentId: sentId, supplied: Boolean(cap), cap: cap };
           return out;
         });
       })
@@ -373,6 +432,10 @@
       .catch(function () {
         release(node, body);
         busy = false;
+        if (cap && !captchaParam) {
+          captchaParam = cap;
+          captchaSay('Nothing reached the hub, so the solved captcha is still held for the next message.', false);
+        }
         paint();
         say('No hub on this origin — nothing was sent. The message is back in the box.', 'bad');
         lastErr('no hub', 'bad');
@@ -410,8 +473,13 @@
         release(o.node, o.body);
         var upErr = upstreamError(o.raw);
         if (upErr) {
+          var capHint = /FRONTEND_CAPTCHA_REQUIRED|captcha/i.test(upErr)
+            ? ' chat.z.ai refused the captcha step' + (o.supplied
+              ? ' even with the solved param this message carried — the param is spent, so reload the page and solve a new one.'
+              : ' (no solved param was attached; the pool label says what, if anything, rode the call).')
+            : '';
           say('The upstream refused the request even though the hub relayed HTTP 200: ' + upErr
-            + '. Nothing was answered, so the turn is not kept here or on the hub.', 'bad');
+            + '.' + capHint + ' Nothing was answered, so the turn is not kept here or on the hub.', 'bad');
           lastErr('200 - upstream error', 'bad');
           return;
         }
@@ -439,6 +507,17 @@
 
     paintStrip(o);
     release(o.node, o.body);
+
+    // A solved param only counts as spent once the hub actually forwarded it:
+    // a hub-side refusal (401 auth, 404/409 conversation, 429 throttle) carries
+    // no x-glm-pool and never reached the upstream, so the solve is still good.
+    var restored = false;
+    if (o.cap && !h.get('x-glm-pool') && (o.status === 401 || o.status === 404 || o.status === 409 || o.status === 429)) {
+      captchaParam = o.cap;
+      restored = true;
+      paint();
+      captchaSay('Not sent upstream — the solved captcha is still held for the next message.', false);
+    }
 
     if (o.status === 501) {
       say('The hub resolved ' + (source.resolved_model || o.model) + ' but has no GLM_UPSTREAM set, so '
@@ -476,6 +555,15 @@
     }
 
     if (o.status === 400) {
+      if (/captcha/i.test(msg)) {
+        // The hub refused the value before taking a slot: it was not a solved
+        // widget param, so nothing was sent upstream and nothing was spent.
+        say('The hub refused the captcha param before sending anything upstream. ' + (msg || 'HTTP 400 with no message.')
+          + ' The turn is back in the box; reload the page and solve the widget again, or send without a param '
+          + 'to use the minted pool.', 'bad');
+        lastErr('400 · captcha param', 'bad');
+        return;
+      }
       showRecover(false);
       say('The hub refused the model id. ' + (msg || 'HTTP 400 with no message.'), 'bad');
       lastErr('400 · unknown model', 'bad');
@@ -484,7 +572,9 @@
 
     if (o.status === 502) {
       say('The upstream was unreachable, so no reply came back. '
-        + (msg || 'The hub did not say why.') + ' The hub kept the pool entry, so no minted param was spent.', 'bad');
+        + (msg || 'The hub did not say why. ') + (o.supplied
+          ? ' The solved captcha this message carried is lost (it is single-use): reload the page and solve a new one.'
+          : ' The hub kept the pool entry, so no minted param was spent.'), 'bad');
       lastErr('502 · upstream unreachable', 'bad');
       return;
     }
@@ -498,7 +588,10 @@
       return;
     }
     var detail = msg || String(o.raw || '').slice(0, 300) || 'no body';
-    say('HTTP ' + o.status + '. ' + detail, 'bad');
+    say('HTTP ' + o.status + '. ' + detail
+      + (o.supplied && !restored
+        ? ' The solved captcha this message carried is spent (the hub forwarded it): reload the page to solve another.'
+        : ''), 'bad');
     lastErr('HTTP ' + o.status, 'bad');
   }
 
@@ -530,6 +623,9 @@
 
     var rec = button('recover');
     if (rec) rec.addEventListener('click', newChat);
+
+    var cap = button('cap-solve');
+    if (cap) cap.addEventListener('click', solveCaptcha);
 
     // Enter is a newline; Ctrl/Cmd+Enter is the send. Typed, not toggled.
     var box = input('msg');
