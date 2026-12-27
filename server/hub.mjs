@@ -2172,9 +2172,12 @@ function modelBucket(id) {
 /* What one upstream answer carried, out of either reply shape. The hub already
  * buffers the whole body (it re-sends it verbatim), so the conversation reply
  * and the integrity counters read this one pass: content for the history,
- * tool_calls for the relay counters, usage for the zero-token flag. */
-function replyMeta(text, streaming) {
-  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false, sawDone: !streaming, error: '', errorCode: '' };
+ * tool_calls for the relay counters, usage for the zero-token flag. A body is
+ * either one JSON document or a run of SSE frames; chat.z.ai answers
+ * text/event-stream even for stream:false, so the shape is read from the body
+ * itself rather than from what the caller asked for. */
+function replyMeta(text) {
+  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false, sawDone: false, error: '', errorCode: '' };
   // z.ai's SSE error envelope (HTTP 200, even for stream:false):
   // {type:'chat:completion', data:{data:{error:{detail,code},done:true}, error:{...}, done:true}}.
   // The original client throws on it; ignoring it here counted a refusal as ok.
@@ -2236,17 +2239,20 @@ function replyMeta(text, streaming) {
       if (Number(u.total_tokens) === 0) out.zeroToken = true;
     }
   };
-  if (streaming) {
-    for (const line of String(text).split(/\r?\n/)) {
-      if (!line.startsWith('data:')) continue;
-      const chunk = line.slice(5).trim();
-      if (!chunk) continue;
-      if (chunk === '[DONE]') { out.sawDone = true; continue; }
-      try { readObject(JSON.parse(chunk)); } catch { /* keep reading */ }
-    }
+  const s = String(text);
+  try {
+    readObject(JSON.parse(s));
+    out.sawDone = true;          // one whole document is a complete answer
     return out;
+  } catch { /* not one JSON document: read it as SSE frames */ }
+  for (const line of s.split(/\r?\n/)) {
+    const m = /^\s*data:\s?(.*)$/.exec(line);
+    if (!m) continue;
+    const chunk = m[1].trim();
+    if (!chunk) continue;
+    if (chunk === '[DONE]') { out.sawDone = true; continue; }
+    try { readObject(JSON.parse(chunk)); } catch { /* keep reading */ }
   }
-  try { readObject(JSON.parse(text)); } catch { /* keep it empty */ }
   return out;
 }
 
@@ -2990,7 +2996,7 @@ async function probeWithKey(source, key, tag, egress) {
       // A 200 from chat.z.ai can still carry an SSE error envelope (model not
       // available for this account, captcha required): the token reached the
       // upstream, but the call was refused, so it is not proof of health.
-      const meta = replyMeta(body, /\bdata:\s*[{[]/.test(body) || /event-stream/i.test(r.headers.get('content-type') || ''));
+      const meta = replyMeta(body);
       if (meta.error) {
         return {
           health: 'unverified', status: r.status,
@@ -4776,9 +4782,10 @@ const server = createServer(async (req, res) => {
           timeoutMs: UPSTREAM.timeoutMs,
         }, egress);
         text = await up.text();
-        // chat.z.ai answers text/event-stream even for stream:false, so a 200
-        // SSE body is read as frames whether or not the caller asked to stream.
-        if (up.ok) meta = replyMeta(text, Boolean(body.stream) || /^\s*data:/m.test(text));
+        // chat.z.ai answers text/event-stream even for stream:false; replyMeta
+        // reads the body's own shape, so a 200 SSE body is read as frames
+        // whether or not the caller asked to stream.
+        if (up.ok) meta = replyMeta(text);
         if (cred.entry) {
           cred.entry.uses = (cred.entry.uses || 0) + 1;
           cred.entry.lastUsed = Date.now();
@@ -4826,7 +4833,9 @@ const server = createServer(async (req, res) => {
       res.setHeader('x-glm-key', cred.kind);
       // The relayed 200 body may be an SSE error envelope no generic client
       // reads; name it in a header too, URL-encoded so any detail is safe.
-      if (up.ok && meta && meta.error && !meta.content) {
+      // Set whenever the upstream reported an error, even after some text:
+      // a reply the upstream cut with an error is not an answer.
+      if (up.ok && meta && meta.error) {
         res.setHeader('x-glm-upstream-error',
           encodeURIComponent(meta.error + (meta.errorCode ? ' [' + meta.errorCode + ']' : '')));
       }
@@ -4870,18 +4879,21 @@ const server = createServer(async (req, res) => {
         log('chat ' + chatId + ' (' + who + ') -> HTTP ' + up.status
           + ' with an HTML body: blocked by a WAF/edge, not answered by the model');
       }
-      if (up.ok && meta && meta.error && !meta.content) {
+      if (up.ok && meta && meta.error) {
         // 200 with an SSE error envelope: z.ai answers 200 even when it
-        // refused (model not available, captcha missing). Nothing was
-        // answered, so it is a failure with the upstream's own reason - and
-        // the relayed body is left verbatim for the caller to read.
+        // refused (model not available, captcha missing) or when its own
+        // backend failed mid-answer (INTERNAL_ERROR, possibly after some
+        // text). Nothing complete was answered, so it is a failure with the
+        // upstream's own reason - and the relayed body is left verbatim for
+        // the caller to read.
         chatRow.turns = before || [];
         chatRow.status = 'upstream_error';
         state.chat.failed++;
         modelBucket(entry.id).failed++;
         log('chat ' + chatId + ' (' + who + ') -> ' + entry.id
           + ' HTTP ' + up.status + ' with an upstream error: ' + meta.error
-          + (meta.errorCode ? ' [' + meta.errorCode + ']' : ''));
+          + (meta.errorCode ? ' [' + meta.errorCode + ']' : '')
+          + (meta.content ? ' (after partial text; not kept)' : ''));
       } else if (up.ok) {
         // What the answer carried: the reply for the conversation, tool_calls
         // and usage for the integrity counters. The relay is pass-through -

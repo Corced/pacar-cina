@@ -41,7 +41,7 @@
   /** window plus the two things this page puts on it. */
   /** @typedef {Window & {
    *   GLM_HUB_URL?: string,
-   *   CHAT?: { mount: () => void },
+   *   CHAT?: { mount: () => void, replyFrom: (raw: string) => string, upstreamError: (raw: string) => string },
    *   GLM?: { mintCaptchaIn: (host: HTMLElement, sceneOverride?: string, modeOverride?: string) => Promise<string> }
    * }} ChatWindow */
 
@@ -324,16 +324,59 @@
 
   /* ── one turn ───────────────────────────────────────────────── */
 
-  /** @param {any} j @returns {string} */
-  function replyText(j) {
-    try {
-      var c = j.choices[0].message.content;
-      if (typeof c === 'string') return c;
-      if (c && c.length) {
-        return c.map(function (/** @type {any} */ p) { return typeof p === 'string' ? p : (p && p.text) || ''; }).join('');
+  /* chat.z.ai answers HTTP 200 with text/event-stream even when asked for JSON.
+   * Read the reply the way the hub's replyMeta() reads it: `delta_content` is
+   * appended, `edit_content` + `edit_index` rewrites the text from that offset
+   * (UTF-16 code units, like substring()), OpenAI-shaped frames carry
+   * choices[0].delta.content, and a whole JSON body carries choices[0].message.
+   * The page and the hub must agree on what a 200 body said. */
+  /** @param {string} raw @returns {string} */
+  function replyFrom(raw) {
+    var out = '';
+    /** @param {string} ec @param {number} editIndex */
+    function applyEdit(ec, editIndex) {
+      if (editIndex < 0) { out += ec; return; }
+      var units = 0;
+      var at = out.length;
+      for (var i = 0; i < out.length; i++) {
+        if (units >= editIndex) { at = i; break; }
+        var cp = out.codePointAt(i) || 0;
+        units += cp > 0xffff ? 2 : 1;
+        if (cp > 0xffff) i++;
       }
-    } catch (e) { /* not the shape this page reads */ }
-    return '';
+      out = out.slice(0, at) + ec;
+    }
+    /** @param {any} d */
+    function read(d) {
+      if (!d || typeof d !== 'object') return;
+      var c0 = (Array.isArray(d.choices) && d.choices[0]) || d;
+      var msg = c0.message || c0.delta || {};
+      var data = d.data && typeof d.data === 'object' ? d.data : d;
+      var ec = data.edit_content;
+      if (typeof ec === 'string' && ec) {
+        applyEdit(ec, Number.isFinite(Number(data.edit_index)) ? Number(data.edit_index) : -1);
+      } else {
+        var c = msg.content !== undefined ? msg.content : data.delta_content;
+        if (typeof c === 'string') out += c;
+        else if (c && c.length) {
+          out += c.map(function (/** @type {any} */ p) { return typeof p === 'string' ? p : (p && p.text) || ''; }).join('');
+        }
+      }
+    }
+    var text = String(raw || '');
+    try {
+      read(JSON.parse(text));
+      return out;
+    } catch (e) { /* not one JSON document: read it as SSE frames */ }
+    var lines = text.split(/\r?\n/);
+    for (var i = 0; i < lines.length; i++) {
+      var m = /^\s*data:\s?(.*)$/.exec(lines[i]);
+      if (!m) continue;
+      var chunk = m[1].trim();
+      if (!chunk || chunk === '[DONE]') continue;
+      try { read(JSON.parse(chunk)); } catch (e2) { /* keep reading */ }
+    }
+    return out;
   }
 
   /* chat.z.ai answers HTTP 200 even when it refused, with an SSE error
@@ -354,9 +397,9 @@
     var text = String(raw || '');
     var lines = text.split(/\r?\n/);
     for (var i = 0; i < lines.length; i++) {
-      var line = lines[i];
-      if (!line || line.indexOf('data:') !== 0) continue;
-      var chunk = line.slice(5).trim();
+      var m = /^\s*data:\s?(.*)$/.exec(lines[i]);
+      if (!m) continue;
+      var chunk = m[1].trim();
       if (!chunk || chunk === '[DONE]') continue;
       try {
         var found = errorOf(JSON.parse(chunk));
@@ -468,24 +511,31 @@
 
     if (o.status === 200) {
       paintStrip(o);
-      var reply = replyText(j);
-      if (!reply) {
+      var reply = replyFrom(o.raw);
+      var upErr = upstreamError(o.raw);
+      // The hub counts any upstream error as failed with no turn kept, and a
+      // stream cut without its done-phase as failed too. The page applies the
+      // same rules, so the two never disagree about what was answered.
+      if (!reply || upErr) {
         release(o.node, o.body);
-        var upErr = upstreamError(o.raw);
         if (upErr) {
           var capHint = /FRONTEND_CAPTCHA_REQUIRED|captcha/i.test(upErr)
             ? ' chat.z.ai refused the captcha step' + (o.supplied
               ? ' even with the solved param this message carried — the param is spent, so reload the page and solve a new one.'
               : ' (no solved param was attached; the pool label says what, if anything, rode the call).')
             : '';
-          say('The upstream refused the request even though the hub relayed HTTP 200: ' + upErr
-            + '.' + capHint + ' Nothing was answered, so the turn is not kept here or on the hub.', 'bad');
-          lastErr('200 - upstream error', 'bad');
+          say((reply
+            ? 'The upstream cut the reply with an error (relayed as HTTP 200): ' + upErr + '.'
+            : 'The upstream refused the request even though the hub relayed HTTP 200: ' + upErr + '.')
+            + capHint + (reply
+              ? ' The partial text was not kept here or on the hub.'
+              : ' Nothing was answered, so the turn is not kept here or on the hub.'), 'bad');
+          lastErr(reply ? '200 · upstream error after partial text' : '200 - upstream error', 'bad');
           return;
         }
         say('The hub answered 200 but the body held no assistant message this page can read, so the '
-          + 'turn is not kept here. The hub keeps a reply only when it can read one too, so the two '
-          + 'sides agree.', 'bad');
+          + 'turn is not kept here. This page reads the same reply shapes the hub does (SSE frames and '
+          + 'OpenAI choices), so the hub found no reply in it either.', 'bad');
         lastErr('200 · unreadable body', 'bad');
         return;
       }
@@ -639,5 +689,7 @@
     loadModels();
   }
 
-  win.CHAT = { mount: mount };
+  // replyFrom and upstreamError ride CHAT so the check suite can prove the
+  // page reads the same frames the hub reads.
+  win.CHAT = { mount: mount, replyFrom: replyFrom, upstreamError: upstreamError };
 })();

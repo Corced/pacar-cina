@@ -258,6 +258,19 @@ Notes: **Done** for the stub-proven lane; a live accepted param from the hub's o
 
 ---
 
+TASK-18
+Status: DONE
+Priority: P1
+Depends on: TASK-17 (the supplied-param lane)
+Description: Reconcile the hub's reply reader and the chat page's reader after the 2026-12-27 live report: the hub logged `ok, N turn(s) kept` while the page showed "the upstream refused the request ... [INTERNAL_ERROR]". Any error frame in a 200 body is a failure (even after partial text), the body's shape decides how it is parsed (one JSON document, else SSE frames), `x-glm-upstream-error` is set whenever an error is present, and the page reads the same shapes the hub does.
+Acceptance criteria:
+1. Partial text followed by chat.z.ai's `INTERNAL_ERROR` frame is counted failed, keeps no assistant turn, and carries `x-glm-upstream-error`. - Met: `server/hub.mjs` chat forward (`meta.error` gate without `!meta.content`), `check-chat.mjs` §4 (`partial-error` stub mode).
+2. A non-SSE 200 error envelope (plain JSON, no `data:` line) is flagged too, whatever the caller's `stream` flag. - Met: `replyMeta(text)` tries JSON first and then SSE; `check-chat.mjs` §4 (`error-json` stub mode).
+3. The page reads `delta_content`, `edit_content` + `edit_index` and `choices` from the same body and shows the error frame's detail and code. - Met: `public/chat.js` `replyFrom()`/`upstreamError()` exported on `CHAT`; `check-chat.mjs` §4 loads `chat.js` in `node:vm` and checks the readers; `check-config.mjs` pins the shapes.
+Notes: **Done.** Docs: `design.md` §2.7, `requirements.md` REQ-55, probe log §10, `CHANGELOG.md`.
+
+---
+
 ## Blocked
 
 BLOCKED-01

@@ -241,3 +241,48 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   per document; glm-client.js refuses a second solve on the same page and
   asks for a reload) and one message per solve (single-use). The value lives in
   page memory only.
+
+## 10. 2026-12-27 (later): the page could not read the SSE reply the hub kept
+
+- **Report.** A live hub run (through the page, one pool-spent call and one
+  caller-supplied-param call, `ok, 2 turn(s) kept` and `ok, 4 turn(s) kept` in
+  the hub log) showed on the chat page: "The upstream refused the request even
+  though the hub relayed HTTP 200: Oops, something went wrong. Please refresh
+  the page or try again later. [INTERNAL_ERROR]. Nothing was answered…".
+- **What the body was.** chat.z.ai's own backend error frame, sent inside an
+  HTTP 200 SSE stream: `data: {"data":{"content":"","done":true,"error":{"code":
+  "INTERNAL_ERROR","detail":"Oops, something went wrong. Please refresh the
+  page or try again later."}},"type":"chat:completion"}` (the same frame is
+  seen in the wild, e.g. izaart95-jpg/GLM-Free-API#11). It is not the captcha
+  gate (`FRONTEND_CAPTCHA_REQUIRED` is) and not the WAF; the site's own client
+  maps an unrecognised code without detail to that same "Oops" text. It can
+  arrive after some text has streamed; when it did, `replyMeta()` held both
+  `content` and `error`, and the old `error && !content` gate counted the call
+  ok, kept the partial turn and logged `ok, N turn(s) kept` (`2 turn(s)` is
+  the user turn plus a kept reply; `4` is two such exchanges). The old gate's
+  other blind spot - no `data:` line at column 0 - would have logged ok with
+  no reply kept at all. The exact body of the reported run was not captured,
+  so which of the two happened there is not recorded; both are closed.
+- **What the page was.** `public/chat.js` `replyText()` read only
+  `choices[0].message.content`; a z.ai SSE body is never that, so the page
+  found no reply in every z.ai answer, fell into its error branch, and
+  `upstreamError()` found the upstream's frame. The hub reading SSE and the
+  page reading only OpenAI JSON is the whole contradiction.
+- **What changed (stub-proven, `check-chat.mjs` §4, 9 new checks).** Any error
+  frame in a 200 body is a failure, partial text or not (no `ok++`, no turn
+  kept, `x-glm-upstream-error` always set); `replyMeta(text)` reads the body's
+  own shape (one JSON document, else SSE frames, tolerant of leading space) and
+  no longer depends on the caller's `stream` flag; `chat.js` `replyFrom()` /
+  `upstreamError()` read the same frames (`delta_content`, `edit_content` +
+  `edit_index`, `choices[].delta.content`, `choices[0].message`) and the page
+  says the reply was cut by the error when text preceded it.
+- **Live status after the log lines above.** The hub log's `ok, N turn(s) kept`
+  lines came from the old gate, so they do not prove a complete answer; the
+  pool-spent and supplied-param calls both reached chat.z.ai with a real bearer
+  and got a 200 body back. The page showed the upstream's `INTERNAL_ERROR`
+  frame from a 200 body, which is not `FRONTEND_CAPTCHA_REQUIRED` - evidence
+  that the captcha check was passed on the call that answered that way.
+  Whether a param solved on the hub's origin is accepted as
+  `captcha_verify_param` every time is still unproven.
+- **Not changed.** `chat.js` still asks for `stream: false` and the hub still
+  relays the upstream body verbatim; the page now reads that body.

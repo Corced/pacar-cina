@@ -938,6 +938,15 @@ try {
       && ['cap-solve', 'cap-host', 'cap-state'].every((id) => new RegExp('id="' + id + '"').test(ch) && new RegExp('id="' + id + '"').test(dh))
       && /mintCaptchaIn\(host, CAPTCHA_SCENE, 'popup'\)/.test(chatJs)
       && /CAPTCHA_SCENE = 'didk33e0'/.test(chatJs));
+    // The chat page reads the same reply shapes the hub's replyMeta() reads: a
+    // 200 body is SSE frames (delta_content, edit_content + edit_index,
+    // choices[].delta.content) or one JSON document. Reading only
+    // choices[0].message.content made the page show "upstream error" for every
+    // real z.ai answer the hub had kept.
+    check('the chat page reads the SSE reply shapes the hub reads, not only OpenAI JSON',
+      /delta_content/.test(chatJs) && /edit_content/.test(chatJs)
+        && /win\.CHAT = \{ mount: mount, replyFrom: replyFrom, upstreamError: upstreamError \}/.test(chatJs)
+        && !/choices\[0\]\.message\.content/.test(chatJs));
     const accountsJs = readFileSync(join(ROOT, 'public', 'accounts.js'), 'utf8');
     check('the account form solves the sign-in embed scene, not the chat popup scene',
       /ACCOUNT_SCENE = \{ 'z\.ai': '36qgs6xb'/.test(accountsJs)

@@ -21,6 +21,8 @@ import { createServer } from 'node:http';
 import net from 'node:net';
 import { createHmac } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -41,7 +43,7 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
-let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'html' - what the SSE frames carry
+let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'partial-error' | 'error-json' | 'html' - what the SSE frames carry
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 const stub = createServer((req, res) => {
   let raw = '';
@@ -64,7 +66,24 @@ const stub = createServer((req, res) => {
     if (stubDelayMs) await sleep(stubDelayMs);
     if (stubStatus === 200) {
       if (stubStream) {
+        if (stubStreamMode === 'error-json') {
+          // The same error envelope with no `data:` line at all, content-type
+          // JSON: the body alone must be enough to see it is an error.
+          const err = { detail: 'Oops, something went wrong. Please refresh the page or try again later.', code: 'INTERNAL_ERROR' };
+          res.writeHead(200, { 'content-type': 'application/json' });
+          res.end(JSON.stringify({ data: { content: '', done: true, error: err }, type: 'chat:completion' }));
+          return;
+        }
         res.writeHead(200, { 'content-type': 'text/event-stream' });
+        if (stubStreamMode === 'partial-error') {
+          // The wild shape: some text streams, then chat.z.ai's own backend
+          // fails with an INTERNAL_ERROR frame and the stream closes "done".
+          res.write('data: ' + JSON.stringify({ data: { phase: 'stream', delta_content: 'Partial answer' } }) + '\n\n');
+          const err = { code: 'INTERNAL_ERROR', detail: 'Oops, something went wrong. Please refresh the page or try again later.' };
+          res.write('data: ' + JSON.stringify({ data: { content: '', done: true, error: err }, type: 'chat:completion' }) + '\n\n');
+          res.end('data: [DONE]\n\n');
+          return;
+        }
         if (stubStreamMode === 'edit') {
           // z.ai's own shape: delta_content first, then a full-tail rewrite
           // via edit_content + edit_index (edit_index counts UTF-16 units).
@@ -847,6 +866,73 @@ try {
     errCall.raw.includes('"type":"chat:completion"') && errCall.raw.includes('Model not available'),
     errCall.raw.slice(0, 80));
   check('a 200 error envelope does not refund the spent entry', errCall.pool === 'spent', String(errCall.pool));
+
+  // The live 2026-12-27 report: partial text streamed, then chat.z.ai's own
+  // backend answered its INTERNAL_ERROR frame ("Oops, something went wrong").
+  // The hub used to keep the partial turn and log "ok, N turn(s) kept" while
+  // the page showed nothing was answered. Any upstream error frame is a
+  // failure, text before it or not, and the reason rides the header either way.
+  stubStream = true;
+  stubStreamMode = 'partial-error';
+  const prePartial = await status(adminCookie);
+  const partial = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterPartial = await status(adminCookie);
+  const partialRow = afterPartial.chatLedger.recent.find((c) => c.id === partial.headers.get('x-glm-chat'));
+  check('partial text then an INTERNAL_ERROR frame is counted failed, not ok',
+    partial.status === 200 && afterPartial.chat.failed - prePartial.chat.failed === 1
+      && afterPartial.chat.ok === prePartial.chat.ok,
+    'ok ' + prePartial.chat.ok + ' -> ' + afterPartial.chat.ok + ' failed ' + prePartial.chat.failed + ' -> ' + afterPartial.chat.failed);
+  check('partial text then an INTERNAL_ERROR frame keeps no assistant turn',
+    partialRow && partialRow.status === 'upstream_error' && (partialRow.turns || 0) === 0,
+    'status=' + (partialRow && partialRow.status) + ' turns=' + (partialRow && partialRow.turns));
+  check('the INTERNAL_ERROR reason rides x-glm-upstream-error even after partial text',
+    partial.headers.get('x-glm-upstream-error')
+      === encodeURIComponent('Oops, something went wrong. Please refresh the page or try again later. [INTERNAL_ERROR]'),
+    String(partial.headers.get('x-glm-upstream-error')));
+  check('the partial-text error body is relayed verbatim',
+    partial.raw.includes('Partial answer') && partial.raw.includes('INTERNAL_ERROR'),
+    partial.raw.slice(0, 80));
+
+  // A 200 whose error envelope is plain JSON (no `data:` line): the body's own
+  // shape decides how it is read, not the caller's stream flag or a prefix.
+  stubStream = true;
+  stubStreamMode = 'error-json';
+  const preJsonErr = await status(adminCookie);
+  const jsonErr = await chat('z.ai/glm-5.3', aliceCookie, {});
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterJsonErr = await status(adminCookie);
+  check('a non-SSE 200 error envelope is counted failed, not ok',
+    jsonErr.status === 200 && afterJsonErr.chat.failed - preJsonErr.chat.failed === 1
+      && afterJsonErr.chat.ok === preJsonErr.chat.ok,
+    'ok ' + preJsonErr.chat.ok + ' -> ' + afterJsonErr.chat.ok + ' failed ' + preJsonErr.chat.failed + ' -> ' + afterJsonErr.chat.failed);
+  check('a non-SSE 200 error envelope names its reason in x-glm-upstream-error',
+    jsonErr.headers.get('x-glm-upstream-error')
+      === encodeURIComponent('Oops, something went wrong. Please refresh the page or try again later. [INTERNAL_ERROR]'),
+    String(jsonErr.headers.get('x-glm-upstream-error')));
+
+  // The page must read the same body the hub reads. chat.js is plain ES5 in an
+  // IIFE; load it with a bare window and call the readers it exports.
+  const pageWin = { GLM_HUB_URL: '' };
+  vm.runInNewContext(readFileSync(join(ROOT, 'public', 'chat.js'), 'utf8'),
+    { window: pageWin, document: { getElementById: () => null } });
+  const page = pageWin.CHAT;
+  check('the chat page reads an edit_content SSE reply the way the hub does',
+    page.replyFrom('data: {"data":{"phase":"stream","delta_content":"Hello wrld"}}\n\n'
+      + 'data: {"data":{"phase":"stream","edit_content":"world","edit_index":6}}\n\n'
+      + 'data: {"data":{"phase":"done"}}\n\n') === 'Hello world');
+  check('the chat page reads streamed OpenAI frames and a plain JSON choices body',
+    page.replyFrom('data: {"choices":[{"delta":{"content":"streamed "}}]}\n\n'
+      + 'data: {"choices":[{"delta":{"content":"answer"}}]}\n\n'
+      + 'data: [DONE]\n\n') === 'streamed answer'
+      && page.replyFrom('{"choices":[{"message":{"role":"assistant","content":"pong"}}]}') === 'pong');
+  check('the chat page shows the partial text and names the INTERNAL_ERROR frame from the same body',
+    page.replyFrom(partial.raw) === 'Partial answer'
+      && /Oops, something went wrong/.test(page.upstreamError(partial.raw))
+      && /INTERNAL_ERROR/.test(page.upstreamError(partial.raw)),
+    page.upstreamError(partial.raw));
 
   /* ── 5. an empty pool still forwards, and says so ── */
   // Take the partner offline first, or the refill loop refills faster than the
