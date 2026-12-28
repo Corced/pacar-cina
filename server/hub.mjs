@@ -4683,7 +4683,11 @@ const server = createServer(async (req, res) => {
       chat_id: chatId,
       messages,
       signature_prompt: prompt,
-      stream: Boolean(body.stream),
+      // The site's client always asks for the stream; chat.z.ai answers SSE
+      // even for stream:false, and the non-stream path is what cut live
+      // replies with INTERNAL_ERROR after partial text (2026-12-28). The hub
+      // reads the whole body before answering either way.
+      stream: true,
     };
     if (spent && spent.param) payload.captcha_verify_param = spent.param;
     // Feature flags in the shape the upstream client sends. Two sources, and
@@ -4903,8 +4907,10 @@ const server = createServer(async (req, res) => {
         // z.ai ends every stream with a done-phase ([DONE] or phase "done").
         // Without one the connection dropped mid-answer: the partial text was
         // relayed as it arrived, but it is not a completed reply, so it is
-        // counted failed and never remembered as the assistant turn.
-        if (body.stream && !meta.sawDone) {
+        // counted failed and never remembered as the assistant turn. The body's
+        // own shape decides (replyMeta sets sawDone for a whole JSON document
+        // too), not the caller's stream flag.
+        if (!meta.sawDone) {
           chatRow.turns = before || [];
           state.chat.failed++;
           modelBucket(entry.id).failed++;

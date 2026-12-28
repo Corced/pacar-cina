@@ -356,6 +356,8 @@ try {
     'id=' + String(sent.body.id) + ' chat_id=' + String(sent.body.chat_id));
   check('the signature prompt is the flattened conversation',
     sent.body.signature_prompt === 'hello there', JSON.stringify(sent.body.signature_prompt));
+  check('upstream is always asked to stream, like the site client, whatever the caller sent',
+    sent.body.stream === true, 'stream=' + String(sent.body.stream));
   check('-think reaches the wire as enable_thinking in the reference shape',
     sent.body.features && sent.body.features.enable_thinking === true,
     JSON.stringify(sent.body.features));
@@ -912,6 +914,18 @@ try {
     jsonErr.headers.get('x-glm-upstream-error')
       === encodeURIComponent('Oops, something went wrong. Please refresh the page or try again later. [INTERNAL_ERROR]'),
     String(jsonErr.headers.get('x-glm-upstream-error')));
+
+  // A plain JSON answer (no done-phase, no data: lines) is complete on its
+  // own: the done-phase gate reads the body, not the caller's stream flag.
+  stubBody = { choices: [{ message: { role: 'assistant', content: 'pong' } }] };
+  const preJsonOk = await status(adminCookie);
+  const jsonOk = await chat('z.ai/glm-5.3', aliceCookie, {});
+  stubBody = null;
+  const afterJsonOk = await status(adminCookie);
+  check('a non-SSE JSON answer with no done-phase is still counted ok',
+    jsonOk.status === 200 && afterJsonOk.chat.ok - preJsonOk.chat.ok === 1
+      && !jsonOk.headers.get('x-glm-upstream-error'),
+    'ok ' + preJsonOk.chat.ok + ' -> ' + afterJsonOk.chat.ok);
 
   // The page must read the same body the hub reads. chat.js is plain ES5 in an
   // IIFE; load it with a bare window and call the readers it exports.

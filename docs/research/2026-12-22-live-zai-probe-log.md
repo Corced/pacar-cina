@@ -286,3 +286,34 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   `captcha_verify_param` every time is still unproven.
 - **Not changed.** `chat.js` still asks for `stream: false` and the hub still
   relays the upstream body verbatim; the page now reads that body.
+
+## 11. 2026-12-28: still INTERNAL_ERROR after partial text - the hub asked for stream:false
+
+- **Report.** After the §10 fix, the chat page still showed the banner "The
+  upstream cut the reply with an error (relayed as HTTP 200): Oops, something
+  went wrong. Please refresh the page or try again later. [INTERNAL_ERROR]. The
+  partial text was not kept here or on the hub." with `last error 200 · upstream
+  error after partial text`, pool spent. That text is the page branch for a 200
+  body that carried some reply text and then an error frame, so the fix is doing
+  what it was meant to: the page and the hub now agree, and the turn was
+  correctly not kept. What is left is the upstream itself cutting the
+  generation.
+- **What the hub sent.** The chat payload carried `stream: Boolean(body.stream)`;
+  the page asks for `stream: false`, so every live hub call asked chat.z.ai for a
+  non-stream completion. chat.z.ai answered with a 200 SSE body anyway (partial
+  `delta_content`, then the `INTERNAL_ERROR` frame). The site's own client
+  always sends `stream: true` (`ChatPage`: `params.stream_response ?? true`),
+  and so does a reference chat.z.ai client (xaoLiu1222/zai-openai-proxy).
+- **What changed (stub-proven, `check-chat.mjs` §1 and §4).** The forward
+  always sends `stream: true` on the upstream body, whatever the caller asked
+  for; the hub reads the whole body either way. The done-phase gate now reads
+  the parsed body (`!meta.sawDone`, and one whole JSON document counts complete)
+  instead of `body.stream`, so a plain JSON answer is still an answer.
+- **Not proven live.** Whether `stream: false` is what triggers chat.z.ai's
+  mid-answer abort. Other differences from the site payload that were looked at
+  and left alone: `params`, `variables`, `session_id` (the site sends the
+  browser's), `stream_options` (only when the model declares `usage`),
+  `background_tasks` (title/tags generation on a new single-turn chat), and the
+  `x-fe-version` value (hub `prod-fe-1.2.114`, captured bundles `1.2.112`). No
+  live body of the failing response was captured, so the upstream's own logs are
+  the only way to know why it aborts.

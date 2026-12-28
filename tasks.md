@@ -267,7 +267,17 @@ Acceptance criteria:
 1. Partial text followed by chat.z.ai's `INTERNAL_ERROR` frame is counted failed, keeps no assistant turn, and carries `x-glm-upstream-error`. - Met: `server/hub.mjs` chat forward (`meta.error` gate without `!meta.content`), `check-chat.mjs` §4 (`partial-error` stub mode).
 2. A non-SSE 200 error envelope (plain JSON, no `data:` line) is flagged too, whatever the caller's `stream` flag. - Met: `replyMeta(text)` tries JSON first and then SSE; `check-chat.mjs` §4 (`error-json` stub mode).
 3. The page reads `delta_content`, `edit_content` + `edit_index` and `choices` from the same body and shows the error frame's detail and code. - Met: `public/chat.js` `replyFrom()`/`upstreamError()` exported on `CHAT`; `check-chat.mjs` §4 loads `chat.js` in `node:vm` and checks the readers; `check-config.mjs` pins the shapes.
-Notes: **Done.** Docs: `design.md` §2.7, `requirements.md` REQ-55, probe log §10, `CHANGELOG.md`.
+Notes: **Done.** Docs: `design.md` 2.7, `requirements.md` REQ-55, probe log 10, `CHANGELOG.md`.
+
+TASK-19
+Status: DONE (stub-proven; live effect unproven)
+Priority: P1
+Depends on: TASK-18
+Description: A second live run after TASK-18 still showed the page's "the upstream cut the reply with an error (relayed as HTTP 200): Oops, something went wrong ... [INTERNAL_ERROR]" banner with `last error 200 · upstream error after partial text`. The page/hub agreement was fixed; the upstream itself aborted after partial text. The hub sent `stream: false` while the site's client always sends `stream: true`, and the done-phase gate keyed on the caller's `stream` flag. Ask the upstream for a stream the way the site does, and let the body decide completion.
+Acceptance criteria:
+1. The upstream body always carries `stream: true`, whatever the caller sent. - Met: `server/hub.mjs` chat payload literal; `check-chat.mjs` §1 asserts it on a caller with no `stream`.
+2. The done-phase gate reads the parsed body (`meta.sawDone`), not the caller's flag; a plain JSON answer still counts ok. - Met: `server/hub.mjs` success gate `if (!meta.sawDone)`; `check-chat.mjs` §4 (non-SSE JSON answer counted ok, no error header).
+Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-60, probe log 11, `CHANGELOG.md`. Live effect unproven: needs one live message on a restarted hub.
 
 ---
 
