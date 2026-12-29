@@ -24,7 +24,7 @@ Get the code and run the checks once to prove the checkout is sound:
 
 ```powershell
 cd app
-npm run check        # 595 behavioural assertions + 151 zai-bridge tests, exit 0
+npm run check        # 597 behavioural assertions + 151 zai-bridge tests, exit 0
 ```
 
 That suite starts its own throwaway hubs on ports 5199–5212 and kills them; it
@@ -92,7 +92,7 @@ upstream bearer token* (any signed-in role; the hub probes it once and never
 writes it to disk). *Lend an email+password account* needs the operator's
 `GLM_ZAI_LOGIN_URL` / `GLM_CN_LOGIN_URL` declared first (and `GLM_ZAI_REFRESH_URL` / `GLM_CN_REFRESH_URL` to renew a held token before a login). The credential order
 per call is: contributed pool token → operator account → contributed accounts
-→ `GLM_UPSTREAM_KEY`, capped at two attempts. A 200 that carries an upstream error frame is retried once on `glm-5.3-flash` (fresh pool entry, labelled `x-glm-model-fallback`) inside that same two-call cap.
+→ `GLM_UPSTREAM_KEY`, capped at two attempts. A 200 that carries an upstream error frame is retried once on `glm-5.3-flash` (fresh pool entry, labelled `x-glm-model-fallback`) inside that same two-call cap — unless the pool is empty, the param was caller-supplied, or the error is a captcha refusal (`FRONTEND_CAPTCHA_REQUIRED`).
 
 ### 2.4 Call it from a script
 

@@ -334,9 +334,14 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   says the hub retried once on flash. A request that already asked for
   `glm-5.3-flash` retries on the same base with no fallback header.
 - **Not retried.** A caller-supplied `captchaParam` (single-use, nothing fresh
-  to spend; `seen === 1` in the check); a stream cut with no error frame
-  (`!meta.sawDone`, no error to react to); non-2xx HTTP statuses (the existing
-  credential refusal path, unchanged).
+  to spend; `seen === 1` in the check); an empty pool (nothing fresh to send,
+  the first body is relayed with `x-glm-pool: empty`); a captcha refusal
+  (`meta.errorCode` containing `CAPTCHA`, e.g. the live 2026-12-29
+  `FRONTEND_CAPTCHA_REQUIRED` - same call and same pool would be refused
+  again, so a retry would only spend a second entry and claim a fallback that
+  never ran); a stream cut with no error frame (`!meta.sawDone`, no error to
+  react to); non-2xx HTTP statuses (the existing credential refusal path,
+  unchanged).
 - **Cap.** Two upstream calls per request in every path (one credential retry
   or one error-frame retry, not both). A retry on an error frame can spend two
   pool entries; the flat `chat.requests` counts 1 and the outcome (`ok` or
@@ -345,5 +350,20 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   second on flash, two entries, failed), `fallback-ok` (partial text + error ->
   retry on flash answers -> ok, turns kept, `x-glm-upstream-error` absent,
   `x-glm-model-fallback` set), `flaky` (requested flash -> retries on flash, no
-  fallback header), 9 (supplied param on an error frame: not retried). No live
-  run after this change; whether a retry on flash actually answers is unproven.
+  fallback header), 9 (supplied param on an error frame: not retried), and the
+  live 2026-12-29 `FRONTEND_CAPTCHA_REQUIRED` refusal (not retried: one call,
+  no fallback header, one entry spent) plus an error frame on an empty pool
+  (not retried, `x-glm-pool: empty`).
+- **Live 2026-12-29 probe.** The retry did run live on the pre-fix code:
+  `POST /v1/chat/completions` `z.ai/glm-5.3`, empty pool, signed in as the open
+  `user` role, answered 200 in 658 ms with `x-glm-key: pool-unverified`,
+  `x-glm-pool: empty`, `x-glm-model-fallback: glm-5.3-flash` and
+  `x-glm-upstream-error: Please refresh the page to update the app, then try
+  again. [FRONTEND_CAPTCHA_REQUIRED]`; the body held two
+  `{"error":{"captcha_error_type":"missing_param","code":"FRONTEND_CAPTCHA_REQUIRED"}}`
+  frames and no text. Both attempts were captcha-gated because the pool was
+  empty. `FRONTEND_CAPTCHA_REQUIRED` is a captcha refusal, not a capacity
+  error, and an empty pool has nothing fresh to send, so the hub now skips the
+  retry in both cases (keeps the first body, no `x-glm-model-fallback`). The
+  page also says when a supplied `captchaParam` was not retried. Still no
+  complete live z.ai answer observed: the pool must be refilled first.

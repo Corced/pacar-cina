@@ -43,7 +43,7 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
-let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'partial-error' | 'error-json' | 'html' | 'flaky' | 'fallback-ok' - what the SSE frames carry
+let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'captcha' | 'partial-error' | 'error-json' | 'html' | 'flaky' | 'fallback-ok' - what the SSE frames carry
 let stubErrorHits = 0;         // 'flaky'/'fallback-ok': how many error answers this mode has given so far
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 const stub = createServer((req, res) => {
@@ -113,10 +113,13 @@ const stub = createServer((req, res) => {
             return;
           }
         }
-        if (stubStreamMode === 'error') {
+        if (stubStreamMode === 'error' || stubStreamMode === 'captcha') {
           // The exact envelope chat.z.ai sends on HTTP 200 when it refuses:
           // an SSE body (even for stream:false) with the error in data.data.error.
-          const err = { detail: 'Model not available for current user level', code: 403 };
+          // 'captcha' is the live 2026-12-29 FRONTEND_CAPTCHA_REQUIRED refusal.
+          const err = stubStreamMode === 'captcha'
+            ? { detail: 'Please refresh the page to update the app, then try again.', code: 'FRONTEND_CAPTCHA_REQUIRED' }
+            : { detail: 'Model not available for current user level', code: 403 };
           res.write('data: ' + JSON.stringify({ type: 'chat:completion', data: { data: { error: err, done: true }, error: err, done: true } }) + '\n\n');
           res.end('data: [DONE]\n\n');
           return;
@@ -881,6 +884,28 @@ try {
       && Boolean(errSeen[1].body.captcha_verify_param)
       && errSeen[1].body.captcha_verify_param !== errSeen[0].body.captcha_verify_param,
     JSON.stringify(errSeen.map((s) => ({ model: s.body.model, param: s.body.captcha_verify_param, id: s.body.id }))));
+  // The live 2026-12-29 refusal: FRONTEND_CAPTCHA_REQUIRED is a captcha
+  // refusal, not a capacity error. Retrying it would spend a second entry and
+  // set x-glm-model-fallback for nothing, so the first body is relayed as-is.
+  stubErrorHits = 0;
+  stubStream = true;
+  stubStreamMode = 'captcha';
+  seen.length = 0;
+  const preCapErr = await status(adminCookie);
+  const capErr = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  const capErrSeen = seen.slice();
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterCapErr = await status(adminCookie);
+  check('a 200 FRONTEND_CAPTCHA_REQUIRED refusal is not retried: one upstream call, no fallback label, no second entry spent',
+    capErrSeen.length === 1 && capErr.status === 200
+      && !capErr.headers.get('x-glm-model-fallback')
+      && capErr.headers.get('x-glm-upstream-error') === encodeURIComponent('Please refresh the page to update the app, then try again. [FRONTEND_CAPTCHA_REQUIRED]')
+      && afterCapErr.chat.failed === preCapErr.chat.failed + 1
+      && afterCapErr.chat.poolSpent === preCapErr.chat.poolSpent + 1,
+    'seen=' + capErrSeen.length + ' fallback=' + String(capErr.headers.get('x-glm-model-fallback'))
+      + ' err=' + String(capErr.headers.get('x-glm-upstream-error'))
+      + ' poolSpent ' + preCapErr.chat.poolSpent + ' -> ' + afterCapErr.chat.poolSpent);
   check('a retried 200 error envelope that errors again is counted failed, not ok',
     errCall.status === 200 && afterErr.chat.failed - preErr.chat.failed === 1
       && afterErr.chat.ok === preErr.chat.ok,
@@ -949,6 +974,7 @@ try {
       && !flashRetry.headers.get('x-glm-model-fallback')
       && afterFlash.chat.ok - preFlash.chat.ok === 1,
     JSON.stringify(flashSeen.map((s) => s.body.model)) + ' fallback=' + String(flashRetry.headers.get('x-glm-model-fallback')));
+
 
   // The live 2026-12-27 report: partial text streamed, then chat.z.ai's own
   // backend answered its INTERNAL_ERROR frame ("Oops, something went wrong").
@@ -1043,6 +1069,29 @@ try {
   }
   check('an empty pool forwards rather than refusing, labelled',
     drainPool === 'empty', 'final pool label=' + drainPool);
+
+  // An empty pool has nothing fresh to send: the retry is skipped, no
+  // x-glm-model-fallback is claimed and the first error body is relayed.
+  stubErrorHits = 0;
+  stubStream = true;
+  stubStreamMode = 'flaky';
+  seen.length = 0;
+  const preNoRetry = await status(adminCookie);
+  const noRetry = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  const noRetrySeen = seen.slice();
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterNoRetry = await status(adminCookie);
+  check('an error frame on an empty pool is not retried: one upstream call, no fallback label, no pool label spent',
+    noRetry.status === 200 && noRetrySeen.length === 1
+      && !noRetry.headers.get('x-glm-model-fallback')
+      && noRetry.pool === 'empty'
+      && Boolean(noRetry.headers.get('x-glm-upstream-error'))
+      && afterNoRetry.chat.failed === preNoRetry.chat.failed + 1
+      && afterNoRetry.chat.poolSpent === preNoRetry.chat.poolSpent,
+    'seen=' + noRetrySeen.length + ' pool=' + String(noRetry.pool)
+      + ' fallback=' + String(noRetry.headers.get('x-glm-model-fallback'))
+      + ' err=' + String(noRetry.headers.get('x-glm-upstream-error')));
 
   /* ── 6. the shared upstream-key pool ──────────────────────────────────────
    * A second hub with no GLM_UPSTREAM_KEY: with the env credential set it would

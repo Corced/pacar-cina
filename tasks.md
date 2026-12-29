@@ -288,7 +288,8 @@ Acceptance criteria:
 1. A 200 error frame on attempt 1 with a pool entry is retried once: second call on `glm-5.3-flash` (or the requested flash base), fresh `captcha_verify_param`, new request id. - Met: `server/hub.mjs` chat loop; `check-chat.mjs` 4 (`error`, `flaky`).
 2. A retry that answers is kept and counted ok once, with no `x-glm-upstream-error` and `x-glm-model-fallback: glm-5.3-flash`; a retry that errors again is counted failed once and keeps the fallback label beside the final reason. - Met: `check-chat.mjs` 4 (`fallback-ok`, `error`).
 3. A caller-supplied `captchaParam` is not retried; two attempts spend two pool entries at most; flat counters and the requested model's bucket still sum. - Met: `check-chat.mjs` 9, 4 and 4a.
-Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-61, probe log 12, `CHANGELOG.md`. Live effect unproven: needs one live message on a restarted hub.
+4. A captcha refusal (`FRONTEND_CAPTCHA_REQUIRED`, any error code containing `CAPTCHA`) and an error frame on an empty pool are not retried: one upstream call, no `x-glm-model-fallback`, the first body relayed. - Met: `check-chat.mjs` 4 (`captcha`), 5 (empty pool).
+Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-61, probe log 12, `CHANGELOG.md`. Live probe 2026-12-29 (probe log 12): the retry ran on the pre-fix code with an empty pool and both attempts got `FRONTEND_CAPTCHA_REQUIRED`; the retry is now skipped for captcha refusals and an empty pool. No complete live answer yet: refill the pool first.
 
 ---
 

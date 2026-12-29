@@ -528,7 +528,8 @@
           say((reply
             ? 'The upstream cut the reply with an error (relayed as HTTP 200): ' + upErr + '.'
             : 'The upstream refused the request even though the hub relayed HTTP 200: ' + upErr + '.')
-            + (fbTried ? ' The hub retried once on ' + fbTried + ' with a fresh pool entry and the upstream errored again.' : '')
+            + (fbTried ? ' The hub retried once on ' + fbTried + ' with a fresh pool entry and the upstream errored again.'
+              : o.supplied ? ' The hub did not retry: the solved captcha this message carried is single-use, so there was nothing fresh to send.' : '')
             + capHint + (reply
               ? ' The partial text was not kept here or on the hub.'
               : ' Nothing was answered, so the turn is not kept here or on the hub.'), 'bad');

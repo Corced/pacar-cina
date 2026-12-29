@@ -4755,7 +4755,8 @@ const server = createServer(async (req, res) => {
       // retried once on the same credential with a fresh single-use pool entry
       // and, unless flash was already asked for, on glm-5.3-flash instead —
       // labelled with x-glm-model-fallback. A caller-supplied captcha param
-      // has no fresh twin, so that path is never retried.
+      // has no fresh twin, an empty pool has nothing to send, and a captcha
+      // refusal is not a capacity error, so those paths are never retried.
       for (let attempt = 0; attempt < 2; attempt++) {
         cred = creds[i];
         // First need: an account credential with no token yet fetches one
@@ -4813,29 +4814,35 @@ const server = createServer(async (req, res) => {
         state.chat.lastStatus = up.status;
         state.chat.lastAt = Date.now();
         chatRow.status = up.status;
-        if (up.ok && meta && meta.error && attempt === 0 && !(spent && spent.supplied)) {
-          // The first pool entry rode a call the upstream answered with an
-          // error frame: it was sent, so it stays spent. The retry takes the
-          // next minted entry (if the pool has one) and a fresh request id.
-          retriedError = true;
-          spent = consumeToken();
-          if (spent) {
+        // A captcha refusal is not a capacity error: the same call with the
+        // same pool would be refused again, and switching model would spend a
+        // second entry and set x-glm-model-fallback for nothing (seen live:
+        // FRONTEND_CAPTCHA_REQUIRED on an empty pool). An empty pool has nothing
+        // fresh to send either, so the retry is skipped and the first body kept.
+        const refusedCaptcha = /CAPTCHA/.test(meta && meta.errorCode || '');
+        if (up.ok && meta && meta.error && attempt === 0 && !(spent && spent.supplied) && !refusedCaptcha) {
+          if (state.tokens.length > 0) {
+            // The first pool entry rode a call the upstream answered with an
+            // error frame: it was sent, so it stays spent. The retry takes the
+            // next minted entry and a fresh request id.
+            retriedError = true;
+            spent = consumeToken();
             state.chat.poolSpent++;
             spentPoolEntry = true;
             payload.captcha_verify_param = spent.param;
-          } else {
-            delete payload.captcha_verify_param;
-          }
-          payload.id = randomUuid();
-          if (payload.model !== 'glm-5.3-flash') {
-            payload.model = 'glm-5.3-flash';
-            fallbackBase = 'glm-5.3-flash';
+            payload.id = randomUuid();
+            if (payload.model !== 'glm-5.3-flash') {
+              payload.model = 'glm-5.3-flash';
+              fallbackBase = 'glm-5.3-flash';
+            }
+            log('chat -> ' + entry.id + ' answered 200 with an upstream error'
+              + (meta.errorCode ? ' [' + meta.errorCode + ']' : '')
+              + '; retrying once on ' + payload.model + ' with a fresh pool entry');
+            continue;
           }
           log('chat -> ' + entry.id + ' answered 200 with an upstream error'
             + (meta.errorCode ? ' [' + meta.errorCode + ']' : '')
-            + '; retrying once on ' + payload.model
-            + (spent ? ' with a fresh pool entry' : ' with an empty pool'));
-          continue;
+            + '; not retried: the pool is empty, nothing fresh to send');
         }
         if (up.ok) break;
         // An HTML body is a WAF/edge page, not the model's answer: no credential
