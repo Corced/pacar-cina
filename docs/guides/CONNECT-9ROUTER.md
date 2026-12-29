@@ -149,7 +149,7 @@ In a CLI or SDK the same two values are the base URL
 
 9Router does **not** forward the hub's own reply headers. `x-glm-key` (which
 credential answered: `pool`, `pool-unverified`, `account`, `env`, `none`),
-`x-glm-pool` (`spent`, `refunded` when a 401/403/429 returned the entry, `supplied` when a caller-solved chat captcha rode the call and the pool was untouched, or `empty`), `x-glm-upstream-error` (URL-encoded `detail [code]` when a relayed 200 carried an upstream error envelope), `x-glm-egress` (route label), `x-glm-chat`
+`x-glm-pool` (`spent`, `refunded` when a 401/403/429 returned the entry, `supplied` when a caller-solved chat captcha rode the call and the pool was untouched, or `empty`), `x-glm-upstream-error` (URL-encoded `detail [code]` when a relayed 200 carried an upstream error envelope), `x-glm-model-fallback` (`glm-5.3-flash` when a 200 error frame was retried on flash), `x-glm-egress` (route label), `x-glm-chat`
 and `x-glm-model-known` are visible only when calling the hub directly. What
 9Router passes back from an upstream is limited to `retry-after`,
 `x-should-retry` and `anthropic-ratelimit-*`; the rest are dropped, and
@@ -169,7 +169,7 @@ egress route answered, hit `http://127.0.0.1:5082/v1/chat/completions` itself.
 | 9Router's built-in `glm` provider | That one takes a Z.AI API key directly. The hub is a separate path: it can spend the minted captcha pool and contributed credentials in front of the upstream. |
 | A model id ending in `(…)` | Avoid trailing parentheses in a model id. 9Router treats a trailing `(level)` suffix on a model as a variant marker and can strip a trailing `(…)` from the forwarded model. Hub ids never end in parentheses. |
 | `x-glm-key: none` with an empty pool | Expected unless `GLM_UPSTREAM_KEY` or a contributed credential answered. A pool entry is attached only when one was minted; without one the call goes out with `x-glm-pool: empty`. |
-| A `200` whose body is an SSE error frame (`type: "chat:completion"`, `error.detail`, `FRONTEND_CAPTCHA_REQUIRED` or `Model not available for current user level`) | chat.z.ai refuses with HTTP 200 and an error envelope; the hub relays it verbatim but counts the call failed. Directly you also see `x-glm-upstream-error` with the URL-encoded reason; 9Router drops that header and may present the 200 body as if it were an answer. Check the hub directly and see `docs/research/2026-12-22-live-zai-probe-log.md`. |
+| A `200` whose body is an SSE error frame (`type: "chat:completion"`, `error.detail`, `FRONTEND_CAPTCHA_REQUIRED` or `Model not available for current user level`) | chat.z.ai refuses with HTTP 200 and an error envelope; the hub retries the error frame once on `glm-5.3-flash` (unless flash was asked for) with a fresh pool entry, then relays the last body verbatim and counts the call failed if the retry errors too. Directly you also see `x-glm-upstream-error` with the URL-encoded reason; 9Router drops that header and may present the 200 body as if it were an answer. Check the hub directly and see `docs/research/2026-12-22-live-zai-probe-log.md`. |
 
 ## Verify before blaming 9Router
 

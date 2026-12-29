@@ -279,6 +279,17 @@ Acceptance criteria:
 2. The done-phase gate reads the parsed body (`meta.sawDone`), not the caller's flag; a plain JSON answer still counts ok. - Met: `server/hub.mjs` success gate `if (!meta.sawDone)`; `check-chat.mjs` §4 (non-SSE JSON answer counted ok, no error header).
 Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-60, probe log 11, `CHANGELOG.md`. Live effect unproven: needs one live message on a restarted hub.
 
+TASK-20
+Status: DONE (stub-proven; live effect unproven)
+Priority: P1
+Depends on: TASK-19
+Description: chat.z.ai still answers HTTP 200 with an error frame after partial text (or a refusal). Retry once on the error frame with a fresh pool entry and a new request id, and fall back to `glm-5.3-flash` unless flash was already asked for; label the substitution (`x-glm-model-fallback`, page note) rather than passing it off as the requested model. Bounded by the same two-call budget as the credential-refusal retry; a caller-supplied captcha param is never retried.
+Acceptance criteria:
+1. A 200 error frame on attempt 1 with a pool entry is retried once: second call on `glm-5.3-flash` (or the requested flash base), fresh `captcha_verify_param`, new request id. - Met: `server/hub.mjs` chat loop; `check-chat.mjs` 4 (`error`, `flaky`).
+2. A retry that answers is kept and counted ok once, with no `x-glm-upstream-error` and `x-glm-model-fallback: glm-5.3-flash`; a retry that errors again is counted failed once and keeps the fallback label beside the final reason. - Met: `check-chat.mjs` 4 (`fallback-ok`, `error`).
+3. A caller-supplied `captchaParam` is not retried; two attempts spend two pool entries at most; flat counters and the requested model's bucket still sum. - Met: `check-chat.mjs` 9, 4 and 4a.
+Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-61, probe log 12, `CHANGELOG.md`. Live effect unproven: needs one live message on a restarted hub.
+
 ---
 
 ## Blocked

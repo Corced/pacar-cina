@@ -317,3 +317,33 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   `x-fe-version` value (hub `prod-fe-1.2.114`, captured bundles `1.2.112`). No
   live body of the failing response was captured, so the upstream's own logs are
   the only way to know why it aborts.
+
+## 12. 2026-12-29: retry once on a 200 error frame, flash fallback, labelled
+
+- **Chosen policy.** When chat.z.ai answers a 200 whose body carries an upstream
+  error frame (`meta.error` - `INTERNAL_ERROR` after partial text, a model
+  refusal), the hub retries once: same credential, a fresh single-use pool entry
+  (the entry that rode the failed call was sent, so it stays spent), a new
+  request id, and `glm-5.3-flash` on the body unless flash was the base asked
+  for. If the second call errors too, the second body is relayed verbatim and
+  counted failed; if it answers, the reply is kept and counted ok.
+- **Labelled.** A flash substitute sets `x-glm-model-fallback: glm-5.3-flash`;
+  the chat page names it in its reply note ("the reply came from glm-5.3-flash
+  instead - not the model you asked for"). A retry that errors again leaves the
+  fallback header and the final `x-glm-upstream-error` in place, and the page
+  says the hub retried once on flash. A request that already asked for
+  `glm-5.3-flash` retries on the same base with no fallback header.
+- **Not retried.** A caller-supplied `captchaParam` (single-use, nothing fresh
+  to spend; `seen === 1` in the check); a stream cut with no error frame
+  (`!meta.sawDone`, no error to react to); non-2xx HTTP statuses (the existing
+  credential refusal path, unchanged).
+- **Cap.** Two upstream calls per request in every path (one credential retry
+  or one error-frame retry, not both). A retry on an error frame can spend two
+  pool entries; the flat `chat.requests` counts 1 and the outcome (`ok` or
+  `failed`) once, under the requested model's bucket, so the sum rule holds.
+- **Stub-proven only.** `check-chat.mjs` 4: `error` (double error -> two calls,
+  second on flash, two entries, failed), `fallback-ok` (partial text + error ->
+  retry on flash answers -> ok, turns kept, `x-glm-upstream-error` absent,
+  `x-glm-model-fallback` set), `flaky` (requested flash -> retries on flash, no
+  fallback header), 9 (supplied param on an error frame: not retried). No live
+  run after this change; whether a retry on flash actually answers is unproven.

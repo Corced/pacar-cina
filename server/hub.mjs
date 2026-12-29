@@ -4658,7 +4658,7 @@ const server = createServer(async (req, res) => {
     // captcha_verify_param the upstream requires. This is the whole reason the
     // minter page exists — a pool nothing spends is a counter, not a resource.
     // A caller-supplied param takes precedence and leaves the pool untouched.
-    const spent = suppliedParam ? { param: suppliedParam, supplied: true } : consumeToken();
+    let spent = suppliedParam ? { param: suppliedParam, supplied: true } : consumeToken();
     const prompt = promptOf(messages);
 
     const chatId = chatRow ? chatRow.id : 'chat-' + randomUuid();
@@ -4743,13 +4743,20 @@ const server = createServer(async (req, res) => {
       let up = null;
       let text = '';
       let meta = null;
-      // Two attempts at most: the chosen credential, and - only when the
-      // upstream refuses and another credential exists — one retry with the
-      // next one. A refused pool token or account token gets its own mark
-      // (dead, or the account's re-login) before the retry is chosen. The
-      // captcha entry is refunded once, after the loop, so a retry never
-      // spends a second entry.
-      for (let i = 0; i < creds.length && i < 2; i++) {
+      let i = 0;
+      let retriedError = false;
+      let spentPoolEntry = Boolean(spent) && !spent.supplied;
+      let fallbackBase = '';
+      // Two upstream calls at most. A refused credential (401/403/429) moves
+      // to the next credential and gets its own mark (dead, or the account's
+      // re-login) first; the captcha entry is refunded once, after the loop,
+      // so a credential retry never spends a second entry. A 200 carrying an
+      // upstream error frame (INTERNAL_ERROR mid-answer, model refusal) is
+      // retried once on the same credential with a fresh single-use pool entry
+      // and, unless flash was already asked for, on glm-5.3-flash instead —
+      // labelled with x-glm-model-fallback. A caller-supplied captcha param
+      // has no fresh twin, so that path is never retried.
+      for (let attempt = 0; attempt < 2; attempt++) {
         cred = creds[i];
         // First need: an account credential with no token yet fetches one
         // through the declared login before the call is built. A refusal here
@@ -4806,6 +4813,30 @@ const server = createServer(async (req, res) => {
         state.chat.lastStatus = up.status;
         state.chat.lastAt = Date.now();
         chatRow.status = up.status;
+        if (up.ok && meta && meta.error && attempt === 0 && !(spent && spent.supplied)) {
+          // The first pool entry rode a call the upstream answered with an
+          // error frame: it was sent, so it stays spent. The retry takes the
+          // next minted entry (if the pool has one) and a fresh request id.
+          retriedError = true;
+          spent = consumeToken();
+          if (spent) {
+            state.chat.poolSpent++;
+            spentPoolEntry = true;
+            payload.captcha_verify_param = spent.param;
+          } else {
+            delete payload.captcha_verify_param;
+          }
+          payload.id = randomUuid();
+          if (payload.model !== 'glm-5.3-flash') {
+            payload.model = 'glm-5.3-flash';
+            fallbackBase = 'glm-5.3-flash';
+          }
+          log('chat -> ' + entry.id + ' answered 200 with an upstream error'
+            + (meta.errorCode ? ' [' + meta.errorCode + ']' : '')
+            + '; retrying once on ' + payload.model
+            + (spent ? ' with a fresh pool entry' : ' with an empty pool'));
+          continue;
+        }
         if (up.ok) break;
         // An HTML body is a WAF/edge page, not the model's answer: no credential
         // was judged, so the refusal actions must not blame one. The retry and
@@ -4822,18 +4853,21 @@ const server = createServer(async (req, res) => {
         if (blamed && cred.account
             && await markAccountRefused(cred.account, up.status, spent && spent.param && !spent.supplied ? spent.param : '')) {
           creds.splice(i + 1, 0, { key: cred.account.token, kind: 'account', entry: null, account: cred.account });
+          i++;
           log('chat -> ' + entry.id + ' re-logged the ' + cred.account.source
             + ' account inline; retrying with the fresh token');
           continue;
         }
-        if (refused && (cred.entry || cred.account) && i + 1 < creds.length && i + 1 < 2) {
+        if (refused && (cred.entry || cred.account) && i + 1 < creds.length) {
+          i++;
           log('chat -> ' + entry.id + ' HTTP ' + up.status
             + ' with ' + (cred.entry ? 'pool key ' + cred.entry.id : 'the ' + cred.account.source + ' account token')
-            + '; retrying once with ' + creds[i + 1].kind);
+            + '; retrying once with ' + creds[i].kind);
           continue;
         }
         break;
       }
+      if (fallbackBase) res.setHeader('x-glm-model-fallback', fallbackBase);
       res.setHeader('x-glm-key', cred.kind);
       // The relayed 200 body may be an SSE error envelope no generic client
       // reads; name it in a header too, URL-encoded so any detail is safe.
@@ -4871,7 +4905,7 @@ const server = createServer(async (req, res) => {
         // A refunded entry went back to the pool: calling it "spent" would
         // claim a cost the caller did not pay. A caller-supplied param was
         // never pool property in the first place.
-        'x-glm-pool': spent && spent.supplied ? 'supplied' : spent ? (refunded ? 'refunded' : 'spent') : 'empty',
+        'x-glm-pool': spent && spent.supplied ? 'supplied' : spentPoolEntry ? (refunded && !retriedError ? 'refunded' : 'spent') : 'empty',
         'x-glm-egress': egress.label,
       });
       res.end(text);

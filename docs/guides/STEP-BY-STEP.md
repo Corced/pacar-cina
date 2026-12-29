@@ -192,7 +192,7 @@ The reply headers say whose credential answered — `x-glm-key: pool |
 pool-unverified | account | env | none` — and whether a SOCKS5 route carried it
 (`x-glm-egress`). The hub's credential order is: **contributed pool tokens →
 the operator's own account → contributed accounts → `GLM_UPSTREAM_KEY`**,
-capped at **two attempts per call**. A refusal on an account kind tries that
+capped at **two attempts per call** (a 200 carrying an upstream error frame is retried once on `glm-5.3-flash` with a fresh pool entry, inside the same cap, and labelled `x-glm-model-fallback`). A refusal on an account kind tries that
 source's declared refresh first (when a token is held, no password re-sent) and then its declared login inline, then retries with the fresh token. The login presents the call's own spent pool entry as `captcha_verify_param`.
 
 ---

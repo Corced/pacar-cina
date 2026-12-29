@@ -43,7 +43,8 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
-let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'partial-error' | 'error-json' | 'html' - what the SSE frames carry
+let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'partial-error' | 'error-json' | 'html' | 'flaky' | 'fallback-ok' - what the SSE frames carry
+let stubErrorHits = 0;         // 'flaky'/'fallback-ok': how many error answers this mode has given so far
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 const stub = createServer((req, res) => {
   let raw = '';
@@ -97,6 +98,20 @@ const stub = createServer((req, res) => {
           res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'half an answer' } }] }) + '\n\n');
           res.end();
           return;
+        }
+        if (stubStreamMode === 'flaky' || stubStreamMode === 'fallback-ok') {
+          // The first call in this mode answers with chat.z.ai's INTERNAL_ERROR
+          // frame after partial text; the second answers properly — the shape a
+          // hub retry is for. 'fallback-ok' only answers properly when the hub
+          // switched the model to the flash base.
+          const first = stubErrorHits++ === 0;
+          if (first || (stubStreamMode === 'fallback-ok' && body && body.model !== 'glm-5.3-flash')) {
+            res.write('data: ' + JSON.stringify({ data: { phase: 'stream', delta_content: 'Partial answer' } }) + '\n\n');
+            const err = { code: 'INTERNAL_ERROR', detail: 'Oops, something went wrong. Please refresh the page or try again later.' };
+            res.write('data: ' + JSON.stringify({ data: { content: '', done: true, error: err }, type: 'chat:completion' }) + '\n\n');
+            res.end('data: [DONE]\n\n');
+            return;
+          }
         }
         if (stubStreamMode === 'error') {
           // The exact envelope chat.z.ai sends on HTTP 200 when it refuses:
@@ -843,31 +858,97 @@ try {
     'turns=' + (cutRow && cutRow.turns) + ' status=' + (cutRow && cutRow.status));
 
   // chat.z.ai answers HTTP 200 with an SSE error envelope when it refuses
-  // (model not available, captcha missing). The hub relays it verbatim but
-  // must not count a refusal as an answer: failed, no turn kept, the reason
-  // in a header the caller can read without parsing frames.
+  // (model not available, captcha missing) or its backend fails mid-answer.
+  // The hub retries one error frame once (REQ-61): on glm-5.3-flash unless
+  // flash was asked for, with a fresh pool entry and a new request id. The
+  // stub always errors here, so the retry errors too and the last envelope is
+  // what is relayed verbatim: failed, no turn kept, reason in a header.
+  stubErrorHits = 0;
   stubStream = true;
   stubStreamMode = 'error';
+  seen.length = 0;
   const preErr = await status(adminCookie);
   const errCall = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  const errSeen = seen.slice();
   stubStreamMode = 'plain';
   stubStream = false;
   const afterErr = await status(adminCookie);
   const errRow = afterErr.chatLedger.recent.find((c) => c.id === errCall.headers.get('x-glm-chat'));
-  check('a 200 with an SSE error envelope is counted failed, not ok',
+  check('a 200 with an SSE error envelope is retried once: two upstream calls, flash on the second, fresh pool entry and request id',
+    errSeen.length === 2
+      && errSeen[0].body.model === 'glm-5.3' && errSeen[1].body.model === 'glm-5.3-flash'
+      && errSeen[1].body.id !== errSeen[0].body.id
+      && Boolean(errSeen[1].body.captcha_verify_param)
+      && errSeen[1].body.captcha_verify_param !== errSeen[0].body.captcha_verify_param,
+    JSON.stringify(errSeen.map((s) => ({ model: s.body.model, param: s.body.captcha_verify_param, id: s.body.id }))));
+  check('a retried 200 error envelope that errors again is counted failed, not ok',
     errCall.status === 200 && afterErr.chat.failed - preErr.chat.failed === 1
       && afterErr.chat.ok === preErr.chat.ok,
     'ok ' + preErr.chat.ok + ' -> ' + afterErr.chat.ok + ' failed ' + preErr.chat.failed + ' -> ' + afterErr.chat.failed);
-  check('a 200 with an SSE error envelope keeps no assistant turn',
+  check('a retried 200 error envelope keeps no assistant turn',
     errRow && errRow.status === 'upstream_error' && (errRow.turns || 0) === 0,
     'status=' + (errRow && errRow.status) + ' turns=' + (errRow && errRow.turns));
-  check('the upstream error reason rides x-glm-upstream-error',
-    errCall.headers.get('x-glm-upstream-error') === encodeURIComponent('Model not available for current user level [403]'),
-    String(errCall.headers.get('x-glm-upstream-error')));
+  check('the final upstream error reason rides x-glm-upstream-error and names the fallback tried',
+    errCall.headers.get('x-glm-upstream-error') === encodeURIComponent('Model not available for current user level [403]')
+      && errCall.headers.get('x-glm-model-fallback') === 'glm-5.3-flash',
+    String(errCall.headers.get('x-glm-upstream-error')) + ' fallback=' + String(errCall.headers.get('x-glm-model-fallback')));
   check('the error envelope body is relayed verbatim',
     errCall.raw.includes('"type":"chat:completion"') && errCall.raw.includes('Model not available'),
     errCall.raw.slice(0, 80));
-  check('a 200 error envelope does not refund the spent entry', errCall.pool === 'spent', String(errCall.pool));
+  check('two attempts on retried error frames spend two pool entries and refund nothing',
+    errCall.pool === 'spent' && afterErr.chat.poolSpent === preErr.chat.poolSpent + 2
+      && afterErr.pool.consumed === preErr.pool.consumed + 2,
+    'pool=' + String(errCall.pool) + ' poolSpent ' + preErr.chat.poolSpent + ' -> ' + afterErr.chat.poolSpent
+      + ' consumed ' + preErr.pool.consumed + ' -> ' + afterErr.pool.consumed);
+
+  // An error frame on the first call, a proper answer on the retry: the reply
+  // is kept and counted ok, with no error header, and the flash substitution
+  // is declared on x-glm-model-fallback rather than passed off as the request.
+  stubErrorHits = 0;
+  stubStream = true;
+  stubStreamMode = 'fallback-ok';
+  seen.length = 0;
+  const preFlaky = await status(adminCookie);
+  const flaky = await chat('z.ai/glm-5.4', aliceCookie, { stream: true });
+  const flakySeen = seen.slice();
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterFlaky = await status(adminCookie);
+  const flakyRow = afterFlaky.chatLedger.recent.find((c) => c.id === flaky.headers.get('x-glm-chat'));
+  check('an error frame after partial text is retried once on glm-5.3-flash and the retry answer is kept',
+    flaky.status === 200 && flakySeen.length === 2 && flakySeen[1].body.model === 'glm-5.3-flash'
+      && afterFlaky.chat.ok - preFlaky.chat.ok === 1 && afterFlaky.chat.failed === preFlaky.chat.failed
+      && flakyRow && (flakyRow.turns || 0) === 2,
+    'ok ' + preFlaky.chat.ok + ' -> ' + afterFlaky.chat.ok + ' turns=' + (flakyRow && flakyRow.turns));
+  check('a successful retry clears x-glm-upstream-error and labels x-glm-model-fallback',
+    !flaky.headers.get('x-glm-upstream-error')
+      && flaky.headers.get('x-glm-model-fallback') === 'glm-5.3-flash'
+      && /streamed /.test(flaky.raw) && /answer/.test(flaky.raw),
+    'err=' + String(flaky.headers.get('x-glm-upstream-error')) + ' fallback=' + String(flaky.headers.get('x-glm-model-fallback')));
+  check('the retry answer rides the credential label and spends the second pool entry',
+    flaky.headers.get('x-glm-key') === 'env' && flaky.pool === 'spent'
+      && afterFlaky.chat.poolSpent === preFlaky.chat.poolSpent + 2
+      && afterFlaky.pool.consumed === preFlaky.pool.consumed + 2,
+    'key=' + String(flaky.headers.get('x-glm-key')) + ' pool=' + String(flaky.pool)
+      + ' consumed ' + preFlaky.pool.consumed + ' -> ' + afterFlaky.pool.consumed);
+
+  // Asking for flash already: the retry keeps the model and says no fallback.
+  stubErrorHits = 0;
+  stubStream = true;
+  stubStreamMode = 'flaky';
+  seen.length = 0;
+  const preFlash = await status(adminCookie);
+  const flashRetry = await chat('z.ai/glm-5.3-flash', aliceCookie, { stream: true });
+  const flashSeen = seen.slice();
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const afterFlash = await status(adminCookie);
+  check('a requested glm-5.3-flash retries on the same base and carries no fallback label',
+    flashRetry.status === 200 && flashSeen.length === 2
+      && flashSeen.every((s) => s.body.model === 'glm-5.3-flash')
+      && !flashRetry.headers.get('x-glm-model-fallback')
+      && afterFlash.chat.ok - preFlash.chat.ok === 1,
+    JSON.stringify(flashSeen.map((s) => s.body.model)) + ' fallback=' + String(flashRetry.headers.get('x-glm-model-fallback')));
 
   // The live 2026-12-27 report: partial text streamed, then chat.z.ai's own
   // backend answered its INTERNAL_ERROR frame ("Oops, something went wrong").
@@ -2424,10 +2505,14 @@ try {
   stubStream = true;
   stubStreamMode = 'error';
   const beforeCap6 = await status(adminCookie);
+  seen.length = 0;
   const cap6 = await chat('z.ai/glm-5.3', adminCookie, { captchaParam: bareParam });
+  const cap6Seen = seen.length;
   const afterCap6 = await status(adminCookie);
   stubStream = false;
   stubStreamMode = 'plain';
+  check('a supplied param on a 200 error frame is not retried: nothing fresh to spend',
+    cap6Seen === 1, 'seen=' + cap6Seen);
   check('a supplied param on a 200 SSE error is labelled supplied and carries x-glm-upstream-error',
     cap6.status === 200 && cap6.pool === 'supplied' && Boolean(cap6.headers.get('x-glm-upstream-error')),
     'HTTP ' + cap6.status + ' pool=' + String(cap6.pool) + ' err=' + String(cap6.headers.get('x-glm-upstream-error')));

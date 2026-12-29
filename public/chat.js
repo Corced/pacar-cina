@@ -519,6 +519,7 @@
       if (!reply || upErr) {
         release(o.node, o.body);
         if (upErr) {
+          var fbTried = h.get('x-glm-model-fallback');
           var capHint = /FRONTEND_CAPTCHA_REQUIRED|captcha/i.test(upErr)
             ? ' chat.z.ai refused the captcha step' + (o.supplied
               ? ' even with the solved param this message carried — the param is spent, so reload the page and solve a new one.'
@@ -527,6 +528,7 @@
           say((reply
             ? 'The upstream cut the reply with an error (relayed as HTTP 200): ' + upErr + '.'
             : 'The upstream refused the request even though the hub relayed HTTP 200: ' + upErr + '.')
+            + (fbTried ? ' The hub retried once on ' + fbTried + ' with a fresh pool entry and the upstream errored again.' : '')
             + capHint + (reply
               ? ' The partial text was not kept here or on the hub.'
               : ' Nothing was answered, so the turn is not kept here or on the hub.'), 'bad');
@@ -549,6 +551,11 @@
       if (h.get('x-glm-model-known') === 'false') {
         bits.push('the catalog never heard of this base and the hub forwarded it anyway, which it allows '
           + 'for any glm base');
+      }
+      var fellBack = h.get('x-glm-model-fallback');
+      if (fellBack) {
+        bits.push('the requested model answered with an upstream error, so the hub retried once and this '
+          + 'reply came from ' + fellBack + ' instead — not the model you asked for');
       }
       say(bits.length ? 'Reply received — ' + bits.join('; ') + '.' : 'Reply received.', 'ok');
       lastErr('none');
