@@ -55,7 +55,7 @@ const PORT = Number(process.env.PORT || 5082);
  * listening. HOST always wins when set. */
 const HOST = process.env.HOST
   || (process.env.NODE_ENV === 'production' ? '0.0.0.0' : '127.0.0.1');
-const FE_VERSION = process.env.FE_VERSION || 'prod-fe-1.2.114';
+const FE_VERSION = process.env.FE_VERSION || 'prod-fe-1.2.126';
 
 /* ── deployment config ─────────────────────────────────────────────────────
  * Everything below is a value that used to be baked into the source. Each one
@@ -538,6 +538,14 @@ function browserShapedHeaders(origin) {
   if (origin) h.origin = origin;
   return h;
 }
+
+/* The completion body's fixed parts in the site's 1.2.126 v2 shape
+ * (ChatPage-Co3EE6gT.js, read 2026-12-30): the params from /api/models (all
+ * three catalog bases list the same values), and one random session_id per
+ * hub process for the uuid the site keeps in localStorage - an id, not a
+ * browser fingerprint. */
+const ZAI_CHAT_PARAMS = { max_tokens: 128000, temperature: 1, top_p: 0.95 };
+const ZAI_SESSION_ID = randomUuid();
 
 /* The site's own client sends the timestamp it signed in the URL query as
  * `…&signature_timestamp=<js>` (ChatPage-*.js; a browser-captured param
@@ -2942,6 +2950,51 @@ async function egressForward(origin, path, request, egress) {
   return up;
 }
 
+/* Register a new conversation the way the site does before its first
+ * completion: POST /api/v1/chats/new with the completion's credential and
+ * headers, body {chat:{id,title,models}}. The server answers 200 with its own
+ * uuid in `id` (and chat.id), replacing the id sent; that uuid is what the
+ * completion's chat_id must carry. Direct or through the operator's egress
+ * route alike. Any failure answers '' - the caller falls back to the hub's own
+ * chat id and the call still goes out. Never logs the bearer. */
+async function registerZaiChat(dest, cred, tag, model, localChatId, egress) {
+  try {
+    const h = {
+      'content-type': 'application/json',
+      accept: 'application/json',
+      'x-fe-version': FE_VERSION,
+      'x-region': dest.region,
+      'x-glm-caller': tag,
+    };
+    if (cred.key) h.authorization = 'Bearer ' + cred.key;
+    Object.assign(h, browserShapedHeaders(originOf(dest.origin)));
+    const r = await egressForward(dest.origin, '/api/v1/chats/new', {
+      method: 'POST',
+      headers: h,
+      body: JSON.stringify({ chat: { id: localChatId, title: 'New Chat', models: [model] } }),
+      timeoutMs: UPSTREAM_KEY_PROBE_MS,
+    }, egress);
+    const answer = await r.text();
+    if (!r.ok) {
+      log('chat -> ' + model + ' chats/new answered HTTP ' + r.status
+        + '; keeping the hub chat id as chat_id');
+      return '';
+    }
+    const j = JSON.parse(answer);
+    const id = typeof j.id === 'string' && j.id ? j.id
+      : (j.chat && typeof j.chat.id === 'string' && j.chat.id ? j.chat.id : '');
+    if (!id) {
+      log('chat -> ' + model + ' chats/new answered no id; keeping the hub chat id as chat_id');
+      return '';
+    }
+    return id;
+  } catch (e) {
+    log('chat -> ' + model + ' chats/new failed (' + (e && e.name === 'AbortError' ? 'timed out' : 'unreachable')
+      + '); keeping the hub chat id as chat_id');
+    return '';
+  }
+}
+
 /* One cheap call carrying the token, bounded at 5 s, never more than one. Only
  * when an upstream is configured: without GLM_UPSTREAM there is nowhere to
  * probe, so the answer is 'unverified' — never 'valid'. */
@@ -4666,6 +4719,15 @@ const server = createServer(async (req, res) => {
     else chatRow = noteChat(chatId, who, tag, entry.id);
     chatRow.busy = true;
     chatRow.turns = messages.slice();
+    const lastTurn = incoming.length ? incoming[incoming.length - 1] : null;
+    // The conversation's thread ids in the site's shape (Fs[2], read 2026-12-30):
+    // the new user turn's own uuid and the assistant message it hangs off -
+    // the previous completed request's id, null on a first turn. The assistant
+    // id is only remembered once an answer completes, so a failed turn leaves
+    // nothing for the next one to point at.
+    const prevParent = chatRow.assistantId || null;
+    const userMsgId = /^(user|system|tool)$/.test(String(lastTurn && lastTurn.role)) || !prevParent
+      ? randomUuid() : prevParent;
     res.setHeader('x-glm-chat', chatId);
     res.setHeader('x-glm-caller', tag);
     res.setHeader('x-glm-caller-kind', who.slice(0, who.indexOf(':')));
@@ -4680,7 +4742,7 @@ const server = createServer(async (req, res) => {
       // frames on it, and a missing one is what its MISSING_MESSAGE_ID says.
       id: randomUuid(),
       model: entry.base,
-      chat_id: chatId,
+      chat_id: chatRow.upstreamChatId || chatId,
       messages,
       signature_prompt: prompt,
       // The site's client always asks for the stream; chat.z.ai answers SSE
@@ -4700,26 +4762,46 @@ const server = createServer(async (req, res) => {
     // wire and the panel call it `enable_thinking`. Passing both is what stops
     // a default from being looked up under a key that never exists.
     const wants = (feature, key) => declared.includes(feature) || state.features[key] === true;
-    // Deep research is a mode of its own on the site: the flag rides
-    // features.flags and network search is on with it. Search itself is an
-    // MCP server on the wire - the site's Search pill adds "advanced-search"
-    // to mcp_servers. Both shapes are read off chat.z.ai's own client
-    // (ChatPage-*.js, 2026-12-20); there is no top-level deep_research key
-    // upstream. The upstream still gates the effect per account.
+    // The site's 1.2.126 client (read 2026-12-30) pins features.web_search to
+    // false for every model and sends the search intent as auto_web_search;
+    // sending web_search true is what its own bug reports blame for search
+    // errors. Search itself is still the advanced-search MCP server, and deep
+    // research still rides features.flags. vlm_* are false for all three
+    // models in /api/models (vlm_website_mode false, so the site's own client
+    // sends them false too). Upstream still gates the effect per account.
     const deepResearch = declared.includes('deep_research');
     const thinking = wants('thinking', 'enable_thinking');
     const search = wants('web_search', 'web_search') || deepResearch;
     payload.features = {
       image_generation: false,
-      web_search: search,
-      auto_web_search: search,
+      web_search: false,
       preview_mode: state.features.preview_mode === true,
       flags: deepResearch ? ['deep_research'] : [],
+      auto_web_search: search,
+      vlm_tools_enable: false,
+      vlm_web_search_enable: false,
+      vlm_website_mode: false,
       enable_thinking: thinking,
     };
     if (search) payload.mcp_servers = ['advanced-search'];
+    // Everything else the site's v2 body carries for a plain chat: model
+    // params under `params` (the catalog's own defaults, as the site sends
+    // them), the thread ids Fs[2] adds, the empty objects its UI state fills,
+    // and title/tags generation on a first turn. No stream_options (the
+    // models report capabilities.usage false), no model_item (v1 only), no
+    // plugin_refs or v5 fields (not a site-mode chat). The catalog defaults
+    // are always sent; a caller's sampling values override them in `params`.
+    payload.params = Object.assign({}, ZAI_CHAT_PARAMS);
     for (const k of ['temperature', 'top_p', 'max_tokens']) {
-      if (body[k] !== undefined) payload[k] = body[k];
+      if (body[k] !== undefined) payload.params[k] = body[k];
+    }
+    payload.extra = {};
+    payload.variables = {};
+    payload.session_id = ZAI_SESSION_ID;
+    payload.current_user_message_id = userMsgId;
+    payload.current_user_message_parent_id = prevParent;
+    if (messages.length === 1 || (messages.length === 2 && messages[0].role === 'system')) {
+      payload.background_tasks = { title_generation: true, tags_generation: true };
     }
     /* Which credential goes upstream. A live pool token for this source wins
      * over GLM_UPSTREAM_KEY — a proven 'ok' first, then an 'unverified' one —
@@ -4747,6 +4829,7 @@ const server = createServer(async (req, res) => {
       let retriedError = false;
       let spentPoolEntry = Boolean(spent) && !spent.supplied;
       let fallbackBase = '';
+      let registeredKey = null;
       // Two upstream calls at most. A refused credential (401/403/429) moves
       // to the next credential and gets its own mark (dead, or the account's
       // re-login) first; the captcha entry is refunded once, after the loop,
@@ -4787,6 +4870,23 @@ const server = createServer(async (req, res) => {
         // fail with verify_failed on a live replay.
         const signed = signZai(prompt, cred.key);
         headers['x-signature'] = signed.signature;
+        // The site registers a new conversation before its first completion
+        // (POST /api/v1/chats/new, read in the 1.2.126 client and probed from
+        // node on 2026-12-30: a guest bearer and {chat:{id,title,models}} get a
+        // 200 carrying the server's own uuid, a wrong shape a 400). The hub
+        // sends the server's id as chat_id; an unregistered id keeps working
+        // on other z.ai-compatible gateways (the old hub sent it and the site's
+        // own bug reports point at unregistered chats), so a failure here
+        // falls back to the hub's id and is logged, never fatal.
+        if (entry.source === 'z.ai' && /\/v2\//.test(dest.path) && cred.key
+            && registeredKey !== cred.key && !chatRow.upstreamChatId) {
+          registeredKey = cred.key;
+          const reg = await registerZaiChat(dest, cred, tag, payload.model, chatId, egress);
+          if (reg) {
+            payload.chat_id = reg;
+            chatRow.upstreamChatId = reg;
+          }
+        }
         up = await egressForward(dest.origin, signedPath(dest.path, signed), {
           method: 'POST',
           headers,
@@ -4960,6 +5060,7 @@ const server = createServer(async (req, res) => {
         } else {
           const reply = meta.content;
           if (reply) chatRow.turns.push({ role: 'assistant', content: reply });
+          chatRow.assistantId = payload.id;
           trimChat(chatRow);
           state.chat.ok++;
           const bucket = modelBucket(entry.id);

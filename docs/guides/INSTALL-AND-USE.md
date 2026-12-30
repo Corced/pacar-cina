@@ -24,7 +24,7 @@ Get the code and run the checks once to prove the checkout is sound:
 
 ```powershell
 cd app
-npm run check        # 597 behavioural assertions + 151 zai-bridge tests, exit 0
+npm run check        # 609 behavioural assertions + 151 zai-bridge tests, exit 0
 ```
 
 That suite starts its own throwaway hubs on ports 5199–5212 and kills them; it
@@ -240,7 +240,7 @@ words, peeled **from the right** in a loop, in any order:
 | Word | Effect on the request to `chat.z.ai` |
 | --- | --- |
 | `-think` | `features.enable_thinking: true` |
-| `-search` | `features.web_search` + `auto_web_search` true, `mcp_servers: ["advanced-search"]` |
+| `-search` | `features.auto_web_search: true` (with `web_search` pinned false), `mcp_servers: ["advanced-search"]` |
 | `-deepresearch` | `features.flags: ["deep_research"]`, and turns search on with it |
 | `-low` / `-high` / `-max` | `features.reasoning_effort` set to that value and thinking forced on |
 

@@ -46,12 +46,33 @@ let stubStream = false;       // answer as SSE, to exercise the reply reader
 let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'captcha' | 'partial-error' | 'error-json' | 'html' | 'flaky' | 'fallback-ok' - what the SSE frames carry
 let stubErrorHits = 0;         // 'flaky'/'fallback-ok': how many error answers this mode has given so far
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
+let stubChatsNewStatus = 200; // what POST /api/v1/chats/new answers (0: answer nothing, let the call fail)
+let stubChatsNewIds = 0;      // how many chats/new calls this stub answered
+const stubChatsNew = [];      // {headers, body} per POST /api/v1/chats/new - the registration, not a completion
+const STUB_CHAT_ID = 'a5a5a5a5-0000-4000-8000-000000000001';
 const stub = createServer((req, res) => {
   let raw = '';
   req.on('data', (d) => { raw += d.toString(); });
   req.on('end', async () => {
     let body = null;
     try { body = JSON.parse(raw); } catch { /* keep raw */ }
+    if (String(req.url || '').startsWith('/api/v1/chats/new')) {
+      // The site registers a conversation before its first completion and the
+      // server answers its own uuid. Not pushed into `seen`: a registration is
+      // not the completion the `seen.length === 1` assertions count.
+      stubChatsNew.push({ path: req.url, headers: req.headers, body });
+      stubChatsNewIds++;
+      if (stubChatsNewStatus === 0) { req.socket.destroy(); return; }
+      res.writeHead(stubChatsNewStatus, { 'content-type': 'application/json' });
+      if (stubChatsNewStatus === 200) {
+        // One fresh id per registration, so a second call would be visible.
+        const id = STUB_CHAT_ID.slice(0, -2) + String(stubChatsNewIds).padStart(2, '0');
+        res.end(JSON.stringify({ id, chat: { id } }));
+      } else {
+        res.end(JSON.stringify({ detail: 'stub: chats/new refused' }));
+      }
+      return;
+    }
     seen.push({ path: req.url, headers: req.headers, body });
     if (stubTokenGate) {
       // The account section models one thing: which token the upstream
@@ -337,12 +358,28 @@ try {
   /* ── 1. forwarding actually goes to GLM_UPSTREAM, signed, with a pool entry ── */
   stubStatus = 200;
   seen.length = 0;
+  stubChatsNew.length = 0;
   const ok1 = await chat('z.ai/glm-5.3-think');
   check('chat forwards and the stub answers 200', ok1.status === 200, 'HTTP ' + ok1.status);
   check('the destination is GLM_UPSTREAM, not the captured origin',
     seen.length === 1 && String(seen[0].path).startsWith('/api/v2/chat/completions?'),
     JSON.stringify(seen.map((s) => s.path)));
-  const sent = seen[0] || { headers: {}, body: {} };
+  const reg1 = stubChatsNew[0] || { headers: {}, body: {} };
+  const saved = seen[0] || { headers: {}, body: {} };
+  check('a new z.ai conversation is registered at /api/v1/chats/new first, with the completion credential and no signature',
+    stubChatsNew.length === 1 && reg1.path === '/api/v1/chats/new'
+      && reg1.headers.authorization === 'Bearer test-upstream-key'
+      && !reg1.headers['x-signature'] && reg1.headers['x-fe-version'] === 'prod-fe-1.2.126',
+    JSON.stringify({ n: stubChatsNew.length, path: reg1.path, fe: reg1.headers['x-fe-version'] }));
+  check('the registration body is the site shape {chat:{id,title,models}}',
+    reg1.body && reg1.body.chat && /^chat-[0-9a-f-]{36}$/.test(String(reg1.body.chat.id))
+      && reg1.body.chat.title === 'New Chat' && JSON.stringify(reg1.body.chat.models) === JSON.stringify(['glm-5.3']),
+    JSON.stringify(reg1.body));
+  const sent = saved;
+  check('the completion carries the id the server issued at registration as chat_id, not the hub id',
+    sent.body.chat_id === STUB_CHAT_ID.slice(0, -2) + '01'
+      && sent.body.chat_id !== (reg1.body && reg1.body.chat && reg1.body.chat.id),
+    'chat_id=' + String(sent.body.chat_id));
   {
     // The site's own client pairs the signature with a query carrying the same
     // timestamp (`…&signature_timestamp=<ts>`), and sends origin, language and
@@ -372,6 +409,13 @@ try {
     typeof sent.body.id === 'string' && /^[0-9a-f-]{36}$/.test(sent.body.id)
       && sent.body.id !== sent.body.chat_id,
     'id=' + String(sent.body.id) + ' chat_id=' + String(sent.body.chat_id));
+  check('the thread ids are the site v2 shape: the user turn has its own uuid, parent null on a first turn',
+    typeof sent.body.current_user_message_id === 'string'
+      && /^[0-9a-f-]{36}$/.test(sent.body.current_user_message_id)
+      && sent.body.current_user_message_id !== sent.body.id
+      && sent.body.current_user_message_id !== sent.body.chat_id
+      && sent.body.current_user_message_parent_id === null,
+    'user=' + String(sent.body.current_user_message_id) + ' parent=' + String(sent.body.current_user_message_parent_id));
   check('the signature prompt is the flattened conversation',
     sent.body.signature_prompt === 'hello there', JSON.stringify(sent.body.signature_prompt));
   check('upstream is always asked to stream, like the site client, whatever the caller sent',
@@ -379,6 +423,21 @@ try {
   check('-think reaches the wire as enable_thinking in the reference shape',
     sent.body.features && sent.body.features.enable_thinking === true,
     JSON.stringify(sent.body.features));
+  check('the body carries the site v2 defaults the hub used to omit: params, extra, variables, session_id, background_tasks',
+    sent.body.params && sent.body.params.max_tokens === 128000 && sent.body.params.temperature === 1
+      && sent.body.params.top_p === 0.95 && !('max_tokens' in sent.body) && !('temperature' in sent.body)
+      && sent.body.extra && typeof sent.body.extra === 'object' && !Array.isArray(sent.body.extra)
+      && sent.body.variables && typeof sent.body.variables === 'object' && !Array.isArray(sent.body.variables)
+      && /^[0-9a-f-]{36}$/.test(String(sent.body.session_id || ''))
+      && sent.body.background_tasks && sent.body.background_tasks.title_generation === true
+      && sent.body.background_tasks.tags_generation === true,
+    JSON.stringify({ params: sent.body.params, tasks: sent.body.background_tasks, keys: Object.keys(sent.body) }));
+  check('web_search is pinned false, the search intent rides auto_web_search, the vlm flags are false',
+    sent.body.features.web_search === false && sent.body.features.auto_web_search === false
+      && sent.body.features.vlm_tools_enable === false && sent.body.features.vlm_web_search_enable === false
+      && sent.body.features.vlm_website_mode === false && !('mcp_servers' in sent.body)
+      && !('stream_options' in sent.body) && !('model_item' in sent.body),
+    JSON.stringify({ f: sent.body.features, m: sent.body.mcp_servers, keys: Object.keys(sent.body) }));
   check('the response is labelled as having spent an entry', ok1.pool === 'spent', String(ok1.pool));
   check('an answered 200 carries no upstream-error header',
     !ok1.headers.get('x-glm-upstream-error'), String(ok1.headers.get('x-glm-upstream-error')));
@@ -399,6 +458,15 @@ try {
       + ' -> ' + after1.pool.available + ', refills under a live partner)');
   check('chat traffic is counted', after1.chat.requests === 1 && after1.chat.poolSpent === 1,
     JSON.stringify(after1.chat));
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', null, { temperature: 0.2, max_tokens: 512 });
+  {
+    const b = (seen[0] && seen[0].body) || {};
+    check('caller sampling values ride under params, not at the top level (site shape)',
+      Boolean(b.params) && b.params.temperature === 0.2 && b.params.max_tokens === 512
+        && b.params.top_p === 0.95 && !('temperature' in b) && !('max_tokens' in b),
+      JSON.stringify(b.params));
+  }
 
   /* ── 2. a rejected credential returns the entry instead of burning it ── */
   const preFail = await status(adminCookie);
@@ -423,8 +491,9 @@ try {
   await chat('cn/glm-5.3-search');
   check('cn/ ids still go to the cn path',
     seen.length === 1 && String(seen[0].path).startsWith('/api/v1/chat/completions?'), JSON.stringify(seen.map((s) => s.path)));
-  check('-search reaches the wire as web_search',
-    seen[0] && seen[0].body.features && seen[0].body.features.web_search === true,
+  check('-search reaches the wire as auto_web_search (web_search stays false on the site)',
+    seen[0] && seen[0].body.features && seen[0].body.features.web_search === false
+      && seen[0].body.features.auto_web_search === true,
     JSON.stringify(seen[0] && seen[0].body.features));
 
   /* �� 3b. the panel's toggles are defaults, and they reach the wire �� */
@@ -441,7 +510,8 @@ try {
   seen.length = 0;
   await chat('z.ai/glm-5.3');            // no suffix: only the default can turn this on
   check('a default toggle reaches the wire on a plain id',
-    seen[0] && seen[0].body.features && seen[0].body.features.web_search === true,
+    seen[0] && seen[0].body.features && seen[0].body.features.auto_web_search === true
+      && seen[0].body.features.web_search === false,
     JSON.stringify(seen[0] && seen[0].body.features));
 
   await fetch(BASE + '/features', {
@@ -452,13 +522,15 @@ try {
   seen.length = 0;
   await chat('z.ai/glm-5.3');
   check('clearing the default turns it back off',
-    seen[0] && seen[0].body.features && seen[0].body.features.web_search === false,
-    JSON.stringify(seen[0] && seen[0].body.features));
+    seen[0] && seen[0].body.features && seen[0].body.features.auto_web_search === false
+      && !('mcp_servers' in seen[0].body),
+    JSON.stringify({ f: seen[0] && seen[0].body.features, m: seen[0] && seen[0].body.mcp_servers }));
 
   seen.length = 0;
   await chat('z.ai/glm-5.3-search');     // the suffix must still work with defaults off
   check('a suffix still turns it on with the default off',
-    seen[0] && seen[0].body.features && seen[0].body.features.web_search === true,
+    seen[0] && seen[0].body.features && seen[0].body.features.auto_web_search === true
+      && seen[0].body.features.web_search === false,
     JSON.stringify(seen[0] && seen[0].body.features));
   check('-search reaches the wire as mcp_servers advanced-search (the site Search pill)',
     seen[0] && Array.isArray(seen[0].body.mcp_servers) && seen[0].body.mcp_servers.includes('advanced-search'),
@@ -711,9 +783,14 @@ try {
    * it relayed, so a client that sends only its new line still has the topic;
    * hand back someone else's and nothing is replayed. */
   seen.length = 0;
+  stubChatsNew.length = 0;
   const turn1 = await chat('z.ai/glm-5.3', aliceCookie);
   const conv = turn1.headers.get('x-glm-chat');
+  const turn1Sent = (seen[0] && seen[0].body) ? seen[0] : { body: {} };
+  const turn1Regs = stubChatsNew.length;
+  const turn1Parent = turn1Sent.body.id;
   seen.length = 0;
+  stubChatsNew.length = 0;
   const turn2 = await chat('z.ai/glm-5.3', aliceCookie, {
     chat_id: conv,
     messages: [{ role: 'user', content: 'and again' }],
@@ -722,6 +799,19 @@ try {
     turn2.status === 200 && turn2.headers.get('x-glm-chat') === conv
       && turn2.headers.get('x-glm-chat-continued') === 'true',
     'HTTP ' + turn2.status + ' continued=' + turn2.headers.get('x-glm-chat-continued'));
+  const t2b = (seen[0] && seen[0].body) || {};
+  check('a continuation reuses the registered upstream chat id and does not register a second chat',
+    stubChatsNew.length === 0 && turn1Regs === 1 && /^a5a5a5a5-/.test(String(turn1Sent.body.chat_id))
+      && turn1Sent.body.chat_id === t2b.chat_id,
+    'chats/new=' + stubChatsNew.length + ' first=' + String(turn1Sent.body.chat_id)
+      + ' second=' + String(t2b.chat_id));
+  check('a continuation threads the site v2 ids: current_user_message_parent_id is the previous completed answer id',
+    t2b.id !== turn1Sent.body.id
+      && t2b.current_user_message_id !== t2b.id
+      && t2b.current_user_message_id !== turn1Sent.body.current_user_message_id
+      && t2b.current_user_message_parent_id === turn1Parent
+      && !('background_tasks' in t2b) && 'background_tasks' in turn1Sent.body,
+    JSON.stringify({ id: t2b.id, prev: turn1Sent.body.id, parent: t2b.current_user_message_parent_id }));
   check('a one-line turn is sent with the turns the hub already relayed',
     seen[0] && JSON.stringify(seen[0].body.messages.map((m) => m.role))
       === JSON.stringify(['user', 'assistant', 'user']),
@@ -1056,6 +1146,67 @@ try {
     page.upstreamError(partial.raw));
 
   /* ── 5. an empty pool still forwards, and says so ── */
+  /* The registration is a courtesy the site itself depends on, not a gate:
+   * when /api/v1/chats/new refuses (non-200) or never answers, the completion
+   * still goes out with the hub's own chat id, exactly as before. */
+  const BASE8 = 'http://127.0.0.1:' + (PORT + 11);
+  const hub8 = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+    env: {
+      ...process.env,
+      PORT: String(PORT + 11),
+      HOST: '127.0.0.1',
+      PUMP_MS: '50',
+      TOKEN_TARGET: '4',
+      TOKEN_LOWWATER: '4',
+      GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
+      GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
+      GLM_UPSTREAM_KEY: 'test-upstream-key',
+      GLM_UPSTREAM_TIMEOUT: '4000',
+      GLM_CHAT_COOLDOWN_MS: '0',
+      GLM_CHAT_AUTH: 'open',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let hub8Out = '';
+  hub8.stdout.on('data', (d) => { hub8Out += d.toString(); });
+  hub8.stderr.on('data', (d) => { hub8Out += d.toString(); });
+  try {
+    let up8 = false;
+    for (let i = 0; i < 50; i++) {
+      try { await fetch(BASE8 + '/status/self'); up8 = true; break; } catch { await sleep(100); }
+    }
+    check('a hub for the chats/new fallback starts', up8, hub8Out.trim().split('\n').join(' | '));
+    if (!up8) throw new Error('fallback hub never came up:\n' + hub8Out);
+    for (const [label, status] of [
+      ['a refused registration (HTTP 400)', 400],
+      ['an unreachable registration (no answer)', 0],
+    ]) {
+      stubChatsNewStatus = status;
+      stubChatsNewIds = 0;
+      stubChatsNew.length = 0;
+      seen.length = 0;
+      const r = await fetch(BASE8 + '/v1/chat/completions', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'hello there' }] }),
+      });
+      await r.text();
+      const hdrChat = r.headers.get('x-glm-chat');
+      const sentB = (seen[0] && seen[0].body) || {};
+      check('the completion still goes out with the hub chat id after ' + label,
+        r.status === 200 && stubChatsNew.length === 1 && seen.length === 1
+          && /^chat-[0-9a-f-]{36}$/.test(String(hdrChat))
+          && sentB.chat_id === hdrChat,
+        'HTTP ' + r.status + ' regs=' + stubChatsNew.length + ' chat_id='
+          + String(sentB.chat_id) + ' x-glm-chat=' + String(hdrChat));
+    }
+  } finally {
+    stubChatsNewStatus = 200;
+    hub8.kill('SIGTERM');
+    await sleep(200);
+    if (!hub8.killed) hub8.kill('SIGKILL');
+  }
+
   // Take the partner offline first, or the refill loop refills faster than the
   // pool can be drained and "empty" is never reached.
   ws.close();
@@ -2244,8 +2395,9 @@ try {
         && viaRoute.body.choices[0].message.content === 'pong',
       'HTTP ' + viaRoute.status + ' attempts=' + seen.length);
     check('the tunnel CONNECT named the upstream stub host:port',
-      socksConnects.length === 1 && socksConnects[0].target === '127.0.0.1'
-        && socksConnects[0].port === STUB_PORT,
+      socksConnects.length === 2 && socksConnects[0].target === '127.0.0.1'
+        && socksConnects[0].port === STUB_PORT && socksConnects[1].target === '127.0.0.1'
+        && socksConnects[1].port === STUB_PORT,
       JSON.stringify(socksConnects));
     check('a routed chat response says x-glm-egress: proxy',
       viaRoute.headers.get('x-glm-egress') === 'proxy',
@@ -2364,14 +2516,15 @@ try {
     };
 
     // One failing call is not a verdict: with three samples required the route
-    // must still be live, so one unlucky call cannot remove an exit.
+    // must still be live, so one unlucky call cannot remove an exit. A capture
+    // call rides the route twice (chats/new registration, then completion).
     const before = deadConnects;
     const first = await chatAt6(BASE5, 'z.ai/glm-5.3');
     const afterOne = await waitForHealth();
     const c1 = (afterOne.egress.candidates || [])[0] || {};
     check('one failed call is unproven, not a removal',
       first.status === 200 && afterOne.egress.removed === 0 && c1.health === 'unproven'
-        && c1.state === 'live' && c1.outcomes === 1,
+        && c1.state === 'live' && c1.outcomes === 2,
       'HTTP ' + first.status + ' ' + JSON.stringify(c1));
 
     // With the cooldown disabled the route is dialled again on the next call —
@@ -2453,7 +2606,7 @@ try {
     const st6 = await statusAt(BASE6, (await signInAt(BASE6, 'admin', 'test-admin-key')));
     const cands = st6.egress.candidates || [];
     check('a pooled route really goes through its pool\'s route',
-      pooled.status === 200 && socksConnects.length === 1
+      pooled.status === 200 && socksConnects.length === 2
         && pooled.headers.get('x-glm-egress') === 'tor',
       'HTTP ' + pooled.status + ' connects=' + socksConnects.length
         + ' x-glm-egress=' + String(pooled.headers.get('x-glm-egress')));

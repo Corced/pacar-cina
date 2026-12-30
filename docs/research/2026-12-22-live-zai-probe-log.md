@@ -367,3 +367,73 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   retry in both cases (keeps the first body, no `x-glm-model-fallback`). The
   page also says when a supplied `captchaParam` was not retried. Still no
   complete live z.ai answer observed: the pool must be refilled first.
+
+## 13. 2026-12-30: the live 1.2.126 client's v2 body, and `POST /api/v1/chats/new`
+
+- **What was read.** `https://chat.z.ai/` on 2026-12-30 served
+  `prod-fe-1.2.126`; its `index-*.js` carries the asset table,
+  `ChatPage-*.js` builds the v2 completion body, `useChatSession-*.js` the
+  defaults, and `GET /api/config` answered `completion_version: "2"`,
+  `default_models: "glm-5.3"`, `recommended_model: "glm-5.4"`,
+  `features.enable_captcha: true`, `client_captcha.enabled: true`. The site's
+  own `model-id.txt` catalog lists, for all three bases, the same
+  `info.params: {max_tokens: 128000, temperature: 1, top_p: 0.95}`, and
+  capabilities `reasoning_effort: true, think: true, web_search: true,
+  usage: false` (`glm-5.3-flash` `mcp: false`, the other two `mcp: true`,
+  all three `vlm_*: false`).
+- **The v2 body the site builds** (`ChatPage-*.js`, `mn`): `{stream, model,
+  messages, signature_prompt, params: {...params, format, keep_alive, stop},
+  extra, files (omitted if empty), mcp_servers (omitted if empty),
+  features: {image_generation, web_search: false, preview_mode, flags,
+  auto_web_search, vlm_tools_enable, vlm_web_search_enable, vlm_website_mode,
+  enable_thinking, reasoning_effort?}, variables, session_id, chat_id, id,
+  current_user_message_id, current_user_message_parent_id, background_tasks?,
+  stream_options?}`. `web_search` is pinned `false` for every model and the
+  search intent rides `auto_web_search`; `stream_options` only when the model
+  declares `usage` (none of the three does); `model_item` and `stream_protocol`
+  are v1 / site-mode only; `background_tasks: {title_generation: true,
+  tags_generation: true}` only when the chat holds one user turn (or system +
+  user).
+- **Thread ids (`Fs[2]`).** `current_user_message_id` is the new user turn's
+  uuid; `current_user_message_parent_id` is `null` on a fresh chat and the
+  prior assistant message id when continuing. The site's first-send path does
+  call `POST /api/v1/chats/new` before the first completion.
+- **`POST /api/v1/chats/new` live probes (guest bearer from
+  `GET /api/v1/auths/`, 200, role guest).** Without a bearer 403
+  `{"detail":"Not authenticated"}`, bad bearer 401. The site's full body
+  answered 200; the minimal `{chat:{id,title,models}}` answered 200, and with
+  only four headers (`accept, content-type, accept-language, authorization`)
+  also 200: the server replaces the client `id` with its own uuid in `id` and
+  `chat.id`. A wrong body shape (`{"title":...}`) is a 400 (bleed-ai PR #1
+  defect 9). Response keys: `id, user_id, title, chat, updated_at, created_at,
+  share_id, archived, pinned, meta, folder_id, message_version, type,
+  project_id, im_context`.
+- **Earlier evidence pointing the same way.** GLM-Free-API issue #42
+  (`web_search` always false, `auto_web_search` the working toggle, advanced
+  search = `mcp_servers: ["advanced-search"]`), issue #11 (search errors with
+  `web_search: true`; "plausible that one cause is that we call the api
+  directly without creating a new chat session"), and `zai-bridge/zai.js`
+  L385-397: a post-generation persistence error after content is ignored
+  (`// Post-generation persistence error on guest account - ignore since
+  content is received`). Magpie #3346 (z.ai mid-reply 502/reset) records the
+  same z.ai-side failure class. A browser-captured chat param replayed
+  verbatim from node (2026-12-29, `chat-replay.log`) answered `200,
+  text/event-stream, bytes: 6346, no error code`, so a node call can pass the
+  captcha gate when the param is fresh.
+- **What the hub now sends (stub-proven; live effect unproven).** `params`
+  with the catalog defaults, caller sampling overlaid there; `extra: {}`;
+  `variables: {}`; one `session_id` uuid per process; thread ids from
+  `chatRow.assistantId` (set only when an answer completes) and a per-turn
+  user uuid; first-turn `background_tasks`; `web_search: false`,
+  `auto_web_search: search`, the `vlm_*` false flags; no `stream_options` or
+  `model_item`; `FE_VERSION` default `prod-fe-1.2.126`. A new z.ai chat is
+  registered at `/api/v1/chats/new` with the completion credential and the
+  egress route, and the server's uuid is the completion's `chat_id` (reused on
+  continuations); a refused or unreachable registration falls back to the
+  hub's `chat-…` id. `check-chat.mjs` 1, 3, 3b, 4c, 4d prove the shapes on the
+  stub.
+- **Unproven.** No live answer has completed yet: the next live run is one
+  chat message on the restarted hub with a fresh single human captcha solve.
+  If the `INTERNAL_ERROR` frame after partial text still appears, the error
+  gate stays as it is until a live body proves the frame is a
+  post-generation persistence error and not a cut answer.
