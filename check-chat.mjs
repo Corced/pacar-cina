@@ -43,7 +43,7 @@ let stubStatus = 200;
 let stubBody = null;          // override the 200 answer's JSON, for telemetry shapes
 let stubDelayMs = 0;          // hold responses open, to make requests overlap
 let stubStream = false;       // answer as SSE, to exercise the reply reader
-let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'captcha' | 'partial-error' | 'error-json' | 'html' | 'flaky' | 'fallback-ok' - what the SSE frames carry
+let stubStreamMode = 'plain';  // 'plain' | 'edit' | 'cut' | 'usage' | 'zero-usage' | 'error' | 'captcha' | 'partial-error' | 'error-json' | 'html' | 'flaky' | 'fallback-ok' | 'tool' - what the SSE frames carry
 let stubErrorHits = 0;         // 'flaky'/'fallback-ok': how many error answers this mode has given so far
 let stubTokenGate = null;     // when a Set: only these Bearer tokens are accepted (the account section)
 let stubChatsNewStatus = 200; // what POST /api/v1/chats/new answers (0: answer nothing, let the call fail)
@@ -118,6 +118,15 @@ const stub = createServer((req, res) => {
           // Half an answer, then the stream closes with no done-phase.
           res.write('data: ' + JSON.stringify({ choices: [{ delta: { content: 'half an answer' } }] }) + '\n\n');
           res.end();
+          return;
+        }
+        if (stubStreamMode === 'tool') {
+          // An OpenAI streamed tool call: id/name in one frame, arguments split
+          // across two, merged by index the way the hub folds it.
+          res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '' } }] } }] }) + '\n\n');
+          res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '{"city":' } }] } }] }) + '\n\n');
+          res.write('data: ' + JSON.stringify({ choices: [{ index: 0, delta: { tool_calls: [{ index: 0, function: { arguments: '"paris"}' } }] }, finish_reason: 'tool_calls' }] }) + '\n\n');
+          res.end('data: [DONE]\n\n');
           return;
         }
         if (stubStreamMode === 'flaky' || stubStreamMode === 'fallback-ok') {
@@ -1123,6 +1132,72 @@ try {
     jsonOk.status === 200 && afterJsonOk.chat.ok - preJsonOk.chat.ok === 1
       && !jsonOk.headers.get('x-glm-upstream-error'),
     'ok ' + preJsonOk.chat.ok + ' -> ' + afterJsonOk.chat.ok);
+
+  // A caller that did not ask to stream is owed one JSON chat.completion, even
+  // though chat.z.ai answers only SSE. SillyTavern-style clients (TauriTavern)
+  // read the 200 body with JSON.parse and report "status 200 non-JSON body ...
+  // expected value at line 1 column 1" when handed text/event-stream frames.
+  stubStream = true;
+  stubStreamMode = 'plain';
+  seen.length = 0;
+  const folded = await chat('z.ai/glm-5.3', aliceCookie, {});
+  const foldedSent = seen.slice();
+  stubStream = false;
+  check('a non-stream caller gets a JSON chat.completion folded from the SSE answer',
+    folded.status === 200
+      && /application\/json/.test(String(folded.headers.get('content-type') || ''))
+      && folded.body && folded.body.object === 'chat.completion'
+      && folded.body.choices && folded.body.choices[0].message.role === 'assistant'
+      && folded.body.choices[0].message.content === 'streamed answer'
+      && folded.body.choices[0].finish_reason === 'stop'
+      && typeof folded.body.id === 'string' && folded.body.id.startsWith('chatcmpl-')
+      && typeof folded.body.created === 'number',
+    'HTTP ' + folded.status + ' ct=' + String(folded.headers.get('content-type'))
+      + ' body=' + String(folded.raw).slice(0, 160));
+  check('upstream is still asked to stream for a non-stream caller', 
+    foldedSent[0] && foldedSent[0].body.stream === true,
+    'stream=' + String(foldedSent[0] && foldedSent[0].body.stream));
+  stubStream = true;
+  const streamKept = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  stubStream = false;
+  check('a caller that asked for stream:true still gets the SSE frames verbatim',
+    streamKept.status === 200
+      && /text\/event-stream/.test(String(streamKept.headers.get('content-type') || ''))
+      && streamKept.raw.includes('data: ') && streamKept.raw.includes('[DONE]')
+      && streamKept.body === null,
+    'ct=' + String(streamKept.headers.get('content-type')) + ' raw=' + streamKept.raw.slice(0, 60));
+  stubBody = {
+    choices: [{
+      message: {
+        role: 'assistant', content: null,
+        tool_calls: [{ id: 'call_1', type: 'function', function: { name: 'get_weather', arguments: '{"city":"paris"}' } }],
+      },
+    }],
+  };
+  const wholeKept = await chat('z.ai/glm-5.3', aliceCookie, {});
+  stubBody = null;
+  check('a whole JSON answer (tool_calls included) reaches a non-stream caller untouched',
+    wholeKept.status === 200 && wholeKept.body && wholeKept.body.choices
+      && wholeKept.body.choices[0].message.tool_calls
+      && wholeKept.body.choices[0].message.tool_calls[0].function.name === 'get_weather'
+      && !('object' in wholeKept.body),
+    String(wholeKept.raw).slice(0, 160));
+  // A streamed tool call (OpenAI delta frames) is folded and merged by index,
+  // not dropped: the caller gets one chat.completion with the reassembled call.
+  stubStream = true;
+  stubStreamMode = 'tool';
+  const toolStream = await chat('z.ai/glm-5.3', aliceCookie, {});
+  stubStream = false;
+  stubStreamMode = 'plain';
+  check('a streamed tool call is folded into one chat.completion with finish_reason tool_calls',
+    toolStream.status === 200 && toolStream.body && toolStream.body.choices
+      && toolStream.body.choices[0].finish_reason === 'tool_calls'
+      && Array.isArray(toolStream.body.choices[0].message.tool_calls)
+      && toolStream.body.choices[0].message.tool_calls.length === 1
+      && toolStream.body.choices[0].message.tool_calls[0].index === undefined
+      && toolStream.body.choices[0].message.tool_calls[0].function.name === 'get_weather'
+      && toolStream.body.choices[0].message.tool_calls[0].function.arguments === '{"city":"paris"}',
+    String(toolStream.raw).slice(0, 220));
 
   // The page must read the same body the hub reads. chat.js is plain ES5 in an
   // IIFE; load it with a bare window and call the readers it exports.

@@ -2185,7 +2185,7 @@ function modelBucket(id) {
  * text/event-stream even for stream:false, so the shape is read from the body
  * itself rather than from what the caller asked for. */
 function replyMeta(text) {
-  const out = { content: '', toolCalls: 0, zeroToken: false, sawToolCalls: false, sawDone: false, error: '', errorCode: '' };
+  const out = { content: '', toolCalls: 0, toolCallList: [], zeroToken: false, sawToolCalls: false, sawDone: false, error: '', errorCode: '' };
   // z.ai's SSE error envelope (HTTP 200, even for stream:false):
   // {type:'chat:completion', data:{data:{error:{detail,code},done:true}, error:{...}, done:true}}.
   // The original client throws on it; ignoring it here counted a refusal as ok.
@@ -2236,9 +2236,30 @@ function replyMeta(text) {
     const calls = msg.tool_calls;
     if (Array.isArray(calls) && calls.length) {
       // Counted per frame that carries one; the hub relays verbatim and never
-      // reassembles upstream-specific fragments.
+      // reassembles upstream-specific fragments. The list is kept so a
+      // non-stream caller can be answered with one JSON document.
       out.toolCalls += calls.length;
       out.sawToolCalls = true;
+      for (const c of calls) {
+        if (!c || typeof c !== 'object') continue;
+        const idx = Number.isInteger(c.index) ? c.index : -1;
+        const at = idx >= 0 ? out.toolCallList.findIndex((t) => t.index === idx) : -1;
+        if (at < 0) {
+          out.toolCallList.push(JSON.parse(JSON.stringify(c)));
+          continue;
+        }
+        // An OpenAI stream sends one call across frames: merge by index.
+        const prev = out.toolCallList[at];
+        if (c.id && !prev.id) prev.id = c.id;
+        if (c.type && !prev.type) prev.type = c.type;
+        if (c.function) {
+          prev.function = prev.function || {};
+          if (c.function.name && !prev.function.name) prev.function.name = c.function.name;
+          if (typeof c.function.arguments === 'string') {
+            prev.function.arguments = (prev.function.arguments || '') + c.function.arguments;
+          }
+        }
+      }
     }
     // z.ai reports usage under data.usage (the upstream client reads it
     // there), not only at the OpenAI-envelope positions.
@@ -2264,6 +2285,44 @@ function replyMeta(text) {
   return out;
 }
 
+/* A non-stream caller (no `stream: true` in the request) is owed one JSON
+ * document: the OpenAI chat.completion shape. The site's 200 is an SSE stream
+ * of its own `data.delta_content` frames, which an OpenAI SDK cannot parse
+ * (the caller's "status 200 non-JSON body ... expected value at line 1 column
+ * 1"). What the stream said is already read by replyMeta(); this only reshapes
+ * it, it never invents a field the frames did not carry. A complete answer
+ * passes through verbatim (it is already a JSON document, tool_calls and
+ * usage included), and only a stream is folded. */
+function nonStreamBody(text, meta, model) {
+  if (!meta) return text;
+  try {
+    const whole = JSON.parse(String(text));
+    if (whole && typeof whole === 'object') return text;
+  } catch { /* SSE frames, or not JSON */ }
+  // Nothing readable came out of the frames: relay them as-is rather than
+  // hand out an empty assistant message that looks like an answer.
+  if (!meta.content && !meta.toolCallList.length) return text;
+  const message = { role: 'assistant', content: meta.content || '' };
+  if (meta.toolCallList.length) {
+    // `index` is the SSE delta's merge key, not a chat.completion field.
+    message.tool_calls = meta.toolCallList.map((c) => {
+      const out = Object.assign({}, c);
+      delete out.index;
+      return out;
+    });
+  }
+  return JSON.stringify({
+    id: 'chatcmpl-' + randomUuid(),
+    object: 'chat.completion',
+    created: Math.floor(Date.now() / 1000),
+    model,
+    choices: [{
+      index: 0,
+      message,
+      finish_reason: meta.sawToolCalls ? 'tool_calls' : 'stop',
+    }],
+  });
+}
 
 /* Every bucket one chat call must hold. An anonymous caller has nothing but an
  * address, so that is its whole identity. A signed-in caller holds its own
@@ -5007,15 +5066,21 @@ const server = createServer(async (req, res) => {
       } else {
         log('chat -> ' + entry.id + ' with an empty pool (no captcha param attached)');
       }
+      // A 200 body that is SSE (the only thing chat.z.ai answers) is folded
+      // into one JSON chat.completion for a caller that did not ask to stream;
+      // everything else - an error status, an error body, a caller that asked
+      // for stream:true - is relayed verbatim as before.
+      const sse = /text\/event-stream/i.test(String(up.headers.get('content-type') || ''));
+      const fold = sse && up.ok && Boolean(meta) && !meta.error && !(body && body.stream === true);
       res.writeHead(up.status, {
-        'content-type': up.headers.get('content-type') || 'application/json',
+        'content-type': fold ? 'application/json' : (up.headers.get('content-type') || 'application/json'),
         // A refunded entry went back to the pool: calling it "spent" would
         // claim a cost the caller did not pay. A caller-supplied param was
         // never pool property in the first place.
         'x-glm-pool': spent && spent.supplied ? 'supplied' : spentPoolEntry ? (refunded && !retriedError ? 'refunded' : 'spent') : 'empty',
         'x-glm-egress': egress.label,
       });
-      res.end(text);
+      res.end(fold ? nonStreamBody(text, meta, entry.id) : text);
       if (!up.ok && /^\s*(<!doctype|<html)/i.test(text)) {
         // Aliyun's WAF answers with an HTML page, not a JSON error. Relaying it
         // as-is would read as "some 4xx/5xx" and blame the credential; the page

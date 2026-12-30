@@ -303,6 +303,18 @@ Acceptance criteria:
 4. `FE_VERSION` default is `prod-fe-1.2.126` and `/config` reports it. - Met: `check-config.mjs` `CAPTURED.feVersion`.
 Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-62, probe log 13, `CHANGELOG.md`. Live 2026-12-30: the user ran the restarted hub (`bad51a2`) on their own chat page and reports it works - a complete answer where the old body got the 200 partial-text `INTERNAL_ERROR` frame - so the body/registration alignment is the fix. The error gate is unchanged (the post-generation persistence reading was only a hypothesis and was not needed).
 
+TASK-22
+Status: DONE (stub-proven; live confirmation pending)
+Priority: P1
+Depends on: TASK-21
+Description: A TauriTavern (SillyTavern-compatible) client pointed at the hub with its "Custom OpenAI" source failed on the first generate with `model.upstream_invalid_response: Custom OpenAI returned status 200 non-JSON body (generate): expected value at line 1 column 1`. The hub relays the upstream body verbatim and chat.z.ai only ever answers `text/event-stream` (REQ-60), so a caller that did not send `stream: true` was handed SSE frames where it expected one `chat.completion` document. Fold the stream the hub already reads into that document for non-stream callers, without changing what goes upstream.
+Acceptance criteria:
+1. A caller that sent no `stream` and gets a 200 SSE answer receives `content-type: application/json` with `{object: "chat.completion", choices:[{index:0, message:{role:"assistant", content}, finish_reason}]}`; the upstream body still carried `stream: true`. - Met: `server/hub.mjs` `nonStreamBody()` + `fold`; `check-chat.mjs` 4.
+2. A caller that sent `stream: true` still gets the frames verbatim (`text/event-stream`, `data:` lines, `[DONE]`). - Met: `check-chat.mjs` 4.
+3. A whole JSON answer passes through verbatim (no envelope, `tool_calls`/`usage` untouched); a 200 error frame, an error status and a non-JSON error body are relayed verbatim as before. - Met: `check-chat.mjs` 4 plus the unchanged error-envelope checks.
+4. Streamed tool-call deltas are merged by `index` into one `tool_calls` entry (`function.arguments` concatenated, the delta `index` dropped) with `finish_reason: "tool_calls"`; no `usage` is invented. - Met: `check-chat.mjs` 4 (stub mode `tool`).
+Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-63, `CHANGELOG.md`. The hub still buffers the whole upstream body, so an incremental stream is not offered (`CONNECT-9ROUTER.md` says so); this only fixes the shape a non-stream caller is owed. Live confirmation: one generate from TauriTavern's Custom OpenAI source against the restarted hub.
+
 ---
 
 ## Blocked
