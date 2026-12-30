@@ -317,6 +317,19 @@ Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-63, 
 
 ---
 
+TASK-23
+Status: DONE (stub-proven; live confirmation pending)
+Priority: P1
+Depends on: none
+Description: One browser tab could mint a burst (80+ widget solves from one address) because `dispatchJob()` asked the next job the moment the tab reported idle; Aliyun's own risk control then refused every later challenge. Add `GLM_MINT_MIN_INTERVAL_MS` (default 10000, `0` off) and have `pickPartner()` skip tabs asked inside that gap. Other tabs (other exit addresses) are still asked at once. Mints still leave from the donor's browser, so egress routes do not cover them.
+Acceptance criteria:
+1. `/status.minter.minIntervalMs` publishes the configured gap. - Met: `check-config.mjs` D3.
+2. One tab inside its gap is asked once, not in a burst. - Met: `check-config.mjs` D3 (`GLM_MINT_MIN_INTERVAL_MS=1500`).
+3. A second tab is asked immediately while the first is in its gap; the first is asked again once the gap passes. - Met: `check-config.mjs` D3.
+Notes: **Done, stub-proven.** Docs: `design.md` 2.5.1, `requirements.md` REQ-64, `CHANGELOG.md`. Live confirmation: one tab, one job per 10 s (default), no refusals after ~80.
+
+---
+
 ## Blocked
 
 BLOCKED-01

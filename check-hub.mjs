@@ -68,6 +68,9 @@ const hub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
     GLM_PEOPLE: 'alice=partner:alice-secret,bob=admin:bob-secret',
     GLM_CAPTCHA_VERIFY_URL: 'http://127.0.0.1:' + VERIFY_PORT + '/captcha/v3/verify',
     GLM_CHAT_AUTH: 'open',
+    // This file's partners are test stubs; the 10 s per-tab spacing is
+    // exercised by check-config.mjs (D3), so it is off here.
+    GLM_MINT_MIN_INTERVAL_MS: '0',
   },
   stdio: ['ignore', 'pipe', 'pipe'],
 });

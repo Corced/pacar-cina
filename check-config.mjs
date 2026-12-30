@@ -1082,7 +1082,7 @@ try {
    * The 8 s pump used to dispatch while `tokens + inflight < TARGET`, so a
    * connected tab minted forever and the pool filled to target with entries
    * that expire unconsumed. It now uses the same rule as refillPool(). */
-  await withHub(PORT_A, { ...KEYS, TOKEN_TARGET: '10', TOKEN_LOWWATER: '2', PUMP_MS: '50', GLM_SWEEP_MS: '60000' },
+  await withHub(PORT_A, { ...KEYS, TOKEN_TARGET: '10', TOKEN_LOWWATER: '2', PUMP_MS: '50', GLM_SWEEP_MS: '60000', GLM_MINT_MIN_INTERVAL_MS: '0' },
     async (base) => {
       const partner = await signIn(base, 'partner', 'c-partner');
       const admin = await signIn(base, 'admin', 'c-admin');
@@ -1116,6 +1116,58 @@ try {
     });
 
   /* ── E. the login gate needs no session for its own assets ───────────── */
+  await withHub(PORT_A, { ...KEYS, TOKEN_TARGET: '10', TOKEN_LOWWATER: '10', PUMP_MS: '50', GLM_SWEEP_MS: '60000', GLM_MINT_MIN_INTERVAL_MS: '1500' },
+    async (base) => {
+      const partner = await signIn(base, 'partner', 'c-partner');
+      const admin = await signIn(base, 'admin', 'c-admin');
+      const open = async () => {
+        const w = new WebSocket('ws://127.0.0.1:' + PORT_A + '/minter/ws', { headers: { cookie: partner.cookie } });
+        await new Promise((res, rej) => {
+          w.onopen = () => res();
+          w.onerror = () => rej(new Error('mint socket failed'));
+          setTimeout(() => rej(new Error('mint socket never opened')), 5000);
+        });
+        return w;
+      };
+      const one = await open();
+      let asked = 0;
+      one.onmessage = (ev) => {
+        let m = null;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.type === 'job') {
+          asked++;
+          one.send(JSON.stringify({ type: 'captcha', id: m.id, param: 'spaced-' + asked + '-' + 'x'.repeat(30) }));
+        }
+      };
+      one.send(JSON.stringify({ type: 'hello', ip: '203.0.113.31', proto: 2 }));
+      const st0 = await getJson(base, '/status', admin.cookie);
+      check('/status publishes the per-tab mint gap',
+        st0.body.minter && st0.body.minter.minIntervalMs === 1500,
+        'minIntervalMs=' + String(st0.body.minter && st0.body.minter.minIntervalMs));
+      await sleep(700);                 // ~14 pump ticks, well inside the 1500 ms gap
+      check('one tab inside its gap is asked once, not in a burst', asked === 1, 'jobs=' + asked);
+      const two = await open();
+      let askedTwo = 0;
+      two.onmessage = (ev) => {
+        let m = null;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.type === 'job') {
+          askedTwo++;
+          two.send(JSON.stringify({ type: 'captcha', id: m.id, param: 'other-tab-' + 'x'.repeat(30) }));
+        }
+      };
+      two.send(JSON.stringify({ type: 'hello', ip: '203.0.113.32', proto: 2 }));
+      for (let i = 0; i < 30 && askedTwo === 0; i++) await sleep(50);
+      check('a second tab (another exit) is asked immediately while the first is in its gap',
+        askedTwo >= 1, 'second tab jobs=' + askedTwo);
+      const beforeGap = asked;
+      await sleep(1400);
+      check('once the gap passes the first tab is asked again', asked > beforeGap,
+        'jobs ' + beforeGap + ' -> ' + asked);
+      one.close();
+      two.close();
+    });
+
   await withHub(PORT_A, KEYS, async (base) => {
     // Real files, so a 200 is required. This is what caught /login.css, which
     // the gate listed but the pages never load.
@@ -1267,6 +1319,7 @@ try {
     TOKEN_LOWWATER: '2',
     PUMP_MS: '200',
     GLM_SWEEP_MS: '60000',      // the timer must not prune behind the assertions
+    GLM_MINT_MIN_INTERVAL_MS: '0',
   };
   let idsBefore = '';
   try {

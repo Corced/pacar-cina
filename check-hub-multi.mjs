@@ -32,6 +32,8 @@ const hub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
     HOST: '127.0.0.1',
     PUMP_MS: '60',
     TOKEN_TARGET: '30',
+    // The stubs answer at once; per-tab spacing is proven in check-config.mjs.
+    GLM_MINT_MIN_INTERVAL_MS: '0',
     GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
   },
   stdio: ['ignore', 'pipe', 'pipe'],

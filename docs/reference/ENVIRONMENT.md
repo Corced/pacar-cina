@@ -154,6 +154,7 @@ upstream credentials. None of this section costs anything by itself.
 | `TOKEN_TARGET` | `750` | The pool stops asking for mints at this count (in-flight jobs count against it). | You choose. Free. |
 | `TOKEN_LOWWATER` | `50` | Below this the hub asks connected partners for more - the pump timer, the sweep, a consume and a finished mint all use this same rule. | You choose. Free. |
 | `JOB_TIMEOUT_MS` | `45000` | How long one mint job may sit with a partner before it is failed and the partner returns to `idle`. | You choose. Free. |
+| `GLM_MINT_MIN_INTERVAL_MS` | `10000` | Minimum gap between two mint jobs asked of the **same** browser tab. Without it the hub asks the next job the moment a tab reports idle, so one tab can burst widget solves from one address until Aliyun's own risk control refuses them (seen live at ~80). Other tabs (other exit addresses) are still asked at once. `0` disables the gap. | You choose. Free. |
 | `PUMP_MS` | `8000` | How often the pump timer fires. Each tick refills only while the pool is below `TOKEN_LOWWATER` (still capped by `TOKEN_TARGET` with in-flight jobs counted), so a connected tab does not mint entries that expire unconsumed. | You choose. Free. |
 | `GLM_TOKEN_TTL_MS` | `1800000` (30 min) | How long a pool entry stays usable; the sweep then moves it to `expired` instead of silently dropping it. Matches how long an Aliyun answer lives. | You choose. Free. |
 | `GLM_SWEEP_MS` | `15000` | How often the pool is swept for expiry and topped up, and stale sessions are cleared. | You choose. Free. |

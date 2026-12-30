@@ -283,6 +283,8 @@ const hub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
     PUMP_MS: '50',
     TOKEN_TARGET: '4',
     TOKEN_LOWWATER: '4',
+    // Stub partner answers at once; per-tab spacing is proven in check-config.
+    GLM_MINT_MIN_INTERVAL_MS: '0',
     GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
     GLM_PEOPLE: 'alice=partner:alice-key',
     GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
@@ -1233,6 +1235,7 @@ try {
       PUMP_MS: '50',
       TOKEN_TARGET: '4',
       TOKEN_LOWWATER: '4',
+      GLM_MINT_MIN_INTERVAL_MS: '0',
       GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
       GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
       GLM_UPSTREAM_KEY: 'test-upstream-key',
@@ -1715,6 +1718,7 @@ try {
       PUMP_MS: '50',
       TOKEN_TARGET: '4',
       TOKEN_LOWWATER: '4',
+      GLM_MINT_MIN_INTERVAL_MS: '0',
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   });
@@ -1978,6 +1982,7 @@ try {
         PUMP_MS: '50',
         TOKEN_TARGET: '2',
         TOKEN_LOWWATER: '2',
+        GLM_MINT_MIN_INTERVAL_MS: '0',
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });

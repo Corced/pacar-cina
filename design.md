@@ -89,6 +89,8 @@ A source is one Aliyun widget **scene** on the shared account: the verify URL, a
 
 The mint chain carries the scene end to end: `dispatchJob` sends `payload.{mint, source, scene}` → `minter.js handleJob` → `GLM.mintCaptchaSerialized(scene)`. Prefix, region and SDK URL stay the account's.
 
+Per-tab mint spacing: `pickPartner()` skips any tab asked less than `GLM_MINT_MIN_INTERVAL_MS` (default 10 s) ago, so one tab cannot burst widget solves from one address until Aliyun's own risk control refuses them (seen live at ~80 on one IP); other tabs - other exit addresses - are still asked at once. With every tab inside its gap, `dispatchJob()` returns false and the pump/sweep tries again on the next tick. `0` disables the gap; `/status.minter.minIntervalMs` publishes the value. Nothing about the mint's exit address changes: the widget runs in the donor's browser, so its IP is the browser's, not the hub's, and `GLM_EGRESS_ROUTES` (chat forward / key probe / `chats/new` only) never touches it.
+
 #### 2.5.2 Sign-in captcha gate
 
 Purpose: put a human in front of every role's sign-in, and in front of a re-auth after a session is interrupted, without giving the hub a second credential model.

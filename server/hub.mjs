@@ -166,6 +166,13 @@ const SECRET = process.env.SESSION_SECRET
 const TARGET = Number(process.env.TOKEN_TARGET || 750);
 const LOWWATER = Number(process.env.TOKEN_LOWWATER || 50);
 const JOB_TIMEOUT_MS = Number(process.env.JOB_TIMEOUT_MS || 45000);
+/* Minimum gap between two mints asked of the SAME browser tab. Without one the
+ * hub fires the next job the moment a tab reports idle, and a single tab can
+ * burst hundreds of widget solves from one address until Aliyun's own risk
+ * control starts refusing every challenge (seen live at ~80 on one IP, 2026-12).
+ * The right gap depends on the network the browser is on - a home IP tolerates
+ * more than a datacenter one - so it is a knob, not a constant. 0 disables it. */
+const MINT_MIN_INTERVAL_MS = Math.max(0, Number(process.env.GLM_MINT_MIN_INTERVAL_MS || 10000) || 0);
 
 /* A pool entry stops being usable after this long, and a sweep moves it out of
  * `available` into `expired` — never silently dropped. 30 minutes matches how
@@ -2020,6 +2027,7 @@ function statusPayload(req) {
       failed: state.failed,
       egressIps: ips.size,
       jobTimeoutMs: JOB_TIMEOUT_MS,
+      minIntervalMs: MINT_MIN_INTERVAL_MS,
       spread: state.inflight > 1 ? 'parallel' : 'serial',
     },
 
@@ -2450,8 +2458,14 @@ const sweeper = setInterval(() => {
 
 function pickPartner() {
   // Least recently asked, so work spreads instead of landing on one browser.
+  // A tab that was asked less than MINT_MIN_INTERVAL_MS ago is skipped: it is
+  // technically idle but asking again would buy a burst from one address, not
+  // a mint. With every tab inside its gap, no partner is picked and the caller
+  // returns false - the pump/sweep tries again on the next tick.
+  const now = Date.now();
   const live = [...state.partners.values()]
-    .filter((p) => p.socket && p.state === 'idle' && !p.socket.closed);
+    .filter((p) => p.socket && p.state === 'idle' && !p.socket.closed)
+    .filter((p) => now - (p.lastAsked || 0) >= MINT_MIN_INTERVAL_MS);
   if (!live.length) return null;
   live.sort((a, b) => (a.lastAsked || 0) - (b.lastAsked || 0));
   return live[0];
