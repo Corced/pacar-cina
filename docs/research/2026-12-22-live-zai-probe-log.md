@@ -420,7 +420,9 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   verbatim from node (2026-12-29, `chat-replay.log`) answered `200,
   text/event-stream, bytes: 6346, no error code`, so a node call can pass the
   captcha gate when the param is fresh.
-- **What the hub now sends (stub-proven; live effect unproven).** `params`
+- **Stub-proven, live-confirmed 2026-12-30.** `check-chat.mjs` 1, 3, 3b, 4c, 4d prove the
+  body, thread-id and registration shapes on the stub; the user's own hub chat page on
+  `bad51a2` then answered completely (see the last bullet). What the hub sends: `params`
   with the catalog defaults, caller sampling overlaid there; `extra: {}`;
   `variables: {}`; one `session_id` uuid per process; thread ids from
   `chatRow.assistantId` (set only when an answer completes) and a per-turn
@@ -430,10 +432,9 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   registered at `/api/v1/chats/new` with the completion credential and the
   egress route, and the server's uuid is the completion's `chat_id` (reused on
   continuations); a refused or unreachable registration falls back to the
-  hub's `chat-…` id. `check-chat.mjs` 1, 3, 3b, 4c, 4d prove the shapes on the
-  stub.
-- **Unproven.** No live answer has completed yet: the next live run is one
-  chat message on the restarted hub with a fresh single human captcha solve.
-  If the `INTERNAL_ERROR` frame after partial text still appears, the error
-  gate stays as it is until a live body proves the frame is a
-  post-generation persistence error and not a cut answer.
+  hub's own `chat-<uuid>` id.
+- **Live-confirmed 2026-12-30.** The user restarted the hub on `bad51a2` and sent a
+  message from their own chat page on 127.0.0.1:5082: "Yep it works" - a complete
+  answer where the old body got the 200 partial-text `INTERNAL_ERROR` frame. The
+  body/registration alignment was the fix; the error gate was not touched and the
+  post-generation persistence reading was not needed.

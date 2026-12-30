@@ -292,7 +292,7 @@ Acceptance criteria:
 Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-61, probe log 12, `CHANGELOG.md`. Live probe 2026-12-29 (probe log 12): the retry ran on the pre-fix code with an empty pool and both attempts got `FRONTEND_CAPTCHA_REQUIRED`; the retry is now skipped for captcha refusals and an empty pool. No complete live answer yet: refill the pool first.
 
 TASK-21
-Status: DONE (stub-proven; live effect unproven)
+Status: DONE (stub-proven; live-confirmed 2026-12-30)
 Priority: P1
 Depends on: TASK-20
 Description: The 200 partial-text `INTERNAL_ERROR` frame from the user's own supplied-param calls (2026-12-29) persisted after the retry and streaming fixes. Read the live chat.z.ai 1.2.126 client and align the forward body with its v2 shape: `web_search` pinned false with `auto_web_search` as the search intent plus the false `vlm_*` flags, sampling under `params`, `extra`/`variables`/`session_id`, thread ids (`current_user_message_id`/`current_user_message_parent_id`), first-turn `background_tasks`, no `stream_options`/`model_item`; register a new conversation with `POST /api/v1/chats/new` and use the server-issued uuid as `chat_id` (reused on continuations, hub id fallback on failure); bump `FE_VERSION` to the live `prod-fe-1.2.126`.
@@ -301,7 +301,7 @@ Acceptance criteria:
 2. A refused (400) or unreachable (no answer) registration still lets the completion go out with the hub's `chat-…` id. - Met: `check-chat.mjs` 4d.
 3. The body carries `params` (catalog defaults, caller values overlaid there), `extra`, `variables`, `session_id`, `current_user_message_id`, `current_user_message_parent_id` (null first turn, previous answer id after), first-turn `background_tasks`, `web_search: false`, `auto_web_search`, the `vlm_*` false flags, no `stream_options`/`model_item`; `-search`/default search set `auto_web_search` + `mcp_servers`; `-deepresearch` sets `flags` + search. - Met: `check-chat.mjs` 1, 3, 3b.
 4. `FE_VERSION` default is `prod-fe-1.2.126` and `/config` reports it. - Met: `check-config.mjs` `CAPTURED.feVersion`.
-Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-62, probe log 13, `CHANGELOG.md`. Live effect unproven: needs one live message on a restarted hub with a fresh human captcha solve; the error gate is unchanged (the post-generation persistence reading of a post-text error frame is only a hypothesis).
+Notes: **Done, stub-proven.** Docs: `design.md` 2.7, `requirements.md` REQ-62, probe log 13, `CHANGELOG.md`. Live 2026-12-30: the user ran the restarted hub (`bad51a2`) on their own chat page and reports it works - a complete answer where the old body got the 200 partial-text `INTERNAL_ERROR` frame - so the body/registration alignment is the fix. The error gate is unchanged (the post-generation persistence reading was only a hypothesis and was not needed).
 
 ---
 
