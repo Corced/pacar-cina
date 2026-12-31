@@ -175,11 +175,22 @@ const JOB_TIMEOUT_MS = Number(process.env.JOB_TIMEOUT_MS || 45000);
 const MINT_MIN_INTERVAL_MS = Math.max(0, Number(process.env.GLM_MINT_MIN_INTERVAL_MS || 10000) || 0);
 
 /* A pool entry stops being usable after this long, and a sweep moves it out of
- * `available` into `expired` — never silently dropped. 30 minutes matches how
- * long an Aliyun captcha answer is good for; the exact figure is Aliyun's
- * policy, so it is env-tunable rather than pretended to be known. */
-const TOKEN_TTL_MS = Number(process.env.GLM_TOKEN_TTL_MS || 30 * 60 * 1000);
+ * `available` into `expired` - never silently dropped. The ceiling is Aliyun
+ * V3's documented behaviour-to-business window: a verify sent more than 90 s
+ * after the challenge was solved is refused (F019), so a 30-minute entry was
+ * dead on arrival for every light-load chat. GLM_TOKEN_TTL_MS can shorten it
+ * (tests, a stricter policy) but never lengthen it past the window. */
+const ALIYUN_CAPTCHA_WINDOW_MS = 90000;
+const TOKEN_TTL_MS = Math.min(
+  Number(process.env.GLM_TOKEN_TTL_MS || ALIYUN_CAPTCHA_WINDOW_MS),
+  ALIYUN_CAPTCHA_WINDOW_MS);
 const SWEEP_MS = Number(process.env.GLM_SWEEP_MS || 15000);
+/* How long a chat that finds the pool empty waits for a partner to mint one
+ * before it goes out without a param. A chat arriving on an empty pool is the
+ * one case where waiting is right: past 90 s the param is dead anyway (F019).
+ * 15000 covers one per-tab gap (GLM_MINT_MIN_INTERVAL_MS default 10000) so a
+ * single idle tab is still asked in time. 0 disables the wait. */
+const CAPTCHA_WAIT_MS = Math.max(0, Number(process.env.GLM_CAPTCHA_WAIT_MS ?? 15000) || 0);
 /* How long a signed-in browser stays signed in. 24 hours was a literal; a
  * shared VPS and a laptop want different answers, so it is a setting. */
 /* The public-IP lookup the pages use to show a visitor their own egress
@@ -709,6 +720,7 @@ const state = {
   consumed: 0,
   expired: 0,
   tokens: [],                   // pool entries: {id, at, expiresAt, partnerId, size}
+  waiters: [],                  // chats waiting on a fresh mint, FIFO: {resolve, done, timer}
   /* Contributed upstream bearer tokens, hash -> {id, source, key, addedBy, at,
    * uses, lastUsed, health, fails, deadUntil, jwt, sub}. Memory only and
    * deliberately never in saveState()/the state file: a single-use captcha param
@@ -1121,11 +1133,15 @@ function loadState() {
   let expiredOnLoad = 0;
   for (const t of pool) {
     if (!t || typeof t.param !== 'string' || !t.param) continue;
-    if (t.expiresAt && Number(t.expiresAt) <= now) { expiredOnLoad++; continue; }
+    // Age is capped by the current TTL as well as the stored expiresAt: a file
+    // written under the old 30-minute TTL must not resurrect an old param.
+    const loadedAt = Number(t.at) || now;
+    const expiresAt = Math.min(Number(t.expiresAt) || loadedAt + TOKEN_TTL_MS, loadedAt + TOKEN_TTL_MS);
+    if (expiresAt <= now) { expiredOnLoad++; continue; }
     state.tokens.push({
       id: typeof t.id === 'string' && t.id ? t.id : 'tok-' + newId(5),
-      at: Number(t.at) || now,
-      expiresAt: Number(t.expiresAt) || 0,
+      at: loadedAt,
+      expiresAt,
       partnerId: t.partnerId || null,
       person: t.person || null,
       param: t.param,
@@ -2036,6 +2052,8 @@ function statusPayload(req) {
       target: TARGET,
       lowwater: LOWWATER,
       low: state.tokens.length < LOWWATER,
+      waiters: state.waiters.length,
+      waitMs: CAPTCHA_WAIT_MS,
       consumed: state.consumed,
       expired: state.expired,
       ttlMs: TOKEN_TTL_MS,
@@ -2048,8 +2066,10 @@ function statusPayload(req) {
       storage: stateStoreLabel()
         + (STATE_FILE || stateDb ? ' — minted params reload on start, minus those already expired' : ''),
       note: 'below lowwater the hub asks partners for more (pump tick, sweep, after a consume and after a mint); '
-        + 'mints stop at target with in-flight jobs counted; each entry expires after ttlMs and moves to expired; '
-        + 'the chat path spends the oldest entry as captcha_verify_param and returns it on 401/403/429',
+        + 'mints stop at target with in-flight jobs counted; each entry expires after ttlMs (capped at Aliyun\'s '
+        + '90 s solve-to-verify window) and moves to expired; the chat path spends the oldest entry as '
+        + 'captcha_verify_param and returns it on 401/403/429; with an empty pool a chat waits up to waitMs for '
+        + 'a fresh mint (0 = never) and waiters are served first come, first served',
     },
 
     features: state.features,
@@ -2420,16 +2440,67 @@ function consumeToken() {
 
 /* Ask connected partners for more work while the pool is under its low-water
  * mark. Called from the sweep and after every consume, so a drain refills
- * itself rather than waiting on the next poll. */
+ * itself rather than waiting on the next poll. A waiting chat goes past the
+ * low-water mark: the pump alone must not fill to TARGET, but a chat that is
+ * actually blocked on a param gets exactly one job per waiter, so demand - not
+ * the timer - is what a busy pool answers. */
 function refillPool() {
   let asked = 0;
   while (state.tokens.length + state.inflight < TARGET
-    && state.tokens.length < LOWWATER
+    && (state.tokens.length < LOWWATER
+      || (state.waiters.length > 0 && state.tokens.length + state.inflight < state.waiters.length))
     && dispatchJob()) {
     asked++;
     if (asked > TARGET) break;      // safety: never loop forever
   }
   return asked;
+}
+
+/* A chat that finds the pool empty waits here for one fresh mint, FIFO, and
+ * only while GLM_CAPTCHA_WAIT_MS > 0 and a tab and a captcha source are there
+ * to answer. The entry handed over is fresh by construction (it was just
+ * minted), single-use, and counted as consumed like any other spend. */
+function claimCaptchaForChat() {
+  const direct = consumeToken();
+  if (direct) return Promise.resolve(direct);
+  if (!(CAPTCHA_WAIT_MS > 0)) return Promise.resolve(null);
+  // A tab already busy with a job will answer too (and then be handed the next
+  // one), so "someone is there" means a live socket, not an idle one.
+  const ready = [...state.partners.values()]
+    .some((p) => p.socket && p.state !== 'gone' && !p.socket.closed);
+  if (!ready || !captchaChain().length) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const waiter = { resolve, done: false, timer: null };
+    waiter.timer = setTimeout(() => {
+      if (waiter.done) return;
+      waiter.done = true;
+      const at = state.waiters.indexOf(waiter);
+      if (at >= 0) state.waiters.splice(at, 1);
+      // A fresh entry may have landed just before this timer fired.
+      resolve(consumeToken());
+    }, CAPTCHA_WAIT_MS);
+    state.waiters.push(waiter);
+    refillPool();
+    log('chat waits up to ' + CAPTCHA_WAIT_MS + 'ms for a fresh captcha param (pool empty, '
+      + state.waiters.length + ' waiting)');
+  });
+}
+
+/* Give a just-minted entry to the first waiting chat, if any. The waiter's
+ * timer is cleared; the entry is spent (consumed++, save) exactly as a
+ * consumeToken() would. Returns true when the entry was handed over. */
+function handToWaiter(entry) {
+  while (state.waiters.length) {
+    const w = state.waiters.shift();
+    if (w.done) continue;
+    w.done = true;
+    clearTimeout(w.timer);
+    state.consumed++;
+    scheduleSaveState();
+    w.resolve(entry);
+    return true;
+  }
+  return false;
 }
 
 /* The periodic sweep also tops the pool up, so a hub that nobody is poking
@@ -2529,7 +2600,7 @@ function finishJob(id, partner, outcome, detail) {
     // The param itself is kept: the chat path spends it as
     // `captcha_verify_param`, and a pool that cannot be spent is the one gap
     // this project existed to close. In memory only, like everything else.
-    state.tokens.push({
+    const entry = {
       id: 'tok-' + newId(5),
       at: Date.now(),
       expiresAt: Date.now() + TOKEN_TTL_MS,
@@ -2543,14 +2614,18 @@ function finishJob(id, partner, outcome, detail) {
       source: (job && job.sourceId) || 'unknown',
       // Presence, not validity (REQ-31): nothing has exchanged this param yet.
       verified: null,
-    });
+    };
+    // A chat already waiting on a param takes the fresh entry directly; only
+    // an unclaimed mint joins the pool.
+    if (!handToWaiter(entry)) state.tokens.push(entry);
     const mintedFor = state.captchaRegistry.mints;
     const key = (job && job.sourceId) || 'unknown';
     mintedFor.set(key, (mintedFor.get(key) || 0) + 1);
     // Debounce pool writes so a burst of mints doesn't rewrite the file on every frame.
     scheduleSaveState();
     // Over-collected entries age out through expiry, not by being dropped here.
-    log('mint ok from ' + (partner ? partner.id : '?') + ' (' + state.tokens.length + ' available)');
+    log('mint ok from ' + (partner ? partner.id : '?') + ' (' + state.tokens.length + ' available'
+      + (state.waiters.length ? ', ' + state.waiters.length + ' waiting' : '') + ')');
     refillPool();
   } else {
     state.failed++;
@@ -4782,9 +4857,19 @@ const server = createServer(async (req, res) => {
 
     // Spend the pool: take the oldest minted param and attach it as the
     // captcha_verify_param the upstream requires. This is the whole reason the
-    // minter page exists — a pool nothing spends is a counter, not a resource.
+    // minter page exists - a pool nothing spends is a counter, not a resource.
     // A caller-supplied param takes precedence and leaves the pool untouched.
-    let spent = suppliedParam ? { param: suppliedParam, supplied: true } : consumeToken();
+    // An empty pool asks connected tabs to mint on the spot and waits up to
+    // GLM_CAPTCHA_WAIT_MS for one (0 = never wait). The slot is held through
+    // the wait, so the concurrency cap also bounds how many chats can queue.
+    let spent = null;
+    if (suppliedParam) spent = { param: suppliedParam, supplied: true };
+    else {
+      spent = await claimCaptchaForChat();
+      // Set after the await, not before: no other branch reads chatRow while
+      // this request is waiting, and an unstarted conversation is created below.
+      if (chatRow) chatRow.busy = true;
+    }
     const prompt = promptOf(messages);
 
     const chatId = chatRow ? chatRow.id : 'chat-' + randomUuid();
@@ -5063,16 +5148,28 @@ const server = createServer(async (req, res) => {
       // return, and it is spent either way (single-use).
       const refunded = Boolean(spent) && !spent.supplied
         && (up.status === 401 || up.status === 403 || up.status === 429);
+      let returned = false;
       if (refunded) {
-        state.tokens.unshift(spent);
-        state.consumed = Math.max(0, state.consumed - 1);
-        // The entry did not get spent, so the "spent" counter must not keep
-        // it. Without this the panel's number only ever climbs.
-        state.chat.poolSpent = Math.max(0, state.chat.poolSpent - 1);
-        // The consume wrote the spend to the file; this puts it back, or a
-        // restart right now would lose an entry the upstream never accepted.
+        // Put back only while the entry is still inside its TTL: an upstream
+        // exchange can outlast a short TTL, and an expired param is not
+        // "unspent" in any useful sense.
+        if (!spent.expiresAt || spent.expiresAt > Date.now()) {
+          state.tokens.unshift(spent);
+          returned = true;
+        } else {
+          state.expired++;
+          log('chat -> pool entry expired during the call; not returned to the pool');
+        }
+        // An entry already spent by a 200 error-frame retry is not this call's
+        // to return: it went upstream as the retry's fresh param.
+        if (!retriedError) {
+          state.consumed = Math.max(0, state.consumed - 1);
+          // The entry did not get spent, so the "spent" counter must not keep
+          // it. Without this the panel's number only ever climbs.
+          state.chat.poolSpent = Math.max(0, state.chat.poolSpent - 1);
+        }
         scheduleSaveState();
-        log('chat -> ' + entry.id + ' HTTP ' + up.status + '; pool entry returned unspent');
+        if (returned) log('chat -> ' + entry.id + ' HTTP ' + up.status + '; pool entry returned unspent');
       } else if (spent && spent.supplied) {
         log('chat -> ' + entry.id + ' used a caller-supplied captcha param (pool untouched)');
       } else if (spent) {
@@ -5091,7 +5188,7 @@ const server = createServer(async (req, res) => {
         // A refunded entry went back to the pool: calling it "spent" would
         // claim a cost the caller did not pay. A caller-supplied param was
         // never pool property in the first place.
-        'x-glm-pool': spent && spent.supplied ? 'supplied' : spentPoolEntry ? (refunded && !retriedError ? 'refunded' : 'spent') : 'empty',
+        'x-glm-pool': spent && spent.supplied ? 'supplied' : spentPoolEntry ? (refunded && returned && !retriedError ? 'refunded' : 'spent') : 'empty',
         'x-glm-egress': egress.label,
       });
       res.end(fold ? nonStreamBody(text, meta, entry.id) : text);
@@ -5170,9 +5267,14 @@ const server = createServer(async (req, res) => {
       refillPool();
       return;
     } catch (e) {
-      // The entry never reached the upstream, so it is still good.
+      // The entry never reached the upstream, so it is still good - unless its
+      // TTL ran out while the call was in flight.
       if (spent && !spent.supplied) {
-        state.tokens.unshift(spent);
+        if (!spent.expiresAt || spent.expiresAt > Date.now()) {
+          state.tokens.unshift(spent);
+        } else {
+          state.expired++;
+        }
         state.consumed = Math.max(0, state.consumed - 1);
         state.chat.poolSpent = Math.max(0, state.chat.poolSpent - 1);
         scheduleSaveState();      // the entry never left; the file must say so too
@@ -5202,10 +5304,10 @@ const server = createServer(async (req, res) => {
       });
     } finally {
       // Every admitted request gives its slot back, on success, on refusal from
-      // upstream, and on a throw — otherwise four failures would lock a caller
+      // upstream, and on a throw - otherwise four failures would lock a caller
       // out until the process restarted. The conversation is free again too.
+      if (chatRow) chatRow.busy = false;
       releaseChatSlot(slot.keys);
-      chatRow.busy = false;
     }
   }
 

@@ -101,7 +101,7 @@ Without `GLM_UPSTREAM`, `/v1/chat/completions` answers `501` with the reason. Th
 4. `GLM_WS_AUTH=open` and `GLM_TRUST_PROXY=1` are dangerous on the open internet. The first lets anonymous sockets receive mint work; the second lets a visitor forge the address the panel prints. The hub warns about the first.
 5. Hiding a link is not access control. The nav bar is written per role as a convenience; every JSON route checks its own role server-side.
 6. Honest degrade is the rule. Where the project cannot do something it says so: 501 with a reason, `unverified` instead of `valid`, a demo labelled as a demo. Several checks fail if that erodes.
-7. The pool holds captcha params that expire in 30 minutes, so it is in memory by default. With `GLM_STATE_FILE` set, unexpired minted params and the people directory survive a restart; sessions, jobs, donations and the chat ledger never do.
+7. The pool holds captcha params that expire after 90 s (Aliyun V3 refuses a verify sent later than that, F019), so it is in memory by default. With `GLM_STATE_FILE` set, unexpired minted params and the people directory survive a restart; sessions, jobs, donations and the chat ledger never do.
 
 Then, in rougher order of surprise:
 

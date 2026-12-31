@@ -285,6 +285,9 @@ const hub = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
     TOKEN_LOWWATER: '4',
     // Stub partner answers at once; per-tab spacing is proven in check-config.
     GLM_MINT_MIN_INTERVAL_MS: '0',
+    // Empty-pool calls here expect to go straight out; demand-waiting is
+    // proven in check-chat section 10.
+    GLM_CAPTCHA_WAIT_MS: '0',
     GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
     GLM_PEOPLE: 'alice=partner:alice-key',
     GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
@@ -2813,6 +2816,232 @@ try {
       && !hubOut.includes(suppliedInner) && !hubOut.includes(bareParam));
   check('the hub log says the caller-supplied param left the pool untouched',
     /used a caller-supplied captcha param \(pool untouched\)/.test(hubOut));
+
+  /* �� 10. demand-driven minting: a chat that finds the pool empty waits for a
+   * fresh solve instead of going out without one ��
+   * Aliyun V3 refuses a verify sent more than 90 s after the challenge was
+   * solved (F019), so a drained pool must not be refilled by the slow pump
+   * alone while a chat sits unanswered. With GLM_CAPTCHA_WAIT_MS set, a chat
+   * on an empty pool takes its place in a FIFO queue; the hub asks the tab for
+   * a mint at once (past the low-water rule), hands the fresh entry to the
+   * first waiter, and only goes out without a param when the wait runs out.
+   * The main hub's partner was closed in 5, so this hub has its own. */
+  const PORT9 = PORT + 13;
+  const BASE9 = 'http://127.0.0.1:' + PORT9;
+  const heldJobAnswers = [];       // each stub job waits here until the check releases it
+  const hub9 = spawn(process.execPath, [join(ROOT, 'server', 'hub.mjs')], {
+    env: {
+      ...process.env,
+      PORT: String(PORT9),
+      HOST: '127.0.0.1',
+      PUMP_MS: '60000',                  // the timer must not refill behind the assertions
+      GLM_SWEEP_MS: '60000',
+      // The low-water mark is off for this hub: only a waiting chat makes it
+      // ask for a mint, so the assertions can count jobs exactly.
+      TOKEN_TARGET: '4',
+      TOKEN_LOWWATER: '0',
+      GLM_MINT_MIN_INTERVAL_MS: '0',
+      GLM_CAPTCHA_WAIT_MS: '3000',
+      GLM_KEYS: 'partner:test-partner-key,admin:test-admin-key',
+      GLM_UPSTREAM: 'http://127.0.0.1:' + STUB_PORT,
+      GLM_UPSTREAM_KEY: 'test-upstream-key',
+      GLM_UPSTREAM_TIMEOUT: '4000',
+      GLM_CHAT_CONCURRENCY: '8',
+      GLM_CHAT_COOLDOWN_MS: '0',
+      GLM_CHAT_AUTH: 'open',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let hub9Out = '';
+  hub9.stdout.on('data', (d) => { hub9Out += d.toString(); });
+  hub9.stderr.on('data', (d) => { hub9Out += d.toString(); });
+  const chatAt9 = async (base, body) => {
+    const r = await fetch(base + '/v1/chat/completions', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    const text = await r.text();
+    let parsed = null; try { parsed = JSON.parse(text); } catch { /* keep text */ }
+    return { status: r.status, body: parsed, raw: text, pool: r.headers.get('x-glm-pool'), headers: r.headers };
+  };
+  const statusAt9 = async (base, cookie) => {
+    const r = await fetch(base + '/status', { headers: { cookie } });
+    return r.json();
+  };
+  try {
+    let up9 = false;
+    for (let i = 0; i < 50; i++) {
+      try { await fetch(BASE9 + '/status/self'); up9 = true; break; } catch { await sleep(100); }
+    }
+    check('the demand-driven hub starts', up9, hub9Out.slice(-400));
+    if (!up9) throw new Error('hub9 never came up:\n' + hub9Out);
+    const signIn9 = async (role, key) => {
+      const r = await fetch(BASE9 + '/session', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ role, key }),
+      });
+      return (r.headers.get('set-cookie') || '').split(';')[0];
+    };
+    const admin9 = await signIn9('admin', 'test-admin-key');
+    const partner9 = await signIn9('partner', 'test-partner-key');
+    const ws9 = new WebSocket('ws://127.0.0.1:' + PORT9 + '/minter/ws', { headers: { cookie: partner9 } });
+    const jobs9 = [];
+    let minted9 = 0;
+    let answerJobs9 = true;
+    ws9.onmessage = (ev) => {
+      let m = null;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'ping') { ws9.send(JSON.stringify({ type: 'pong' })); return; }
+      if (m.type === 'job') {
+        jobs9.push(m.id);
+        if (!answerJobs9) return;    // a tab that is there but never answers
+        heldJobAnswers.push(() => {
+          if (ws9.readyState !== 1) return;
+          minted9++;
+          ws9.send(JSON.stringify({ type: 'captcha', id: m.id, param: '{"captchaVerifyParam":"dm-' + minted9 + '"}' }));
+        });
+      }
+    };
+    await new Promise((res, rej) => {
+      ws9.onopen = () => res();
+      ws9.onerror = () => rej(new Error('hub9 mint socket failed'));
+      setTimeout(() => rej(new Error('hub9 mint socket never opened')), 5000);
+    });
+    ws9.send(JSON.stringify({ type: 'hello', ip: '203.0.113.30', proto: 2 }));
+    await sleep(150);
+    const st9a = await statusAt9(BASE9, admin9);
+    check('/status publishes the wait window and the waiter count',
+      st9a.pool.waitMs === 3000 && st9a.pool.waiters === 0 && st9a.pool.available === 0,
+      'waitMs=' + st9a.pool.waitMs + ' waiters=' + st9a.pool.waiters + ' available=' + st9a.pool.available);
+
+    // Two chats on an empty pool arrive together: both wait, one mint is asked
+    // (the tab is busy with it), and the first waiter gets the fresh param
+    // while the second keeps waiting for its own mint.
+    stubStatus = 200; stubStream = false; stubDelayMs = 0;
+    seen.length = 0;
+    const p1 = chatAt9(BASE9, { model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'first waiter' }] });
+    for (let i = 0; i < 40 && heldJobAnswers.length < 1; i++) await sleep(25);
+    const p2 = chatAt9(BASE9, { model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'second waiter' }] });
+    let waited = false;
+    for (let i = 0; i < 40; i++) {
+      const s = await statusAt9(BASE9, admin9);
+      if (s.pool.waiters === 2) { waited = true; break; }
+      await sleep(30);
+    }
+    check('two chats on an empty pool both wait for a mint', waited,
+      'waiters=' + (await statusAt9(BASE9, admin9)).pool.waiters);
+    check('the hub asks the idle tab at once, not on the next pump tick', jobs9.length === 1,
+      'jobs=' + jobs9.length);
+    heldJobAnswers.shift()();
+    const r1 = await p1;
+    const s1 = seen.slice();
+    check('the first waiter gets the fresh param and is labelled spent',
+      r1.status === 200 && r1.pool === 'spent' && s1.length === 1
+        && s1[0].body.captcha_verify_param === '{"captchaVerifyParam":"dm-1"}',
+      'HTTP ' + r1.status + ' pool=' + String(r1.pool) + ' sent=' + s1.length
+        + ' param=' + String(s1[0] && s1[0].body.captcha_verify_param));
+    let askedAgain = false;
+    for (let i = 0; i < 40; i++) {
+      const s = await statusAt9(BASE9, admin9);
+      if (s.pool.waiters === 1 && jobs9.length === 2) { askedAgain = true; break; }
+      await sleep(25);
+    }
+    check('the second waiter is still waiting and the hub asks for its own mint after the first is handed over',
+      askedAgain, 'waiters=' + (await statusAt9(BASE9, admin9)).pool.waiters + ' jobs=' + jobs9.length);
+    if (heldJobAnswers.length) heldJobAnswers.shift()();
+    const r2 = await p2;
+    const st9b = await statusAt9(BASE9, admin9);
+    check('the second waiter gets its own mint, not the same param twice',
+      r2.status === 200 && r2.pool === 'spent' && seen.length === 2
+        && seen[1].body.captcha_verify_param === '{"captchaVerifyParam":"dm-2"}',
+      'HTTP ' + r2.status + ' pool=' + String(r2.pool) + ' sent=' + seen.length
+        + ' param=' + String(seen[1] && seen[1].body.captcha_verify_param));
+    check('both waited entries are counted consumed and none was left in the pool',
+      st9b.pool.consumed === 2 && st9b.pool.available === 0 && st9b.pool.waiters === 0,
+      'consumed=' + st9b.pool.consumed + ' available=' + st9b.pool.available);
+
+    // A chat with a tab that never answers waits the window and then goes out
+    // without a param, labelled empty - it does not hang.
+    answerJobs9 = false;
+    seen.length = 0;
+    const t0 = Date.now();
+    const r3 = await chatAt9(BASE9, { model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'nobody home' }] });
+    const waitedMs = Date.now() - t0;
+    const st9c = await statusAt9(BASE9, admin9);
+    check('a chat waits at most GLM_CAPTCHA_WAIT_MS for an unanswered job and then forwards with an empty pool',
+      r3.status === 200 && r3.pool === 'empty' && !seen[0].body.captcha_verify_param
+        && waitedMs >= 2800 && waitedMs < 6000,
+      'HTTP ' + r3.status + ' pool=' + String(r3.pool) + ' waited=' + waitedMs + 'ms');
+    check('the timed-out waiter is gone from the status count',
+      st9c.pool.waiters === 0, 'waiters=' + st9c.pool.waiters);
+
+    // With no connected tab at all, a chat does not sit out the window: it
+    // forwards at once, labelled empty.
+    ws9.close();
+    for (let i = 0; i < 40; i++) {
+      const s = await statusAt9(BASE9, admin9);
+      if (s.minter.online === 0) break;
+      await sleep(25);
+    }
+    seen.length = 0;
+    const t1 = Date.now();
+    const r3b = await chatAt9(BASE9, { model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'no tab at all' }] });
+    check('with no connected tab a chat does not wait out the window, it forwards at once with an empty pool',
+      r3b.status === 200 && r3b.pool === 'empty' && (Date.now() - t1) < 1000,
+      'pool=' + String(r3b.pool) + ' waited=' + (Date.now() - t1) + 'ms');
+
+    // A 200 carrying FRONTEND_CAPTCHA_REQUIRED is a dead param: nothing is
+    // returned to the pool for the next caller to trip over. A second partner
+    // answers this round's jobs at once.
+    const ws9b = new WebSocket('ws://127.0.0.1:' + PORT9 + '/minter/ws', { headers: { cookie: partner9 } });
+    let minted9b = 0;
+    ws9b.onmessage = (ev) => {
+      let m = null;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === 'job') {
+        minted9b++;
+        ws9b.send(JSON.stringify({ type: 'captcha', id: m.id, param: '{"captchaVerifyParam":"cap-' + minted9b + '"}' }));
+      }
+    };
+    await new Promise((res, rej) => {
+      ws9b.onopen = () => res();
+      ws9b.onerror = () => rej(new Error('hub9 second mint socket failed'));
+      setTimeout(() => rej(new Error('hub9 second mint socket never opened')), 5000);
+    });
+    ws9b.send(JSON.stringify({ type: 'hello', ip: '203.0.113.31', proto: 2 }));
+    await sleep(100);
+    stubStatus = 200;
+    stubStream = true;
+    stubStreamMode = 'captcha';
+    seen.length = 0;
+    const rRefused = await chatAt9(BASE9, { model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'refused param' }] });
+    check('a fresh param the upstream refuses with FRONTEND_CAPTCHA_REQUIRED is labelled spent, not refunded',
+      rRefused.status === 200 && rRefused.pool === 'spent'
+        && Boolean(rRefused.headers.get('x-glm-upstream-error'))
+        && seen.length === 1 && seen[0].body.captcha_verify_param === '{"captchaVerifyParam":"cap-1"}',
+      'HTTP ' + rRefused.status + ' pool=' + String(rRefused.pool) + ' err='
+        + String(rRefused.headers.get('x-glm-upstream-error')));
+    const stRef = await statusAt9(BASE9, admin9);
+    check('a FRONTEND_CAPTCHA_REQUIRED refusal leaves nothing in the pool for the next caller',
+      stRef.pool.available === 0, 'available=' + stRef.pool.available);
+    stubStreamMode = 'plain';
+    stubStream = false;
+    seen.length = 0;
+    const rNext = await chatAt9(BASE9, { model: 'z.ai/glm-5.3', messages: [{ role: 'user', content: 'next caller' }] });
+    check('the next caller on the drained pool waits for a new mint, not the refused one',
+      rNext.status === 200 && rNext.pool === 'spent' && seen.length === 1
+        && seen[0].body.captcha_verify_param === '{"captchaVerifyParam":"cap-2"}',
+      'pool=' + String(rNext.pool) + ' param=' + String(seen[0] && seen[0].body.captcha_verify_param));
+    ws9b.close();
+  } finally {
+    stubStream = false;
+    stubStreamMode = 'plain';
+    hub9.kill('SIGTERM');
+    await sleep(200);
+    if (!hub9.killed) hub9.kill('SIGKILL');
+  }
 } catch (e) {
   console.log('FAIL (exception) ' + (e && e.message));
   console.log(hubOut);

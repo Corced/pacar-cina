@@ -1397,6 +1397,10 @@ try {
       people: [],
       tokens: [
         { id: 'tok-dead', at: Date.now() - 60000, expiresAt: Date.now() - 30000, partnerId: null, param: 'dead-param', size: 10 },
+        // Written under the old 30-minute TTL: expiresAt is still in the
+        // future, but the param is older than Aliyun's 90 s solve-to-verify
+        // window and must not be raised (Alibaba F019).
+        { id: 'tok-stale', at: Date.now() - 600000, expiresAt: Date.now() + 1200000, partnerId: null, param: 'stale-param', size: 11 },
         { id: 'tok-live', at: Date.now(), expiresAt: Date.now() + 600000, partnerId: null, param: 'live-param', size: 10 },
       ],
     }));
@@ -1408,6 +1412,58 @@ try {
         'tokenCount=' + String(st.body.tokenCount) + ' available=' + String(st.body.pool.available));
       check('the drop is counted as expired rather than silent',
         st.body.pool.expired >= 1, 'expired=' + String(st.body.pool.expired));
+      check('an entry older than the current TTL is dropped on load even when its stored expiresAt is in the future',
+        st.body.pool.expired >= 2, 'expired=' + String(st.body.pool.expired));
+    });
+
+    /* H. Aliyun's 90 s window caps the pool TTL, and an expired entry leaves
+     * `available` on a sweep. GLM_TOKEN_TTL_MS may shorten the TTL but not
+     * stretch it past the window: a param verified more than 90 s after the
+     * challenge was solved is refused by Aliyun (F019). */
+    await withHub(PORT_B, { ...KEYS, GLM_TOKEN_TTL_MS: '99999999' }, async (base) => {
+      const admin = await signIn(base, 'admin', 'c-admin');
+      const st = await getJson(base, '/status', admin.cookie);
+      check('GLM_TOKEN_TTL_MS is capped at the 90 s Aliyun solve-to-verify window',
+        st.body.pool.ttlMs === 90000, 'ttlMs=' + String(st.body.pool.ttlMs));
+    });
+    await withHub(PORT_A, { ...KEYS, TOKEN_TARGET: '1', TOKEN_LOWWATER: '1', PUMP_MS: '60000',
+      GLM_SWEEP_MS: '80', GLM_TOKEN_TTL_MS: '300', GLM_MINT_MIN_INTERVAL_MS: '0' },
+    async (base) => {
+      const admin = await signIn(base, 'admin', 'c-admin');
+      const partner = await signIn(base, 'partner', 'c-partner');
+      const ws = new WebSocket('ws://127.0.0.1:' + PORT_A + '/minter/ws', { headers: { cookie: partner.cookie } });
+      await new Promise((res, rej) => {
+        ws.onopen = () => res();
+        ws.onerror = () => rej(new Error('mint socket failed'));
+        setTimeout(() => rej(new Error('mint socket never opened')), 5000);
+      });
+      ws.onmessage = (ev) => {
+        let m = null;
+        try { m = JSON.parse(ev.data); } catch { return; }
+        if (m.type === 'job') ws.send(JSON.stringify({ type: 'captcha', id: m.id, param: 'ttl-param-1' }));
+      };
+      ws.send(JSON.stringify({ type: 'hello', ip: '203.0.113.22', proto: 2 }));
+      let mintedIn = null;
+      for (let i = 0; i < 30; i++) {
+        const s = await getJson(base, '/status', admin.cookie);
+        if (s.body.pool.available === 1) { mintedIn = s.body; break; }
+        await sleep(30);
+      }
+      check('the pool holds one freshly minted entry before its short TTL runs out',
+        !!mintedIn && mintedIn.pool.ttlMs === 300,
+        'available=' + String(mintedIn && mintedIn.pool.available));
+      ws.close();
+      let afterExpiry = null;
+      for (let i = 0; i < 30; i++) {
+        const s = await getJson(base, '/status', admin.cookie);
+        if (s.body.pool.available === 0 && s.body.pool.expired >= 1) { afterExpiry = s.body; break; }
+        await sleep(40);
+      }
+      check('the sweep moves an entry past ttlMs out of available into expired',
+        !!afterExpiry && afterExpiry.pool.expired >= 1 && afterExpiry.pool.consumed === 0,
+        'available=' + String(afterExpiry && afterExpiry.pool.available)
+          + ' expired=' + String(afterExpiry && afterExpiry.pool.expired)
+          + ' consumed=' + String(afterExpiry && afterExpiry.pool.consumed));
     });
 
     /* A file from before the pool was persisted: people load, pool is empty. */

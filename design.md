@@ -182,6 +182,21 @@ Shape in the active build:
 - Page: `chat.js` holds `captchaParam` in memory, disables `cap-solve` while solving or while a param is held, clears it at send time, and re-holds it only when the hub refused before forwarding (401/404/409/429 with no `x-glm-pool`). The 400 branch distinguishes a refused captcha param from an unknown model; the 502 branch no longer claims a pool entry was kept when a supplied param rode the call; a 200 SSE error naming a captcha says the solve is spent and a reload is needed.
 - Honest limit: a param solved on the hub's origin (not chat.z.ai's) has not been proven accepted upstream; the copy says so and the page reports exactly what came back.
 
+### 2.7c The 90 s captcha window and demand-driven minting
+
+Name: `ALIYUN_CAPTCHA_WINDOW_MS`, `TOKEN_TTL_MS`, `CAPTCHA_WAIT_MS`, `state.waiters`, `claimCaptchaForChat()`, `handToWaiter()`, `refillPool()` in `server/hub.mjs`.
+Purpose: a pool entry is only accepted by Aliyun inside the solve-to-verify window, and a chat that arrives when the pool is empty should trigger a fresh mint instead of going out bare (`REQ-65`).
+Inputs: `GLM_TOKEN_TTL_MS` (shorten-only), `GLM_CAPTCHA_WAIT_MS` (default 15000, `0` off), mint completions from `/minter/ws`, chat arrivals.
+Outputs: entries past TTL move to `expired` (sweep, consume, load, refund); a fresh mint goes straight to the first waiter; `/status.pool.waiters` / `.waitMs` publish the queue.
+Dependencies: the existing pool, `pickPartner()`/`dispatchJob()`/`finishJob()`, `captchaChain()`, no new module or dependency.
+
+Shape in the active build:
+- Window: Aliyun V3 documentation (`F019`) refuses a business verify sent more than 90 s after the behaviour challenge was solved. `TOKEN_TTL_MS = min(GLM_TOKEN_TTL_MS || 90000, 90000)`; the load-time filter also recomputes `min(stored expiresAt, at + TOKEN_TTL_MS)`, so a file written under the old 30-minute TTL cannot resurrect a dead param. A refund on 401/403/429 or on a transport throw puts the entry back only while it is still inside its TTL; otherwise it is counted `expired` and `x-glm-pool` reads `spent`.
+- Demand: on an empty pool `claimCaptchaForChat()` returns a waiter promise when `CAPTCHA_WAIT_MS > 0`, at least one live partner socket exists and `captchaChain()` is non-empty; with no tab or the knob off it returns `null` at once (the previous behaviour). The chat holds its concurrency slot through the wait.
+- Fairness: `state.waiters` is FIFO; `refillPool()` keeps the low-water rule for the timer but dispatches up to one job per waiter (never above `TOKEN_TARGET`, still gated by `pickPartner()`'s per-tab gap), so waiting chats are what a busy pool answers. `finishJob()` hands the entry straight to the head waiter (`handToWaiter()`: `consumed++`, save); a mint with no waiter joins the pool as before and the oldest-first `consumeToken()` still applies. On timeout the waiter leaves the queue and takes any entry that landed meanwhile, else `null`.
+- A 200 error frame that carries a captcha refusal (`FRONTEND_CAPTCHA_REQUIRED`) is not refunded and never retried; the entry stays spent (`state.tokens` is not touched because the entry was consumed, not put back).
+- Honest limit: params are single-use and live 90 s, so a single tab with a 10 s gap can serve at most ~6 chats a minute; non-minting callers depend on donor tabs and the concurrency cap bounds how many can wait at once.
+
 ### 2.8 Persistence
 
 Name: `GLM_STATE_FILE` and `GLM_STATE_DB` in the active build — `saveState()` / `buildStateDoc()` / `readStateDoc()` / `openStateDb()` in `server/hub.mjs`.
