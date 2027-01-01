@@ -11,6 +11,7 @@ Written and maintained by **Corced**.
 | New to the project? Get the shape, ideas and open gaps | [START-HERE.md](docs/start/START-HERE.md) |
 | Install and use: both services, step by step | [INSTALL-AND-USE.md](docs/guides/INSTALL-AND-USE.md) |
 | Hands-on walkthrough: sign in, contribute a credential, make a call | [STEP-BY-STEP.md](docs/guides/STEP-BY-STEP.md) |
+| Prove whether chat.z.ai accepts a fresh hub-minted captcha param | [PROVE-FRESH-CAPTCHA.md](docs/guides/PROVE-FRESH-CAPTCHA.md) |
 | Every role: how to contribute a token, account, captcha value or refresh cookie | [HOW-TO-CONTRIBUTE.md](docs/guides/HOW-TO-CONTRIBUTE.md) |
 | Run it locally and understand what to watch for | [INSTRUCTION.md](docs/guides/INSTRUCTION.md) |
 | Host frontend and backend together | [DEPLOYMENT.md](docs/guides/DEPLOYMENT.md) |

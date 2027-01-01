@@ -269,6 +269,7 @@ npm run check
 | Every route, setting and model id | [README_REFERENCE.md](../reference/README_REFERENCE.md) |
 | What is proven and how to close each gap | [HANDOFF.md](../archive/HANDOFF.md) |
 | Newcomer orientation | [START-HERE.md](../start/START-HERE.md) |
+| Prove a fresh hub-minted captcha param on a live hub | [PROVE-FRESH-CAPTCHA.md](PROVE-FRESH-CAPTCHA.md) |
 | Running it for real, what to watch for | [INSTRUCTION.md](INSTRUCTION.md) |
 | Hosting frontend and backend | [DEPLOYMENT.md](DEPLOYMENT.md) |
 | Credentials and free tiers | [DEPLOYMENT_QUICKSTART.md](DEPLOYMENT_QUICKSTART.md) |

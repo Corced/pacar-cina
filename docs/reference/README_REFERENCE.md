@@ -689,7 +689,8 @@ cookie jar.
   chatglm.cn or z.ai sessions add zero chat capacity - only a minted param does.
 - **Only the directory is persisted.** The pool, sessions and donations live in
   memory, so a restart empties the pool and invalidates every session. That is
-  deliberate: pool entries are captcha params that expire in half an hour.
+  deliberate: pool entries are captcha params that expire 90 seconds after the
+  solve (Aliyun's solve-to-verify window).
   Persisting them would be the same `savePeople()` pattern applied to short-lived
   credentials — a liability rather than a feature.
 - **Only one token source is exercised.** `chat.z.ai` and `chatglm.cn` both have

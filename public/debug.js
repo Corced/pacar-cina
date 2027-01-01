@@ -144,17 +144,19 @@
         set('d-t-low', p.lowwater);
         set('d-t-used', p.consumed);
         set('d-t-expired', p.expired != null ? p.expired : 0);
-        set('d-t-ttl', p.ttlMs != null ? Math.round(p.ttlMs / 60000) + ' min' : '—');
+        set('d-t-ttl', p.ttlMs != null ? Math.round(p.ttlMs / 1000) + ' s' : '-');
         set('d-t-donated', (p.donatedTokens || 0) + ' tokens + ' + (p.donatedSessions || 0) + ' sessions');
         var tl = $('d-t-lifecycle');
         if (tl) {
           var below = p.available != null && p.lowwater != null ? p.available <= p.lowwater : !!p.low;
           tl.textContent = 'Life cycle: an entry is usable for ' + (p.ttlMs != null
-            ? Math.round(p.ttlMs / 60000) + ' minutes' : 'a set time')
+            ? Math.round(p.ttlMs / 1000) + ' seconds' : 'a set time')
             + ', then the sweep moves it to expired (' + (p.expired || 0) + ' so far, '
             + (p.consumed || 0) + ' consumed). ' + (below ? 'Below low-water: the hub is asking '
             + 'partners for more now.' : 'Above low-water, so nothing extra is being asked for.')
-            + ' Nothing spends an entry yet — there is no live upstream to spend it on.';
+            + ' A chat call spends the oldest entry; on an empty pool it waits up to '
+            + (p.waitMs != null ? Math.round(p.waitMs / 1000) + ' s' : 'a set time')
+            + ' for a fresh mint (' + (p.waiters || 0) + ' waiting now) and goes out empty otherwise.';
         }
         var pct = p.target ? Math.min(100, Math.round((p.available / p.target) * 100)) : 0;
         var bar = $('d-t-bar');

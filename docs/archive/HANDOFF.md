@@ -148,7 +148,7 @@ process; past that the oldest is dropped. A check fills it to prove the cap.
 
 ## What actually works
 
-Each line was proven by a check in `npm run check` (622 assertions: 76 hub,
+Each line was proven by a check in `npm run check` (636 assertions: 76 hub,
 208 config, 9 multi-partner, 265 chat, 78 people). "Proven" means an assertion
 fails if it stops being true.
 

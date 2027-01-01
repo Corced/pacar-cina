@@ -40,7 +40,7 @@ Accounts, Models, Stats, Debug, Prompts, Retry rules, Settings).
 
 **1. The pool is single-use captcha params, not credentials.** A partner's
 browser mints a captcha answer, hands it to the hub over the socket, and the hub
-keeps it for half an hour. A chat call attaches one as `captcha_verify_param`,
+keeps it for 90 seconds (Aliyun's solve-to-verify window). A chat call attaches one as `captcha_verify_param`,
 then either spends it or returns it: a `401/403/429` upstream refunds the entry.
 The same param must be replayed verbatim, so it cannot be hashed — it is the one
 thing written to the state file in the clear, and only while it lives.
@@ -73,7 +73,7 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's and sidecar's self-tests, all
-exit 0. Five are behavioural and carry **622 assertions** (76 hub, 208 config,
+exit 0. Five are behavioural and carry **636 assertions** (76 hub, 208 config,
 9 multi-partner, 265 chat, 78 people); the rest check structure and
 documentation. The chain also runs the standalone `zai-bridge` service tests
 (151 tests, local stubs only).

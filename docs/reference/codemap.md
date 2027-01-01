@@ -46,6 +46,7 @@ jobs, donations and the chat ledger never do). `docs/archive/HANDOFF.md` is the 
 | `docs/guides/DEPLOYMENT_QUICKSTART.md` | free-tier credential runbooks and the external gap checks |
 | `docs/archive/HANDOFF.md` | orientation note: what works, what does not, and the traps that have already bitten someone |
 | `docs/guides/INSTRUCTION.md` | one-page operator guide: first run, the pages, the checks, and what to watch for |
+| `docs/guides/PROVE-FRESH-CAPTCHA.md` | test on a live hub whether chat.z.ai accepts a fresh hub-minted captcha param, and what evidence to send back |
 | `package.json` | no-dependency manifest today + scripts: `start`, `build`, `hub`, `check` |
 | `docs/start/START-HERE.md` | the orientation page: the shape of the system, the four ideas behind the code, what is proven, and which gaps need a person rather than a commit |
 | `build.mjs` | copies `public/` → `dist/`; **fails** if any server code would land in `dist/` or a required page is missing |

@@ -102,6 +102,8 @@ With both RAM keys set, the hub signs a `VerifyIntelligentCaptcha` call (2023-03
 
 The z.ai scene (`didk33e0`) ends real mints at `captcha mint timeout` in this repo. A scene from your own console is part of what closes this gap. The Account form pins the sign-in embed scene `36qgs6xb` for `z.ai` (`public/accounts.js`); it is not claimed to mint in the minter page.
 
+To test whether chat.z.ai accepts a param minted by the hub's own minter tab (within Aliyun's 90 s window), follow [PROVE-FRESH-CAPTCHA.md](PROVE-FRESH-CAPTCHA.md).
+
 ## Gap 4: minter tab stability
 
 No credential needed. Start the hub with `npm run hub:env`, open `http://127.0.0.1:5082/` in a real unminimised tab, sign in and open the minter. Watch `minter.served` in `/status` or the panel for 30 minutes. Reconnect lines mean a failed run. Capture a 390 px screenshot and name the elements that differ from the desktop layout, as described in `docs/archive/HANDOFF.md` gap 4.

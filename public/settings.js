@@ -16,7 +16,7 @@
    *   minter?: { online?: number, served?: number, inflight?: number, egressIps?: string,
    *     jobTimeoutMs?: number, spread?: string },
    *   pool?: { available: number, target: number, lowwater: number, low?: boolean,
-   *     consumed?: number, expired?: number, ttlMs?: number,
+   *     waiters?: number, waitMs?: number, consumed?: number, expired?: number, ttlMs?: number,
    *     donatedTokens?: number, donatedSessions?: number },
    *   people?: { count?: number, storage?: string | { file: string | null,
    *     db: string | null, keys?: string, note?: string }, list?: Person[] },
@@ -247,17 +247,19 @@
       setText('t-low', p.lowwater);
       setText('t-used', p.consumed);
       setText('t-expired', p.expired != null ? p.expired : 0);
-      setText('t-ttl', p.ttlMs != null ? Math.round(p.ttlMs / 60000) + ' min' : '—');
+      setText('t-ttl', p.ttlMs != null ? Math.round(p.ttlMs / 1000) + ' s' : '-');
       setText('t-donated', (p.donatedTokens || 0) + ' tokens + ' + (p.donatedSessions || 0) + ' sessions');
       var tl = document.getElementById('t-lifecycle');
       if (tl) {
         var below = p.available != null && p.lowwater != null ? p.available <= p.lowwater : !!p.low;
         tl.textContent = 'Life cycle: an entry is usable for ' + (p.ttlMs != null
-          ? Math.round(p.ttlMs / 60000) + ' minutes' : 'a set time')
+          ? Math.round(p.ttlMs / 1000) + ' seconds' : 'a set time')
           + ', then the sweep moves it to expired (' + (p.expired || 0) + ' so far, '
           + (p.consumed || 0) + ' consumed). ' + (below ? 'Below low-water: the hub is asking '
           + 'partners for more now.' : 'Above low-water, so nothing extra is being asked for.')
-          + ' Nothing spends an entry yet — there is no live upstream to spend it on.';
+          + ' A chat call spends the oldest entry; on an empty pool it waits up to '
+          + (p.waitMs != null ? Math.round(p.waitMs / 1000) + ' s' : 'a set time')
+          + ' for a fresh mint (' + (p.waiters || 0) + ' waiting now) and goes out empty otherwise.';
       }
       var pct = p.target ? Math.min(100, Math.round((p.available / p.target) * 100)) : 0;
       var bar = $('t-bar');
