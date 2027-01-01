@@ -154,6 +154,17 @@ const stub = createServer((req, res) => {
           res.end('data: [DONE]\n\n');
           return;
         }
+        if (stubStreamMode === 'thinking') {
+          // chat.z.ai's own shape, as captured live 2027-01-01: reasoning
+          // frames carry phase "thinking", the answer comes in phase "answer",
+          // then a usage frame and a done-phase.
+          res.write('data: ' + JSON.stringify({ type: 'chat:completion', data: { delta_content: 'The user said hi.', phase: 'thinking' } }) + '\n\n');
+          res.write('data: ' + JSON.stringify({ type: 'chat:completion', data: { delta_content: 'Hi there!', phase: 'answer' } }) + '\n\n');
+          res.write('data: ' + JSON.stringify({ type: 'chat:completion', data: { phase: 'other', usage: { prompt_tokens: 11, completion_tokens: 5, total_tokens: 16 } } }) + '\n\n');
+          res.write('data: ' + JSON.stringify({ type: 'chat:completion', data: { delta_content: ' How can I help?', phase: 'answer' } }) + '\n\n');
+          res.end('data: ' + JSON.stringify({ type: 'chat:completion', data: { phase: 'done', done: true } }) + '\n\n');
+          return;
+        }
         if (stubStreamMode === 'usage' || stubStreamMode === 'zero-usage') {
           // z.ai reports usage under data.usage; total 0 there is the
           // silently-dropped answer, a real total is not.
@@ -908,6 +919,26 @@ try {
   check('the conversation is free again once its answer arrives',
     afterBusy.status === 200, 'HTTP ' + afterBusy.status);
 
+  // A client that replays its own history sends the one big body this route
+  // must take (Tavo / SillyTavern prepend the whole character card): ~90 KB
+  // here, past the generic 64 KB cap. Refusing it with "bad json" was the
+  // failure mode; the body is parsed and forwarded instead.
+  const bulky = [];
+  for (let i = 0; i < 12; i++) {
+    bulky.push({ role: 'system', content: 'Character lore block ' + i + ': ' + 'lore '.repeat(1600) });
+  }
+  bulky.push({ role: 'user', content: 'Hi' });
+  stubStream = true;
+  stubStreamMode = 'thinking';
+  const bulkyRes = await chat('z.ai/glm-5.3-flash', aliceCookie, { messages: bulky, stream: true });
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const bulkyBytes = Buffer.byteLength(JSON.stringify({ model: 'z.ai/glm-5.3-flash', messages: bulky, stream: true }));
+  check('a large replayed history (past 64 KB) is parsed and answered, not refused as bad json',
+    bulkyBytes > 64 * 1024 && bulkyRes.status === 200
+      && bulkyRes.raw.includes('chat.completion.chunk'),
+    bulkyBytes + ' bytes, HTTP ' + bulkyRes.status + ' ' + bulkyRes.raw.slice(0, 60));
+
   // A long conversation is trimmed, not accumulated for the process lifetime.
   const big = 'x'.repeat(4000);
   const big1 = await chat('z.ai/glm-5.3', aliceCookie, { messages: [{ role: 'user', content: big }] });
@@ -1165,12 +1196,58 @@ try {
   stubStream = true;
   const streamKept = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
   stubStream = false;
-  check('a caller that asked for stream:true still gets the SSE frames verbatim',
+  const keptChunks = streamKept.raw.split('\n\n')
+    .map((l) => l.replace(/^data: /, '').trim())
+    .filter((l) => l && l !== '[DONE]')
+    .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+    .filter(Boolean);
+  check('a caller that asked for stream:true gets an OpenAI chunk stream, not the upstream frames',
     streamKept.status === 200
       && /text\/event-stream/.test(String(streamKept.headers.get('content-type') || ''))
-      && streamKept.raw.includes('data: ') && streamKept.raw.includes('[DONE]')
+      && keptChunks.length > 0
+      && keptChunks.every((c) => c.object === 'chat.completion.chunk')
+      && keptChunks.map((c) => (c.choices[0] && c.choices[0].delta && c.choices[0].delta.content) || '').join('') === 'streamed answer'
+      && keptChunks.some((c) => c.choices[0] && c.choices[0].finish_reason === 'stop')
+      && streamKept.raw.trim().endsWith('data: [DONE]')
+      && !streamKept.raw.includes('"choices":[{"delta":{"content":"streamed "}}]')
       && streamKept.body === null,
     'ct=' + String(streamKept.headers.get('content-type')) + ' raw=' + streamKept.raw.slice(0, 60));
+
+  // The live 2027-01-01 report (Tavo): z.ai streams its reasoning in
+  // `phase: "thinking"` frames, then the answer in `phase: "answer"`. The hub
+  // used to append both to one text, so an OpenAI client was handed the
+  // model's train of thought as the reply. Thinking rides reasoning_content;
+  // the answer alone is content; a streamed usage frame reaches the stream.
+  stubStream = true;
+  stubStreamMode = 'thinking';
+  const thinkStream = await chat('z.ai/glm-5.3', aliceCookie, { stream: true });
+  const thinkFolded = await chat('z.ai/glm-5.3', aliceCookie, {});
+  stubStreamMode = 'plain';
+  stubStream = false;
+  const thinkChunks = thinkStream.raw.split('\n\n')
+    .map((l) => l.replace(/^data: /, '').trim())
+    .filter((l) => l && l !== '[DONE]')
+    .map((l) => { try { return JSON.parse(l); } catch { return null; } })
+    .filter(Boolean);
+  const joinDelta = (key) => thinkChunks
+    .map((c) => (c.choices[0] && c.choices[0].delta && c.choices[0].delta[key]) || '').join('');
+  const usageChunk = thinkChunks.find((c) => c.usage);
+  check('thinking frames ride reasoning_content, never the answer content',
+    joinDelta('content') === 'Hi there! How can I help?'
+      && joinDelta('reasoning_content') === 'The user said hi.'
+      && !joinDelta('content').includes('The user said')
+      && thinkChunks.every((c) => c.object === 'chat.completion.chunk' && String(c.id).startsWith('chatcmpl-'))
+      && thinkChunks.filter((c) => c.choices.length).pop()
+      && thinkChunks.filter((c) => c.choices.length).pop().choices[0].finish_reason === 'stop',
+    'content=' + JSON.stringify(joinDelta('content')) + ' reasoning=' + JSON.stringify(joinDelta('reasoning_content')));
+  check('a streamed usage frame reaches the stream as one final empty-choices chunk',
+    usageChunk && usageChunk.choices.length === 0 && usageChunk.usage.total_tokens === 16,
+    JSON.stringify(usageChunk));
+  check('a non-stream caller gets the answer without the reasoning, and the real usage',
+    thinkFolded.body && thinkFolded.body.choices[0].message.content === 'Hi there! How can I help?'
+      && !('reasoning_content' in thinkFolded.body.choices[0].message)
+      && thinkFolded.body.usage && thinkFolded.body.usage.total_tokens === 16,
+    thinkFolded.raw.slice(0, 200));
   stubBody = {
     choices: [{
       message: {

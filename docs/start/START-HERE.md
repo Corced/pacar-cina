@@ -73,8 +73,8 @@ a state file silently lose each other's people.
 ## What is proven
 
 `npm run check` - nine suites plus the doctor's and sidecar's self-tests, all
-exit 0. Five are behavioural and carry **636 assertions** (76 hub, 208 config,
-9 multi-partner, 265 chat, 78 people); the rest check structure and
+exit 0. Five are behavioural and carry **640 assertions** (76 hub, 208 config,
+9 multi-partner, 269 chat, 78 people); the rest check structure and
 documentation. The chain also runs the standalone `zai-bridge` service tests
 (151 tests, local stubs only).
 
@@ -82,6 +82,9 @@ The ones worth knowing about:
 
 - three partners connected at once get an exactly even split of work;
 - a minted param is spent by a chat call and refunded when upstream refuses it;
+- a `stream: true` caller gets OpenAI `chat.completion.chunk` frames (thinking
+  in `reasoning_content`, the answer in `content`) whatever the platform, and a
+  non-stream caller gets one `chat.completion` answer without the reasoning;
 - a param minted by a real minter tab on the hub's own origin was accepted by
   chat.z.ai on four live calls on 2027-01-01 (probe log §14), inside the 90 s
   window;

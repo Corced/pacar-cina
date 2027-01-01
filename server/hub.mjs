@@ -472,6 +472,12 @@ const CHAT_LEDGER = 200;
 // ceiling is arithmetic, not hope: 200 chats × this many characters is what the
 // process can be made to hold.
 const CHAT_KEEP_CHARS = Math.max(0, Number(process.env.GLM_CHAT_KEEP_CHARS || 6000) || 0);
+// A chat request body carries the caller's own conversation, the one body that
+// is legitimately large: the generic 64 KB cap is ~16k characters, under the
+// history the hub itself replays (CHAT_KEEP_CHARS) and far under the 128k
+// context. A flat 1 MB ceiling, no knob - one more setting to misconfigure is
+// not worth it. Over it, 413, never a truncated body.
+const CHAT_BODY_LIMIT = 1024 * 1024;
 const HUB_CHAT_ID = /^chat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 /* A donation is verified by an outbound call to Aliyun, so a partner pasting a
@@ -2213,7 +2219,12 @@ function modelBucket(id) {
  * text/event-stream even for stream:false, so the shape is read from the body
  * itself rather than from what the caller asked for. */
 function replyMeta(text) {
-  const out = { content: '', toolCalls: 0, toolCallList: [], zeroToken: false, sawToolCalls: false, sawDone: false, error: '', errorCode: '' };
+  const out = { content: '', thinking: '', toolCalls: 0, toolCallList: [], zeroToken: false, sawToolCalls: false, sawDone: false, error: '', errorCode: '', usage: null };
+  // Frames that carry text are also kept as a compact log, so a streaming
+  // caller can be answered with OpenAI chunks (openAIStream below) without
+  // re-reading the body: the text seen so far, and in which phase.
+  out.deltas = [];
+  out.lastDelta = null;          // the last entry, so identical neighbours merge
   // z.ai's SSE error envelope (HTTP 200, even for stream:false):
   // {type:'chat:completion', data:{data:{error:{detail,code},done:true}, error:{...}, done:true}}.
   // The original client throws on it; ignoring it here counted a refusal as ok.
@@ -2230,17 +2241,23 @@ function replyMeta(text) {
   // substring()). Appending instead would store a garbled mix of the
   // pre- and post-edit fragments. An absent edit_index keeps the old
   // append behavior; an index past the end truncates, as substring() does.
-  const applyEdit = (ec, editIndex) => {
-    if (editIndex < 0) { out.content += ec; return; }
+  const applyEdit = (text, ec, editIndex) => {
+    if (editIndex < 0) return text + ec;
     let units = 0;
-    let at = out.content.length;
-    for (let i = 0; i < out.content.length; i++) {
+    let at = text.length;
+    for (let i = 0; i < text.length; i++) {
       if (units >= editIndex) { at = i; break; }
-      const cp = out.content.codePointAt(i);
+      const cp = text.codePointAt(i);
       units += cp > 0xffff ? 2 : 1;
       if (cp > 0xffff) i++;
     }
-    out.content = out.content.slice(0, at) + ec;
+    return text.slice(0, at) + ec;
+  };
+  const noteDelta = (kind, text, edit) => {
+    const last = out.lastDelta;
+    if (last && last.kind === kind && Boolean(last.edit) === Boolean(edit)) { last.text += text; return; }
+    out.lastDelta = { kind, text, edit: Boolean(edit) };
+    out.deltas.push(out.lastDelta);
   };
   const readObject = (d) => {
     if (!d || typeof d !== 'object') return;
@@ -2254,12 +2271,30 @@ function replyMeta(text) {
     const msg = c0.message || c0.delta || {};
     const data = d.data && typeof d.data === 'object' ? d.data : d;
     if (data.phase === 'done') out.sawDone = true;
+    // z.ai streams its reasoning before its answer and says which is which in
+    // `phase`: "thinking" frames are not the reply. Keeping them as content is
+    // what handed OpenAI-style callers the model's whole train of thought.
+    const kind = data.phase === 'thinking' ? 'thinking' : 'text';
     const ec = data.edit_content;
     if (typeof ec === 'string' && ec) {
-      applyEdit(ec, Number.isFinite(Number(data.edit_index)) ? Number(data.edit_index) : -1);
+      const editIndex = Number.isFinite(Number(data.edit_index)) ? Number(data.edit_index) : -1;
+      if (kind === 'thinking') {
+        out.thinking = applyEdit(out.thinking, ec, editIndex);
+        noteDelta('thinking', ec, editIndex >= 0);
+      } else {
+        out.content = applyEdit(out.content, ec, editIndex);
+        noteDelta('text', ec, editIndex >= 0);
+      }
     } else {
       const c = msg.content !== undefined ? msg.content : data.delta_content;
-      if (typeof c === 'string') out.content += c;
+      if (typeof c === 'string') {
+        if (kind === 'thinking') out.thinking += c; else out.content += c;
+        if (c) noteDelta(kind, c, false);
+      } else if (Array.isArray(c)) {
+        // OpenAI's own content-part array: the text parts are the text.
+        const parts = c.map((p) => (typeof p === 'string' ? p : (p && typeof p.text === 'string' ? p.text : ''))).join('');
+        if (parts) { out.content += parts; noteDelta('text', parts, false); }
+      }
     }
     const calls = msg.tool_calls;
     if (Array.isArray(calls) && calls.length) {
@@ -2294,6 +2329,12 @@ function replyMeta(text) {
     const u = d.usage || c0.usage || msg.usage || data.usage;
     if (u && typeof u === 'object' && Number.isFinite(Number(u.total_tokens))) {
       if (Number(u.total_tokens) === 0) out.zeroToken = true;
+      // The last usage frame wins: a done-phase frame carries the real totals.
+      out.usage = {
+        prompt_tokens: Number(u.prompt_tokens) || 0,
+        completion_tokens: Number(u.completion_tokens) || 0,
+        total_tokens: Number(u.total_tokens) || 0,
+      };
     }
   };
   const s = String(text);
@@ -2328,7 +2369,9 @@ function nonStreamBody(text, meta, model) {
     if (whole && typeof whole === 'object') return text;
   } catch { /* SSE frames, or not JSON */ }
   // Nothing readable came out of the frames: relay them as-is rather than
-  // hand out an empty assistant message that looks like an answer.
+  // hand out an empty assistant message that looks like an answer. Thinking
+  // frames alone are not an answer either (`phase` "thinking" is the model
+  // reasoning, not its reply).
   if (!meta.content && !meta.toolCallList.length) return text;
   const message = { role: 'assistant', content: meta.content || '' };
   if (meta.toolCallList.length) {
@@ -2339,7 +2382,7 @@ function nonStreamBody(text, meta, model) {
       return out;
     });
   }
-  return JSON.stringify({
+  const doc = {
     id: 'chatcmpl-' + randomUuid(),
     object: 'chat.completion',
     created: Math.floor(Date.now() / 1000),
@@ -2349,7 +2392,51 @@ function nonStreamBody(text, meta, model) {
       message,
       finish_reason: meta.sawToolCalls ? 'tool_calls' : 'stop',
     }],
-  });
+  };
+  // Usage only when the stream reported a real total: a zero there is the
+  // silently-dropped answer, and an estimate would be a number nobody sent.
+  if (meta.usage && meta.usage.total_tokens > 0) doc.usage = meta.usage;
+  return JSON.stringify(doc);
+}
+
+/* A caller that asked for a stream is owed `chat.completion.chunk` frames.
+ * chat.z.ai answers its own shape (`data.delta_content`, a `phase` per frame,
+ * edit rewrites), which an OpenAI SDK cannot parse - Tavo and the TauriTavern
+ * clients read `choices[0].delta` and saw nothing but raw lines. What the
+ * stream said is already in meta; this re-encodes it, it never invents text:
+ * thinking frames ride `reasoning_content` (reasoning and answer never mix in
+ * one field), answer frames ride `content`, tool calls are merged by index,
+ * and usage rides a final empty-choices frame when the stream reported it. */
+function openAIStream(meta, model) {
+  const id = 'chatcmpl-' + randomUuid();
+  const created = Math.floor(Date.now() / 1000);
+  const chunk = (delta, finish, extra) => 'data: ' + JSON.stringify(Object.assign({
+    id, object: 'chat.completion.chunk', created, model,
+    choices: [{ index: 0, delta, finish_reason: finish || null }],
+  }, extra || {})) + '\n\n';
+  let out = chunk({ role: 'assistant', content: '' });
+  for (const d of meta.deltas || []) {
+    // A rewrite replaces the tail upstream; a stream cannot unsend what it
+    // already sent, so the replacement rides on as further text.
+    if (d.kind === 'thinking') out += chunk({ reasoning_content: d.text });
+    else out += chunk({ content: d.text });
+  }
+  if (meta.toolCallList.length) {
+    out += chunk({
+      tool_calls: meta.toolCallList.map((c, i) => {
+        const o = Object.assign({}, c);
+        if (!Number.isInteger(o.index)) o.index = i;
+        return o;
+      }),
+    });
+  }
+  out += chunk({}, meta.sawToolCalls ? 'tool_calls' : 'stop');
+  if (meta.usage && meta.usage.total_tokens > 0) {
+    out += 'data: ' + JSON.stringify({
+      id, object: 'chat.completion.chunk', created, model, choices: [], usage: meta.usage,
+    }) + '\n\n';
+  }
+  return out + 'data: [DONE]\n\n';
 }
 
 /* Every bucket one chat call must hold. An anonymous caller has nothing but an
@@ -4715,7 +4802,7 @@ const server = createServer(async (req, res) => {
         },
       });
     }
-    const body = await readBody(req);
+    const body = await readBody(req, CHAT_BODY_LIMIT);
     if (!body) return json(res, 400, { error: { message: 'bad json', type: 'invalid_request_error' } });
     const resolved = resolveModel(body.model);
     if (!resolved) {
@@ -5177,21 +5264,34 @@ const server = createServer(async (req, res) => {
       } else {
         log('chat -> ' + entry.id + ' with an empty pool (no captcha param attached)');
       }
-      // A 200 body that is SSE (the only thing chat.z.ai answers) is folded
-      // into one JSON chat.completion for a caller that did not ask to stream;
-      // everything else - an error status, an error body, a caller that asked
-      // for stream:true - is relayed verbatim as before.
+      // A 200 body that is SSE (the only thing chat.z.ai answers) is answered
+      // in OpenAI's shape: one JSON chat.completion for a caller that did not
+      // ask to stream, and chat.completion.chunk frames for one that did (the
+      // upstream's own delta_content frames are not an OpenAI stream). A body
+      // with no readable text, a whole-JSON answer, an error status or a 200
+      // error frame is relayed as before.
       const sse = /text\/event-stream/i.test(String(up.headers.get('content-type') || ''));
-      const fold = sse && up.ok && Boolean(meta) && !meta.error && !(body && body.stream === true);
+      let wholeJson = false;
+      try {
+        const w = JSON.parse(String(text));
+        wholeJson = Boolean(w && typeof w === 'object');
+      } catch { /* frames */ }
+      const reencode = sse && up.ok && Boolean(meta) && !meta.error && !wholeJson
+        && Boolean(meta.content || meta.thinking || meta.toolCallList.length);
+      const wantsStream = Boolean(body && body.stream === true);
+      const fold = reencode && !wantsStream;
+      const stream = reencode && wantsStream;
       res.writeHead(up.status, {
-        'content-type': fold ? 'application/json' : (up.headers.get('content-type') || 'application/json'),
+        'content-type': fold ? 'application/json'
+          : stream ? 'text/event-stream' : (up.headers.get('content-type') || 'application/json'),
         // A refunded entry went back to the pool: calling it "spent" would
         // claim a cost the caller did not pay. A caller-supplied param was
         // never pool property in the first place.
         'x-glm-pool': spent && spent.supplied ? 'supplied' : spentPoolEntry ? (refunded && returned && !retriedError ? 'refunded' : 'spent') : 'empty',
         'x-glm-egress': egress.label,
       });
-      res.end(fold ? nonStreamBody(text, meta, entry.id) : text);
+      res.end(fold ? nonStreamBody(text, meta, entry.id)
+        : stream ? openAIStream(meta, entry.id) : text);
       if (!up.ok && /^\s*(<!doctype|<html)/i.test(text)) {
         // Aliyun's WAF answers with an HTML page, not a JSON error. Relaying it
         // as-is would read as "some 4xx/5xx" and blame the credential; the page

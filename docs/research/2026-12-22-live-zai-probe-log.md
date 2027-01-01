@@ -486,3 +486,39 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   `ok, N turn(s) kept` lines were only on that console. The headers and
   `/status/self` snapshots above are the evidence. `docs/guides/PROVE-FRESH-CAPTCHA.md`
   stays the runbook for anyone who needs the log capture.
+
+## 15. 2027-01-01: the stream was z.ai's own shape, not OpenAI's (reported from Tavo)
+
+- **Report.** A Tavo client (OpenAI SDK, `stream: true`, `stream_options.include_usage:
+  true`) got `{"type":"chat.completion","data":{"delta_content":"…","phase":"thinking"}}`
+  lines back instead of `chat.completion.chunk` frames, so it saw no answer at all.
+  A client that replays its own history (Tavo / SillyTavern prepends the whole
+  character card) also sends a body past 64 KB.
+- **Cause, two in one place.** The hub relayed a `stream: true` caller's body
+  verbatim, and chat.z.ai's 200 is its own SSE (`delta_content`, a `phase` per
+  frame, `edit_content` + `edit_index` rewrites) - not an OpenAI stream. And
+  `replyMeta()` appended every frame's text to one string, `phase: "thinking"`
+  included, so a non-stream caller was handed the model's reasoning as the reply.
+  The 64 KB `readBody()` cap made the large history a `400 bad json`.
+- **What changed (stub-proven, `check-chat.mjs` 4/5, 265 -> 269).**
+  `replyMeta()` keeps `thinking` and `content` apart (phase `"thinking"` vs the
+  rest; a `choices` content-part array is text too), records a compact frame log
+  and the last positive `data.usage`. `openAIStream()` re-encodes an SSE 200 (no
+  error frame, not a whole JSON document) into `chat.completion.chunk` frames for
+  a `stream: true` caller: a role chunk, `reasoning_content` for thinking,
+  `content` for the answer, tool calls merged by `index`, the stream's own
+  positive usage on a final empty-choices chunk, `finish_reason`, `[DONE]`.
+  `nonStreamBody()` returns the answer without the reasoning and carries the
+  real `usage` when it is positive. A `1 MB` chat body ceiling
+  (`readBody(req, CHAT_BODY_LIMIT)`) takes the caller's replayed history.
+  An error status, a 200 error frame, a whole JSON body and a body with no
+  readable text are still relayed as before.
+- **Not proven live.** No live Tavo-shaped call has been made through the new
+  encoder since the change (the live hub runs `2de496a`+docs; this is a new
+  commit). The chunk shape is the OpenAI documented one and is asserted against
+  the stub; `phase: "thinking"` -> `reasoning_content` is the observed live frame
+  shape from the report above.
+- **Not changed.** The
+  upstream body still asks for `stream: true` (REQ-60), and the hub still reads
+  the whole upstream body before answering - even `stream: true` arrives in one
+  piece, it is not an incremental proxy.
