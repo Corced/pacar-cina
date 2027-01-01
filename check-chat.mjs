@@ -492,6 +492,67 @@ try {
         && b.params.top_p === 0.95 && !('temperature' in b) && !('max_tokens' in b),
       JSON.stringify(b.params));
   }
+  // `stop` is a params field on chat.z.ai (ChatPage builds `params.stop`), and
+  // a plain OpenAI string is sent as the site's one-element array. An empty
+  // array means no stops and must not ride at all.
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', null, { stop: '</response>' });
+  {
+    const b = (seen[0] && seen[0].body) || {};
+    check('a caller stop string rides under params as the site sends it, not at the top level',
+      Boolean(b.params) && Array.isArray(b.params.stop)
+        && b.params.stop.length === 1 && b.params.stop[0] === '</response>'
+        && !('stop' in b),
+      JSON.stringify({ params: b.params, top: Object.keys(b).filter((k) => k === 'stop') }));
+  }
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', null, { stop: [] });
+  {
+    const b = (seen[0] && seen[0].body) || {};
+    check('an empty stop list sends no stop at all',
+      Boolean(b.params) && !('stop' in b.params) && !('stop' in b),
+      JSON.stringify(b.params && Object.keys(b.params)));
+  }
+  // The two penalty knobs ride `params` too - the same place temperature
+  // lives. A finite number is forwarded as sent; a non-number is not invented.
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', null, { presence_penalty: 0.3, frequency_penalty: 1.2 });
+  {
+    const b = (seen[0] && seen[0].body) || {};
+    check('penalties ride params as sent, never at the top level',
+      Boolean(b.params) && b.params.presence_penalty === 0.3 && b.params.frequency_penalty === 1.2
+        && !('presence_penalty' in b) && !('frequency_penalty' in b),
+      JSON.stringify(b.params));
+  }
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', null, { presence_penalty: 'lots', frequency_penalty: null });
+  {
+    const b = (seen[0] && seen[0].body) || {};
+    check('a non-numeric penalty is dropped, not forwarded as a string',
+      Boolean(b.params) && !('presence_penalty' in b.params) && !('frequency_penalty' in b.params),
+      JSON.stringify(b.params));
+  }
+  // reasoning_effort is a `features` field on chat.z.ai (beside enable_thinking,
+  // the site sends it there). The value is passed through, and anything except
+  // the two off values turns thinking on for that call.
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', null, { reasoning_effort: 'high' });
+  check('reasoning_effort rides features and forces thinking on',
+    seen[0] && seen[0].body.features && seen[0].body.features.reasoning_effort === 'high'
+      && seen[0].body.features.enable_thinking === true
+      && !('reasoning_effort' in seen[0].body),
+    JSON.stringify(seen[0] && seen[0].body.features));
+  seen.length = 0;
+  await chat('z.ai/glm-5.3', null, { reasoning_effort: 'none' });
+  check('reasoning_effort none turns thinking off',
+    seen[0] && seen[0].body.features && seen[0].body.features.reasoning_effort === 'none'
+      && seen[0].body.features.enable_thinking === false,
+    JSON.stringify(seen[0] && seen[0].body.features));
+  seen.length = 0;
+  await chat('z.ai/glm-5.3');
+  check('no reasoning_effort in the request means none sent',
+    seen[0] && seen[0].body.features && !('reasoning_effort' in seen[0].body.features),
+    JSON.stringify(seen[0] && seen[0].body.features));
 
   /* ── 2. a rejected credential returns the entry instead of burning it ── */
   const preFail = await status(adminCookie);

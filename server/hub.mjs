@@ -5040,6 +5040,35 @@ const server = createServer(async (req, res) => {
     for (const k of ['temperature', 'top_p', 'max_tokens']) {
       if (body[k] !== undefined) payload.params[k] = body[k];
     }
+    // The two OpenAI penalty knobs: sent in `params` where the other sampling
+    // values live. chat.z.ai's own client never sends them (its catalog lists
+    // only max_tokens/temperature/top_p), so the upstream's answer is the
+    // authority on whether they mean anything; a finite number is forwarded as
+    // sent and nothing is invented for a missing or non-numeric one.
+    for (const k of ['presence_penalty', 'frequency_penalty']) {
+      if (typeof body[k] === 'number' && Number.isFinite(body[k])) payload.params[k] = body[k];
+    }
+    // `stop` rides inside `params` on chat.z.ai, never at the body top level:
+    // the site's own client (ChatPage, prod-hk 1.2.118-1.2.131) builds
+    // `params: {...params, format, keep_alive, stop: stops.map(decodeURIComponent)}`.
+    // A plain OpenAI `stop` string is normalized to the one-element array the
+    // site always sends. An empty array is dropped: it means "no stops".
+    const stops = typeof body.stop === 'string' ? [body.stop]
+      : Array.isArray(body.stop) ? body.stop.filter((s) => typeof s === 'string' && s !== '')
+        : null;
+    if (stops && stops.length) payload.params.stop = stops;
+    // `reasoning_effort` rides under `features` beside enable_thinking - that is
+    // where the site's client puts it (`capabilities.reasoning_effort` true for
+    // all three models, default `max`). `none`/`minimal` turn thinking off; any
+    // other value turns it on. The value itself is passed through as sent, the
+    // upstream decides what it knows.
+    const effort = typeof body.reasoning_effort === 'string' ? body.reasoning_effort.trim() : '';
+    if (effort) payload.features.reasoning_effort = effort;
+    if (effort.toLowerCase() === 'none' || effort.toLowerCase() === 'minimal') {
+      payload.features.enable_thinking = false;
+    } else if (effort) {
+      payload.features.enable_thinking = true;
+    }
     payload.extra = {};
     payload.variables = {};
     payload.session_id = ZAI_SESSION_ID;

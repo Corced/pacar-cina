@@ -522,3 +522,47 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   upstream body still asks for `stream: true` (REQ-60), and the hub still reads
   the whole upstream body before answering - even `stream: true` arrives in one
   piece, it is not an incremental proxy.
+
+## 16. 2027-01-01: `stop` and the penalties, sent the site's way and tested live
+
+- **What the site's client does.** `ChatPage` (prod-hk 1.2.118-1.2.131) builds
+  `params: {...params, format, keep_alive, stop: stops.map(decodeURIComponent)}`
+  and puts `reasoning_effort` inside `features` beside `enable_thinking`, never
+  at the body top level (`capabilities.reasoning_effort: true` for all three
+  models, the client's own default `"max"`). No client bundle read carries
+  `presence_penalty`/`frequency_penalty` anywhere, and the catalog's
+  `info.params` lists only `max_tokens, temperature, top_p`.
+- **What changed (stub-proven, `check-chat.mjs` 269 -> 276).** A caller `stop`
+  (string or array) is normalized to the array the site sends and put at
+  `params.stop`; an empty list sends nothing. A finite `presence_penalty` /
+  `frequency_penalty` rides `params` as sent; a non-number is dropped rather
+  than stringified onto the wire. `reasoning_effort` rides `features`, and
+  `none`/`minimal` turn thinking off while any other value turns it on.
+- **Live test, through a second hub on the same code (port 5083, `.env`, browser
+  minter tab, guest token contributed).** The live pool in that hub is the one
+  witness available: `GLM_UPSTREAM_KEY` in `.env` is `#`-commented out, so
+  `node --env-file` parses it as empty and the hub has no key except a
+  contributed one.
+  1. `stop` attached: `z.ai/glm-5.3-flash`, "Count 1..10", `stop: ["9"]` ->
+     HTTP 200, no upstream error, **the whole `1, 2, 3, 4, 5, 6, 7, 8, 9, 10`
+     came back**; the same with `stop: ["5"]`, `["gamma"]`, `["BANANA"]`,
+     `["END"]`, `["\n"]`, and on `z.ai/glm-5.3` and on a `stream: true` call.
+     Each was compared with the same prompt and no `stop` in the same session:
+     identical answers. chat.z.ai **accepts** `params.stop` and **does not
+     truncate on it**.
+  2. Penalties: a call with `presence_penalty: 0` / `frequency_penalty: 0` was
+     refused by the captcha gate (`verify_failed`, its own single-use window),
+     with the same result for one attempt on `reasoning_effort: "low"` before
+     the guest account hit `FEATURE_QUOTA_EXCEEDED`. So the penalty wire shape
+     is **not** live-confirmed either way: unknown rather than wrong.
+- **What this settles, and what it does not.** The hub copies the caller's
+  values onto the site's own field names, which is all a proxy can honestly do;
+  a value chat.z.ai chooses to ignore is the upstream's decision, and nothing
+  here re-applies a stop cut itself (that would be editing an answer). Effort
+  remains declared, not proven in effect.
+- **Tooling note.** `.env` is an `*_FILE`-free list of 17 names where
+  `GLM_UPSTREAM_KEY`, `GLM_CHAT_AUTH`, `GLM_ZAI_REFRESH_COOKIE` and
+  `GLM_ZAI_SESSION_MODE` are `#`-commented out; `node --env-file` treats a
+  commented-out key as an empty string rather than absent (`GLM_CHAT_AUTH`
+  parses as `''`). A run that needs a key needs one contributed through
+  `/upstream/keys` or an uncommented line.

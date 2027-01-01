@@ -24,7 +24,7 @@ Get the code and run the checks once to prove the checkout is sound:
 
 ```powershell
 cd app
-npm run check        # 640 behavioural assertions + 151 zai-bridge tests, exit 0
+npm run check        # 647 behavioural assertions + 151 zai-bridge tests, exit 0
 ```
 
 That suite starts its own throwaway hubs on ports 5199–5212 and kills them; it
@@ -280,7 +280,16 @@ Examples: `glm-5.3-flash-think`, `glm-5.3-flash-deepresearch-search-think`,
   `x-glm-model-known: false`. Pin other names with `GLM_MODEL_EXTRA`.
 - Effort words (`-low`, `-high`, `-max`) are **zai-bridge only** on the hub: a
   hub id like `z.ai/glm-5.3-think-max` does not set reasoning effort; `-max`
-  stays part of the base name.
+  stays part of the base name. The per-request `reasoning_effort` field does
+  reach `features.reasoning_effort` (with `none`/`minimal` turning thinking
+  off).
+- Forwarded request fields: `temperature`, `top_p`, `max_tokens`,
+  `presence_penalty`, `frequency_penalty` and `stop` ride `params` (a `stop`
+  string is sent as a one-element array, the shape chat.z.ai's client builds);
+  `reasoning_effort` rides `features`. Live 2027-01-01: chat.z.ai accepts
+  `params.stop` and still returns the full answer - a stop is forwarded, never
+  re-applied by the hub. `top_k`, `seed`, `logit_bias`, `n`, `logprobs` and
+  `response_format` are not part of the site's body and are not forwarded.
 
 ---
 
