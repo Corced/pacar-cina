@@ -1036,8 +1036,8 @@
             </tr>
             <tr>
               <td>Real captcha mint</td>
-              <td><span class="pill warn">unproven</span></td>
-              <td>glm-client.js takes the scene from the hub's <b>/config</b> (env-driven, captured defaults) and loads the real SDK whenever a hub answers; with no hub it runs the labelled demo. The hub can exchange a param with Aliyun, but whether chat.z.ai accepts a hub-minted param on a live call is still unproven (see docs/guides/PROVE-FRESH-CAPTCHA.md).
+              <td><span class="pill ok">minted; chat accepted</span></td>
+              <td>glm-client.js takes the scene from the hub's <b>/config</b> (env-driven, captured defaults) and loads the real SDK whenever a hub answers; with no hub it runs the labelled demo. <b>Live-confirmed 2027-01-01</b> (probe log §14): a real minter tab minted params for the pool and chat.z.ai accepted them on four calls inside the 90 s window. Still unproven: the signed Aliyun verify of a donation (HANDOFF gap 2).
               <br><b>How it is done here:</b> the minter page triggers the Aliyun widget by sending a message and waits for the token to appear — the same browser path the site itself uses. The alternative — solving the challenge in-process (build args → track hash → compress → encrypt → verify) — needs no browser at all but breaks when Aliyun changes the challenge, so it is not used.</td>
             </tr>
             <tr>
@@ -1108,11 +1108,12 @@
           Aliyun's widget, so it needs a browser with a screen on the live site. Nothing here can fake
           it, so the demo path is labelled a demo. <b>Close it by</b> opening the minter tab on a
           machine that can reach chat.z.ai.</li>
-          <li><b>The pool has a consumer, but no proven live pass</b> - a chat call spends
-          the oldest entry as <code>captcha_verify_param</code> (and returns it on 401/403/429),
-          and on an empty pool waits up to <b>GLM_CAPTCHA_WAIT_MS</b> for a fresh mint; whether
-          chat.z.ai accepts a hub-minted param is still unproven. <b>Close it by</b> running
-          <code>docs/guides/PROVE-FRESH-CAPTCHA.md</code> on a live hub with a real minter tab.</li>
+          <li><b>A hub-minted param passes the live gate</b> - live-confirmed 2027-01-01
+          (probe log §14): four calls with a real minter tab on the hub's own origin answered in
+          full with <code>x-glm-pool: spent</code>. What is still unproven: the signed Aliyun verify
+          of a donation, and a page-solved <code>captchaParam</code> on a live call.
+          <b>Close it by</b> running <code>docs/guides/PROVE-FRESH-CAPTCHA.md</code> on another
+          live hub (or the signed verify runbook in HANDOFF gap 2).</li>
           <li><b>Egress routing</b> — a hand-written SOCKS5 client tunnels the chat forward and the
           upstream-key probe through the routes in <b>GLM_EGRESS_ROUTES</b> (plain or
           <b>pool@host:port</b>, pools tried in order), round-robin, and each chat

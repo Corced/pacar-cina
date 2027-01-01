@@ -228,8 +228,9 @@ if the catalog drifts from the capture or its `default_models`) — of the shape
 adds bases. With `GLM_UPSTREAM` set, chat forwards there — the model id still
 picks the path, so `cn/…` keeps its own endpoint — signs each request, and
 spends one pool entry on it; without it, `/v1/chat/completions` answers **501
-with the reason** instead of faking success. The call is proven against a local
-stub (`check-chat.mjs`), not against the real service.
+with the reason** instead of faking success. The call is proven against a local stub (`check-chat.mjs`), and since
+2026-12-30 the forward has answered for real on the operator's own hub (probe
+log 13); the captcha pool behind it since 2027-01-01 (probe log 14).
 
 **The pool is now spent.** A minted param leaves the pool on the chat path and
 rides the upstream request as `captcha_verify_param`. A 401/403/429 puts it back
@@ -254,8 +255,15 @@ it verbatim as `captcha_verify_param`, skips the minted pool, labels the reply
 `x-glm-pool: supplied`, and never refunds it, hands it to the account login, logs
 it or publishes it. A non-captcha-shaped value is `400` before a slot is taken.
 The value is held in page memory only, one solve per page load, one message per
-solve. Stub-proven in `check-chat.mjs` §9; whether a param solved on the hub's
-own origin is accepted by chat.z.ai is still unproven (probe log §9).
+solve. Stub-proven in `check-chat.mjs` §9, and the minted-param path behind it is
+now live-confirmed: a param minted by a real minter tab on the hub's own origin,
+held under the 90 s TTL and attached by the hub as `captcha_verify_param`, was
+accepted by chat.z.ai on all four live calls on 2027-01-01 (`z.ai/glm-5.3-flash`
+and `z.ai/glm-5.3`, `x-glm-pool: spent`, full answers), while a supplied
+non-widget value in the same minute answered `FRONTEND_CAPTCHA_REQUIRED
+[verify_failed]` (`verify_code: F003`) - the gate was live and the minted param
+passed it (probe log §14). A param solved in the page and sent as `captchaParam`
+is still stub-only.
 
 **One address, four requests, then a wait.** `GLM_CHAT_CONCURRENCY` (default 4)
 caps chat requests in flight per identity - a named person, else the role, else
@@ -392,7 +400,7 @@ cookie is not a key either — it is a random id the server looks up, so a leake
 cookie cannot be replayed as a key after revocation. The minted pool entries are
 the one thing that cannot be hashed at all: they are live captcha parameters
 that must be replayed to upstream verbatim, so they are written as they are —
-but only while they live (inside their half-hour TTL), only in the same `0600`
+but only while they live (inside their 90 s TTL), only in the same `0600`
 file, and only when `GLM_STATE_FILE` is set. Bearer tokens contributed to the
 shared upstream pool are the opposite: an account credential that is never
 written anywhere, by design.

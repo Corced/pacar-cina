@@ -82,6 +82,9 @@ The ones worth knowing about:
 
 - three partners connected at once get an exactly even split of work;
 - a minted param is spent by a chat call and refunded when upstream refuses it;
+- a param minted by a real minter tab on the hub's own origin was accepted by
+  chat.z.ai on four live calls on 2027-01-01 (probe log §14), inside the 90 s
+  window;
 - revocation is immediate, including live sockets, and survives a restart;
 - the pool and the people directory come back after a restart;
 - a chat call can go through a SOCKS5 route, is labelled on the reply, and falls
@@ -105,7 +108,7 @@ ordinary work.
 
 | Gap | What it needs | What a pass looks like |
 | --- | --- | --- |
-| 1 | A real `chat.z.ai` bearer token — contributed through the browser at any signed-in role, or set as `GLM_UPSTREAM_KEY` | `200` with a completion, `x-glm-key: pool` or `env`, recorded with the date and the command |
+| 1 | A real `chat.z.ai` bearer token - contributed through the browser at any signed-in role, or set as `GLM_UPSTREAM_KEY` | `200` with a completion, `x-glm-key: pool` or `env`, recorded with the date and the command. **Live-confirmed 2027-01-01** for `glm-5.3` and `glm-5.3-flash` (probe log §14) |
 | 2 | A real Aliyun appkey **and** scene id, in a browser, plus a RAM AccessKey pair (`GLM_CAPTCHA_ACCESS_KEY`/`GLM_CAPTCHA_SECRET_KEY`) so the verify is a signed call rather than the refused unsigned fallback. If the challenge widget fires, one human gesture | a minted param appears in the pool and `/status` counts it; the param is then accepted by `POST /captcha/verify` |
 | 3 | The same credential as 1, once per suffix — plus **your judgement** on whether the feature visibly fired (a thinking block, cited results, a research plan) rather than a flag riding along | three recorded bodies, one per suffix, each labelled fired or ignored |
 | 4 | Half an hour of a real, unminimised tab, and a 390 px layout check | `minter.served` climbing with no reconnect lines; a named diff image and the differing elements |

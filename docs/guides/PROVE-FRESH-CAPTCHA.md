@@ -290,12 +290,14 @@ Copy these into your reply (text, not screenshots if you can):
 - The minter tab must stay open, on the hub's own origin, on a machine that can
   reach chat.z.ai and the Aliyun widget. A closed tab means an empty pool and
   `x-glm-pool: empty` (or a wait that times out).
-- Whether chat.z.ai accepts a **hub-origin** minted param is still **unproven**;
-  that is exactly what this test settles. Earlier evidence (2026-12-30, probe
-  log sections 12-13): a browser-captured param replayed from node was accepted
-  once (`200`, 6346 bytes), and the hub's own chat page answered completely -
-  but that used a param captured in the browser, not one minted by the hub's
-  minter tab.
+- Whether chat.z.ai accepts a **hub-origin** minted param inside the 90 s window
+  is **live-confirmed** (2027-01-01, probe log §14): a real minter tab on the
+  hub's own origin minted params that the hub spent as `captcha_verify_param`,
+  and chat.z.ai accepted them on four calls (`z.ai/glm-5.3-flash` and
+  `z.ai/glm-5.3`, `x-glm-pool: spent`, full answers). In the same minute a
+  supplied non-widget param was refused `FRONTEND_CAPTCHA_REQUIRED
+  [verify_failed]` (`F003`), so the gate was live. Not covered: a param solved
+  in the page and sent as `captchaParam`, and the signed Aliyun verify (gap 2).
 
 Related: [STEP-BY-STEP.md](STEP-BY-STEP.md),
 [INSTRUCTION.md](INSTRUCTION.md),

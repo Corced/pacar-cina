@@ -331,7 +331,7 @@ Notes: **Done, stub-proven.** Docs: `design.md` 2.5.1, `requirements.md` REQ-64,
 ---
 
 TASK-24
-Status: DONE (stub-proven; live confirmation pending)
+Status: DONE (stub-proven; live-confirmed 2027-01-01, probe log §14)
 Priority: P0
 Depends on: TASK-23
 Description: Live chat calls failed with `FRONTEND_CAPTCHA_REQUIRED [verify_failed]` (Aliyun `F019`: the business verify came more than 90 s after the behaviour challenge was solved) because pool entries lived 30 minutes and were spent oldest-first, and a chat arriving on an empty pool went out with no param while only the slow pump asked tabs for mints. Cap the pool TTL at the 90 s window and mint on demand, fairly, when a chat finds the pool empty.
@@ -342,7 +342,7 @@ Acceptance criteria:
 4. Two chats on an empty pool both wait; the hub asks the idle tab at once (one job), the first waiter gets the fresh param and the second waiter gets its own later mint. - Met: `check-chat.mjs` 10.
 5. A chat whose job is not answered waits at most `GLM_CAPTCHA_WAIT_MS`, then forwards with `x-glm-pool: empty`; with no connected tab it forwards at once. - Met: `check-chat.mjs` 10.
 6. A 200 `FRONTEND_CAPTCHA_REQUIRED` refusal is labelled `spent` and leaves nothing in the pool for the next caller. - Met: `check-chat.mjs` 10.
-Notes: **Done, stub-proven.** Docs: `design.md` 2.7c, `requirements.md` REQ-65, `CHANGELOG.md`. Live confirmation: a chat arriving on an empty pool mints on demand and upstream stops answering `verify_failed F019`; if a fresh param still fails, the cause is origin/session binding (open in 2.7c).
+Notes: **Done, stub-proven and live-confirmed 2027-01-01.** Docs: `design.md` 2.7c, `requirements.md` REQ-65, `CHANGELOG.md`. Live confirmation (probe log §14): four calls on `2de496a` code with a real minter tab on the hub's own origin answered 200 in full with `x-glm-pool: spent` (`z.ai/glm-5.3-flash` and `z.ai/glm-5.3`), no `verify_failed F019`; a supplied non-widget param in the same minute was refused `FRONTEND_CAPTCHA_REQUIRED [verify_failed]` (`F003`), so the gate was live. Origin/session binding is therefore not blocking a hub-minted param; the signed Aliyun verify pass stays open as gap 2.
 
 ---
 

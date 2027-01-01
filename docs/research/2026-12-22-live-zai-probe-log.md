@@ -438,3 +438,51 @@ own client sends. Checked against the public bundles (`ChatPage-*.js`,
   answer where the old body got the 200 partial-text `INTERNAL_ERROR` frame. The
   body/registration alignment was the fix; the error gate was not touched and the
   post-generation persistence reading was not needed.
+
+## 14. 2027-01-01: a fresh hub-minted param is accepted by chat.z.ai (live-confirmed)
+
+- **Setup.** The operator's own hub (`npm run hub:env`, `2de496a` code) on
+  `http://127.0.0.1:5082`, a refreshed real minter tab on the hub's own origin
+  signed in as `user` (open role), `GET /status/self` showing `online: 1`,
+  8 mints since before the first call, `failed: 0`, `tokens: 6`. Pool TTL
+  90 s (`GLM_TOKEN_TTL_MS` unset, default cap), `GLM_CAPTCHA_WAIT_MS` unset
+  (15000). Upstream `https://chat.z.ai`, `GLM_CHAT_AUTH=open`,
+  `GLM_UPSTREAM_KEY` set; `x-glm-key` reported `pool-unverified` on the first
+  call and `pool` on the next three (the first answer promoted a contributed
+  pool key to `ok`).
+- **Four live calls, all `POST /v1/chat/completions` from the hub page**
+  (`fetch`, `stream: false`, one short user message, `captchaParam` not sent):
+  1. `z.ai/glm-5.3-flash` - HTTP 200, `x-glm-pool: spent`, `x-glm-key: pool-unverified`,
+     `x-glm-egress: direct`, no `x-glm-upstream-error`, full folded
+     `chat.completion` answer (`"lembas proof ok"`); `tokens` 6 -> 6 (one
+     spent, one minted).
+  2. `z.ai/glm-5.3-flash` - HTTP 200, `x-glm-pool: spent`, `x-glm-key: pool`,
+     full answer (`"proof two"`), 2224 ms; `tokens` 7 -> 5.
+  3. `z.ai/glm-5.3` - HTTP 200, `x-glm-pool: spent`, `x-glm-key: pool`,
+     full answer (`"proof two"`), 1911 ms; `tokens` 5 -> 4.
+  4. after the negative control below: `z.ai/glm-5.3-flash` - HTTP 200,
+     `x-glm-pool: spent`, `x-glm-key: pool`, full answer (`"proof three"`),
+     2097 ms; `tokens` 7 -> 6.
+  All four: no `x-glm-upstream-error`, no `x-glm-model-fallback`, no captcha
+  error in the body. `minter.served`/mints climbed 8 -> 10 -> 11 -> 13 with
+  `failed: 0` throughout.
+- **Negative control.** The same call with a supplied non-widget value
+  (`captchaParam: "AAAA..."`, 80 chars, captcha-shaped) answered HTTP 200 with
+  `x-glm-pool: supplied`, `x-glm-key: pool`, and
+  `x-glm-upstream-error: Captcha verification failed. Please verify again and retry. [FRONTEND_CAPTCHA_REQUIRED]`;
+  the body frame carried `captcha_error_type: "verify_failed"`,
+  `code: "FRONTEND_CAPTCHA_REQUIRED"`, `verify_code: "F003"`. So the live
+  origin was enforcing the gate at the time of the passing calls, and an
+  invalid param is refused as `verify_failed`.
+- **What this settles.** A param minted in a real browser tab on the hub's own
+  origin, held in the pool under the 90 s TTL, attached by the hub as
+  `captcha_verify_param` and sent within the window, is accepted by chat.z.ai
+  for `glm-5.3-flash` and `glm-5.3` (4 of 4). It does not show what happens when
+  a **manually supplied** popup param is sent from a different origin (not
+  tested here), nor does it test the signed Aliyun `VerifyIntelligentCaptcha`
+  exchange (no RAM keys set, gap 2's signed-verify pass is still open).
+- **Hub log.** Not captured for this run: the hub ran in the interactive
+  `npm run hub:env` terminal (PID 13648), so `chat -> ... spent a pool entry` /
+  `ok, N turn(s) kept` lines were only on that console. The headers and
+  `/status/self` snapshots above are the evidence. `docs/guides/PROVE-FRESH-CAPTCHA.md`
+  stays the runbook for anyone who needs the log capture.

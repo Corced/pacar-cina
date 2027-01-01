@@ -14,7 +14,7 @@ Written and maintained by **Corced**.
 orientation: the shape of the system, the four ideas that explain the code, what
 is proven, and a separate table of the gaps that need a person (a credential, a
 real browser, half an hour) rather than a commit. Then
-[`HANDOFF.md`](../archive/HANDOFF.md) — it states what is proven and what is not, and lists
+[`HANDOFF.md`](../archive/HANDOFF.md) - it states what is proven and what is not, and lists
 the traps that have already caught someone. This file is the reference: every
 route, every setting, the protocol in full. If you only want to start it and poke
 at it, [`INSTRUCTION.md`](../guides/INSTRUCTION.md) is the one-page operator guide.
@@ -615,12 +615,23 @@ cookie jar.
   records valid / invalid / unverified; a device token that is not a captcha
   param settles as `unverified` rather than being claimed good. What is still
   missing: turning a verified donation into a spendable pool entry.
-- **The pool has a life cycle and a consumer.** Entries carry an expiry, the
-  sweep moves them to `expired`, the hub refills towards `TOKEN_LOWWATER` /
-  `TOKEN_TARGET` (the pump timer uses the same low-water rule, so a connected
-  tab stops minting once the pool is back at `TOKEN_LOWWATER`), and the chat path now takes the oldest entry, attaches it to
-  the upstream call as `captcha_verify_param`, and returns it unspent on a
-  401/403/429 (`x-glm-pool: refunded`; `spent` otherwise, `supplied` when a caller-solved chat captcha rode the call and the pool was untouched, `empty` with none). What remains unproven is the call to the live service.
+- **The pool has a life cycle and a consumer, and the live service took it.**
+  Entries carry an expiry capped at Aliyun's 90 s window, the sweep moves them to
+  `expired`, the hub refills towards `TOKEN_LOWWATER` / `TOKEN_TARGET` (the pump
+  timer uses the same low-water rule, so a connected tab stops minting once the
+  pool is back at `TOKEN_LOWWATER`; a chat that finds the pool empty waits up to
+  `GLM_CAPTCHA_WAIT_MS` for one fresh mint and its waiter count is on
+  `/status.pool.waiters`), and the chat path takes the oldest entry, attaches it
+  to the upstream call as `captcha_verify_param`, and returns it unspent on a
+  401/403/429 (`x-glm-pool: refunded`; `spent` otherwise, `supplied` when a
+  caller-solved chat captcha rode the call and the pool was untouched, `empty`
+  with none). **Live-confirmed 2027-01-01:** four calls through a real minter tab
+  on the hub's own origin answered in full with `x-glm-pool: spent`, and a
+  supplied non-widget param in the same minute was refused
+  `FRONTEND_CAPTCHA_REQUIRED [verify_failed]` (`F003`) - the live gate was on and
+  the minted param passed it (`docs/research/2026-12-22-live-zai-probe-log.md`
+  §14). Still unproven: the signed Aliyun verify of a donation (gap 2), and a
+  page-solved `captchaParam` on a live call.
 - **Egress is a SOCKS5 client, not a volunteer network.** Upstream chat calls and
   the upstream-key probe can be routed through a `GLM_EGRESS_ROUTES` list, and
   every reply says which way it went (`x-glm-egress`); a dead route falls back
